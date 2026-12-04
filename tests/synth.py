@@ -33,14 +33,17 @@ def make_lc(period, depth, dur_hours, baseline=360.0, noise=1e-4, odd_depth=None
     return lk.LightCurve(time=t, flux=flux, flux_err=np.full_like(t, noise))
 
 
-def inject(lc, period, depth, dur_hours, t0=0.7):
-    """Var olan ışık eğrisine ikinci bir trapez geçiş ekler."""
+def inject(lc, period, depth, dur_hours, t0=0.7, odd_depth=None):
+    """Var olan ışık eğrisine ikinci bir trapez geçiş ekler (odd_depth: tek numaralı geçişlerin derinliği)."""
     t = lc.time.value
     dur = dur_hours / 24.0
     ph = ((t - t0 + 0.5 * period) % period) - 0.5 * period
     shape = np.clip((dur / 2 - np.abs(ph)) / (0.15 * dur), 0.0, 1.0)
+    d = np.full_like(t, depth, dtype=float)
+    if odd_depth is not None:
+        d[np.round((t - t0) / period).astype(int) % 2 != 0] = odd_depth
     out = lc.copy()
-    out.flux = lc.flux.value - depth * shape
+    out.flux = lc.flux.value - d * shape
     return out
 
 

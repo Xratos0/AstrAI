@@ -83,6 +83,27 @@ def test_additional_planet_is_found_after_masking_first():
     assert extra[0]["period"] == pytest.approx(17.0, rel=1e-3)
 
 
+def test_clean_additional_planet_is_plain_tce():
+    from synth import inject
+    lc = inject(make_lc(3.0, 0.005, 3.0, seed=8), 17.0, 0.002, 5.0, t0=0.7)
+    extra = ta.find_additional_signals(ta.prepare_light_curve(lc), [(3.0, 1.3, 3.0 / 24.0)])
+    assert extra[0]["status"] == "TCE"
+    assert extra[0]["odd_even_verdict"] != "EB" and extra[0]["secondary_verdict"] != "SECONDARY"
+    assert "ses_mes" in extra[0]
+
+
+def test_additional_eclipsing_binary_signal_is_flagged():
+    from synth import inject
+    lc = inject(make_lc(3.0, 0.005, 3.0, seed=8), 11.0, 0.004, 4.0, t0=0.7, odd_depth=0.0015)
+    extra = ta.find_additional_signals(ta.prepare_light_curve(lc), [(3.0, 1.3, 3.0 / 24.0)])
+    eb = [s for s in extra if s["period"] == pytest.approx(11.0, rel=1e-2)
+          or s["period"] == pytest.approx(22.0, rel=1e-2)]
+    assert eb, f"P=11/22 sinyali bulunamadı: {extra}"
+    s = eb[0]
+    assert s["odd_even_verdict"] == "EB" or s["secondary_verdict"] == "SECONDARY"
+    assert "SAHTE POZİTİF" in s["status"]
+
+
 def test_single_planet_has_no_additional_signals():
     flat = ta.prepare_light_curve(make_lc(3.0, 0.005, 3.0, seed=8))
     assert ta.find_additional_signals(flat, [(3.0, 1.3, 3.0 / 24.0)]) == []

@@ -490,7 +490,7 @@ def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None):
 
 def find_additional_signals(flat_lc, known, max_signals=2):
     """Bilinen geçişleri (period, t0, duration) maskeleyip kalan veride yeni periyodik sinyal arar."""
-    t, _, _ = _arrays(flat_lc)
+    t, f_all, _ = _arrays(flat_lc)
     mask = np.zeros_like(t, dtype=bool)
     for period, t0, duration in known:
         mask |= transit_mask(t, period, t0, duration * 1.5)
@@ -502,12 +502,22 @@ def find_additional_signals(flat_lc, known, max_signals=2):
         res = search_transit(flat_lc, exclude_mask=mask)
         if not res["detected"]:
             break
+        keep = ~mask  # aramayla aynı maske: birincil gezegenin geçişleri testleri kirletmesin
         mask |= transit_mask(t, res["period"], res["t0"], res["duration"] * 1.5)
         if _is_harmonic(res["period"], known_periods):
             # Aynı periyot ya da tam katı/yarısı: ikincil tutulma veya alias, yeni gezegen değil
             print(f"-> P = {res['period']:.4f} gün sinyali bilinen periyodun harmoniği; ek gezegen sayılmadı.")
             continue
-        signals.append({k: res[k] for k in ("period", "t0", "duration", "depth", "snr", "n_transits")})
+        sig = {k: res[k] for k in ("period", "t0", "duration", "depth", "snr", "n_transits")}
+        tk, fk = t[keep], f_all[keep]
+        oe = odd_even_test(tk, fk, res["period"], res["t0"], res["duration"])
+        sec = secondary_eclipse_test(tk, fk, res["period"], res["t0"], res["duration"])
+        sig["odd_even_verdict"] = oe["verdict"]
+        sig["secondary_verdict"] = sec["verdict"]
+        sig["ses_mes"] = float(res.get("ses_mes", float("nan")))
+        fp = oe["verdict"] == "EB" or sec["verdict"] == "SECONDARY"
+        sig["status"] = "TCE (SAHTE POZİTİF)" if fp else "TCE"
+        signals.append(sig)
         known_periods.append(res["period"])
     return signals
 
@@ -922,7 +932,9 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         "additional_signals": [
             {"period_days": round(s["period"], 5), "depth_ppm": round(s["depth"] * 1e6, 1),
              "duration_hours": round(s["duration"] * 24, 2), "snr": round(s["snr"], 1),
-             "n_transits": s["n_transits"]}
+             "n_transits": s["n_transits"], "odd_even_verdict": s["odd_even_verdict"],
+             "secondary_verdict": s["secondary_verdict"], "ses_mes": round(s["ses_mes"], 3),
+             "status": s["status"]}
             for s in additional
         ],
         "centroid_shift_arcsec": centroid["shift_arcsec"],

@@ -437,7 +437,7 @@ def run_astrai_pipeline(target_name, force_refresh):
         )
         extra = transit_data.get("additional_signals") or []
         extra_rows = "".join(
-            f"| Doğrulanmamış ek sinyal (TCE) {i + 1} | P = {s['period_days']} gün, derinlik {s['depth_ppm']} ppm, SNR {s['snr']} |\n"
+            f"| Doğrulanmamış ek sinyal (TCE) {i + 1} | P = {s['period_days']} gün, derinlik {s['depth_ppm']} ppm, SNR {s['snr']}, {s.get('status', 'TCE')} |\n"
             for i, s in enumerate(extra)
         )
         reasons_md = "\n".join(f"- {r}" for r in verdict["reasons"])
