@@ -1,0 +1,130 @@
+"""Normal mod hızı: paralel indirme (zaman sıralı) ve tembel TPF."""
+import random
+import time
+from types import SimpleNamespace
+
+import numpy as np
+
+import pytest
+
+import transit_analyzer as ta
+from synth import make_lc
+
+SUN = {"teff_k": 5778.0, "radius_srad": 1.0, "mass_smass": 1.0, "logg": 4.44, "is_fallback": False}
+
+
+class _Seg:
+    def __init__(self, start):
+        self.start = start
+        self.time = SimpleNamespace(value=np.array([start, start + 0.5]))
+
+
+class _Row:
+    def __init__(self, start, fail=False, delay=0.0):
+        self.start, self.fail, self.delay = start, fail, delay
+        self.dirs = []
+
+    def download(self, download_dir=None):
+        time.sleep(self.delay)
+        self.dirs.append(download_dir)
+        if self.fail:
+            raise RuntimeError("indirme hatası")
+        return _Seg(self.start)
+
+
+class _Search:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, i):
+        return self.rows[i]
+
+
+def _patch_search(monkeypatch, rows):
+    monkeypatch.setattr(ta.lk, "search_lightcurve", lambda *a, **k: _Search(rows))
+
+
+def test_parallel_download_preserves_time_order(monkeypatch):
+    rng = random.Random(1)
+    starts = [5.0, 1.0, 4.0, 0.0, 3.0, 2.0]
+    rows = [_Row(s, delay=rng.uniform(0.0, 0.2)) for s in starts]
+    _patch_search(monkeypatch, rows)
+    segs, mission = ta.fetch_light_curves("X", download_dir="D")
+    assert mission == "Kepler"
+    assert len(segs) == 6
+    assert [s.start for s in segs] == sorted(starts)
+    assert all(r.dirs == ["D"] for r in rows)
+
+
+def test_parallel_download_is_concurrent(monkeypatch):
+    rows = [_Row(float(i), delay=0.3) for i in range(4)]
+    _patch_search(monkeypatch, rows)
+    t0 = time.perf_counter()
+    ta.fetch_light_curves("X")
+    assert time.perf_counter() - t0 < 0.9  # sıralı olsaydı >= 1.2 s
+
+
+def test_single_download_failure_keeps_others(monkeypatch):
+    rows = [_Row(2.0), _Row(1.0, fail=True), _Row(0.0)]
+    _patch_search(monkeypatch, rows)
+    segs, _ = ta.fetch_light_curves("X")
+    assert [s.start for s in segs] == [0.0, 2.0]
+
+
+def test_all_downloads_failing_raises(monkeypatch):
+    _patch_search(monkeypatch, [_Row(0.0, fail=True), _Row(1.0, fail=True)])
+    with pytest.raises(Exception):
+        ta.fetch_light_curves("X")
+
+
+def test_no_signal_normal_mode_never_fetches_tpf(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    lc = make_lc(3.0, 0.0, 3.0, noise=1e-4, seed=5)
+    monkeypatch.setattr(ta, "fetch_light_curves", lambda target: ([lc], "Kepler"))
+
+    def boom(target, mission):
+        raise AssertionError("fetch_tpf çağrılmamalı")
+
+    monkeypatch.setattr(ta, "fetch_tpf", boom)
+    res = ta.analyze_target("SYN-FLAT", stellar_data=dict(SUN))
+    assert res["detected"] is False
+
+
+def test_detected_normal_mode_fetches_tpf_once(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    lc = make_lc(3.0, 0.01, 3.0)
+    monkeypatch.setattr(ta, "fetch_light_curves", lambda target: ([lc], "Kepler"))
+    calls = []
+    monkeypatch.setattr(ta, "fetch_tpf", lambda target, mission: calls.append((target, mission)))
+    res = ta.analyze_target("SYN-HJ", stellar_data=dict(SUN))
+    assert res["detected"]
+    assert calls == [("SYN-HJ", "Kepler")]
+
+
+def test_chunked_bls_matches_single_call():
+    from astropy.timeseries import BoxLeastSquares
+    t, f, dy = ta._arrays(make_lc(3.0, 0.01, 3.0, baseline=120.0))
+    periods = ta._period_grid(0.5, 20.0, 120.0)
+    assert len(periods) > 4 * ta._BLS_MIN_CHUNK
+    ref = BoxLeastSquares(t, f, dy).power(periods, ta.SHORT_DURATIONS, oversample=3)
+    got = ta._bls_power(t, f, dy, periods, ta.SHORT_DURATIONS, oversample=3)
+    for k in ta._BLS_FIELDS:
+        np.testing.assert_array_equal(np.asarray(getattr(ref, k)), getattr(got, k))
+
+
+def test_parallel_download_restores_stdout(monkeypatch):
+    import sys
+
+    class _Clobber(_Row):
+        def download(self, download_dir=None):
+            sys.stdout = open("NUL" if sys.platform == "win32" else "/dev/null", "w")  # lightkurve yarışı
+            sys.stdout.close()
+            return super().download(download_dir)
+
+    before = sys.stdout
+    _patch_search(monkeypatch, [_Clobber(float(i)) for i in range(3)])
+    ta.fetch_light_curves("X")
+    assert sys.stdout is before

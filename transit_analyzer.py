@@ -1,6 +1,8 @@
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
@@ -231,6 +233,11 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
     }
 
 
+def _segment_start(lc):
+    t = np.asarray(lc.time.value, dtype=float)
+    return float(np.nanmin(t)) if t.size and np.any(np.isfinite(t)) else float("inf")
+
+
 def fetch_light_curves(target, download_dir=None):
     """NASA MAST'tan ışık eğrisi segmentlerini (çeyrek/sektör) indirir. (segmentler, misyon) döndürür."""
     max_segments = int(os.getenv("ASTRAI_MAX_SEGMENTS", "20"))
@@ -246,7 +253,27 @@ def fetch_light_curves(target, download_dir=None):
         raise ValueError(f"HATA: '{target}' için arşivde uygun ışık eğrisi bulunamadı.")
     fetch_count = min(max_segments, len(search_lc))
     print(f"-> {mission}: {fetch_count}/{len(search_lc)} veri segmenti indiriliyor...")
-    segments = list(search_lc[:fetch_count].download_all(download_dir=download_dir))
+    rows = [search_lc[i] for i in range(fetch_count)]
+
+    def _download(row):
+        try:
+            return row.download(download_dir=download_dir)
+        except Exception as err:
+            print(f"[!] Segment indirilemedi ({err}); diğerleriyle devam ediliyor.")
+            return None
+
+    # lightkurve'ün suppress_stdout dekoratörü sys.stdout'u iş parçacığı güvenli olmayan şekilde değiştirir;
+    # eşzamanlı indirmeler kapalı bir devnull'u kalıcı bırakabilir. Bitince özgün akışları geri yükle.
+    saved_out, saved_err = sys.stdout, sys.stderr
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            downloaded = list(pool.map(_download, rows))
+    finally:
+        sys.stdout, sys.stderr = saved_out, saved_err
+    segments = [lc for lc in downloaded if lc is not None]
+    if not segments:
+        raise ValueError(f"HATA: '{target}' için hiçbir ışık eğrisi segmenti indirilemedi.")
+    segments.sort(key=_segment_start)
     return segments, mission
 
 
@@ -355,6 +382,29 @@ def _bin(t, f, dy, width):
     return tb, fb, sigma / np.sqrt(counts[keep])
 
 
+_BLS_WORKERS = max(1, min(8, os.cpu_count() or 1))
+_BLS_POOL = ThreadPoolExecutor(max_workers=_BLS_WORKERS, thread_name_prefix="bls")
+_BLS_MIN_CHUNK = 64
+_BLS_FIELDS = ("period", "power", "duration", "transit_time", "depth", "depth_snr")
+
+
+def _bls_power(t, f, dy, periods, durations, oversample=10):
+    """BoxLeastSquares.power; periyot ızgarasını parçalara bölüp iş parçacıklarında hesaplar.
+
+    astropy'nin hızlı BLS çekirdeği GIL'i bırakır ve her periyot bağımsız hesaplanır;
+    sonuç tek parçalı çağrıyla birebir aynıdır.
+    """
+    periods = np.asarray(periods, dtype=float)
+    model = BoxLeastSquares(t, f, dy)
+    n_chunks = min(_BLS_WORKERS, len(periods) // _BLS_MIN_CHUNK)
+    if n_chunks < 2:
+        return model.power(periods, durations, oversample=oversample)
+    chunks = np.array_split(periods, n_chunks)
+    parts = list(_BLS_POOL.map(lambda c: model.power(c, durations, oversample=oversample), chunks))
+    return SimpleNamespace(**{k: np.concatenate([np.asarray(getattr(r, k)) for r in parts])
+                              for k in _BLS_FIELDS})
+
+
 PEAKS_PER_BAND = 5          # en güçlü tepe tekil olaylardan oluşuyorsa sıradakilere bakılır
 MAX_SES_TO_MES = 0.8        # tek bir geçiş toplam sinyalin bu oranından fazlasını taşıyamaz
 
@@ -367,7 +417,7 @@ def _top_peaks(t, f, dy, periods, durations, k=PEAKS_PER_BAND):
     if durations.size == 0:
         return []
     # oversample=3: faz binlemesi en kısa sürenin 1/3'ü; varsayılan 10'a göre aynı tepe, ~3 kat hızlı
-    res = BoxLeastSquares(t, f, dy).power(periods, durations, oversample=3)
+    res = _bls_power(t, f, dy, periods, durations, oversample=3)
     power = np.nan_to_num(np.asarray(res.power), nan=-np.inf)
     chosen = []
     for i in np.argsort(power)[::-1][:5000]:
@@ -411,8 +461,7 @@ def _refine(t, f, dy, period, duration, baseline):
     periods = np.linspace(period * (1 - half_width), period * (1 + half_width), 400)
     durations = np.geomspace(max(0.01, duration / 2.0), duration * 2.0, 12)
     durations = durations[durations < 0.5 * periods.min()]
-    model = BoxLeastSquares(t, f, dy)
-    res = model.power(periods, durations)
+    res = _bls_power(t, f, dy, periods, durations)
     i = int(np.nanargmax(res.power))
     return {
         "period": float(res.period[i]), "t0": float(res.transit_time[i]),
@@ -711,13 +760,17 @@ def analyze_target(target_name="Kepler-7", stellar_data=None, fast=False):
         stellar_data = get_stellar_parameters(clean_target)
     print(f"[1/8] NASA MAST Arşivi taranıyor: {clean_target}...")
     segments, mission_name = fetch_light_curves(clean_target)
-    tpf = None if fast else fetch_tpf(clean_target, mission_name)
+    # TPF tembel: yalnızca sinyal bulunup grafik çizileceğinde indirilir (sinyalsiz hedefte boşa indirme yok)
+    loader = None if fast else (lambda: fetch_tpf(clean_target, mission_name))
     return analyze_segments(segments, mission_name, clean_target, stellar_data, fast=fast,
-                            output_dir=Path("observations") / clean_target, tpf=tpf)
+                            output_dir=Path("observations") / clean_target, tpf_loader=loader)
 
 
-def analyze_segments(segments, mission, target, stellar_data, fast=False, output_dir=None, tpf=None):
-    """İndirilmiş segmentleri analiz eder. fast=True: dosya üretmez, kısa MCMC."""
+def analyze_segments(segments, mission, target, stellar_data, fast=False, output_dir=None, tpf=None,
+                     tpf_loader=None):
+    """İndirilmiş segmentleri analiz eder. fast=True: dosya üretmez, kısa MCMC.
+
+    tpf_loader: argümansız çağrılabilir; yalnızca sinyal bulunduysa ve tpf verilmemişse çağrılır."""
     clean_target, mission_name = target, mission
     output_dir = Path(output_dir) if output_dir is not None else Path("observations") / target
     if fast:
@@ -909,6 +962,8 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         ax2.legend(loc="lower right")
 
         ax3 = fig.add_subplot(3, 1, 3)
+        if tpf is None and tpf_loader is not None:
+            tpf = tpf_loader()
         if tpf is not None:
             tpf.plot(ax=ax3, frame=min(100, len(tpf) - 1), aperture_mask=tpf.pipeline_mask, show_colorbar=False)
             ax3.set_title(f"{clean_target} {mission_name} 2D CCD Piksel Isı Haritası & Fotometrik Diyafram")
