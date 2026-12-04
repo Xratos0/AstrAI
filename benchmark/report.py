@@ -31,12 +31,16 @@ def _merge(results: pd.DataFrame, targets: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _missing(x):
+    return x is None or (isinstance(x, float) and np.isnan(x))
+
+
 def _pct(x):
-    return DASH if x is None else f"%{100 * x:.1f}"
+    return DASH if _missing(x) else f"%{100 * x:.1f}"
 
 
 def _num(x, fmt="{:.3f}"):
-    return DASH if x is None else fmt.format(x)
+    return DASH if _missing(x) else fmt.format(x)
 
 
 def _save(fig, path: Path):
@@ -68,8 +72,10 @@ def _plot_period(df, path):
             if len(s):
                 ax.scatter(s["koi_period"], s["period_days"], s=22, color=color,
                            label=f"{cls} ({len(s)})", alpha=0.85)
-        lo = float(min(d["koi_period"].min(), d["period_days"].min())) * 0.8
-        hi = float(max(d["koi_period"].max(), d["period_days"].max())) * 1.25
+        vals = pd.concat([d["koi_period"], d["period_days"]]).astype(float)
+        vals = vals[vals.notna() & (vals > 0)]
+        lo = float(vals.min()) * 0.8 if len(vals) else 0.5
+        hi = float(vals.max()) * 1.25 if len(vals) else 2.0
         xs = np.array([lo, hi])
         ax.plot(xs, xs, color="k", lw=0.8, ls="--")
         ax.plot(xs, 2 * xs, color="gray", lw=0.6, ls=":")
@@ -160,18 +166,41 @@ def _plot_roc(df, path):
     _save(fig, path)
 
 
+def _bullets(title, items):
+    return "### " + title + chr(10) * 2 + chr(10).join(items) if items else ""
+
+
 def _error_lines(df) -> list[str]:
-    lines = []
+    """Hatalar bölümü: alt başlıklı, adlarıyla listeler; boş alt başlık atlanır."""
+    conf = df["truth_class"] == "CONFIRMED"
+    fp = df["truth_class"] == "FALSE POSITIVE"
+    noerr = ~df["_err"]
+    wrong, planet_fp, none_pm = [], [], []
     for r in _confirmed_detected(df).itertuples():
-        name = r.kepoi_name
         if r.pm_cls in ("wrong", "double", "half"):
-            lines.append(f"- `{name}`: periyot {r.pm_cls} (bulunan {r.period_days:.5g} g, "
+            wrong.append(f"- `{r.kepoi_name}`: periyot {r.pm_cls} (bulunan {r.period_days:.5g} g, "
                          f"katalog {r.koi_period:.5g} g)")
-        if r.status == "SAHTE POZİTİF":
-            lines.append(f"- `{name}`: CONFIRMED hedef, durum SAHTE POZİTİF")
-    for r in df[df["_err"]].itertuples():
-        lines.append(f"- `{r.kepoi_name}`: hata satırı ({r.error})")
-    return lines
+        elif r.pm_cls == "none":
+            none_pm.append(f"- `{r.kepoi_name}`: tespit var ama periyot bulunamadı")
+    for r in df[conf & noerr & (df["status"] == "SAHTE POZİTİF")].itertuples():
+        planet_fp.append(f"- `{r.kepoi_name}`: CONFIRMED hedef, durum SAHTE POZİTİF")
+    suspect = [f"- `{r.kepoi_name}`: CONFIRMED hedef, durum SAHTE POZİTİF ŞÜPHESİ"
+               for r in df[conf & noerr & (df["status"] == "SAHTE POZİTİF ŞÜPHESİ")].itertuples()]
+    undet = [f"- `{r.kepoi_name}`: tespit edilmedi (durum {r.status})"
+             for r in df[conf & noerr & ~df["detected"]].itertuples()]
+    missed = [f"- `{r.kepoi_name}`: sahte pozitif kaçırıldı (durum {r.status})"
+              for r in df[fp & noerr & df["status"].isin(["ADAY", "KUVVETLİ ADAY"])].itertuples()]
+    errs = [f"- `{r.kepoi_name}`: hata satırı ({r.error})" for r in df[df["_err"]].itertuples()]
+    blocks = [
+        _bullets("Yanlış periyot (CONFIRMED)", wrong),
+        _bullets("Gezegene SAHTE POZİTİF denmiş", planet_fp),
+        _bullets("Gezegene SAHTE POZİTİF ŞÜPHESİ denmiş", suspect),
+        _bullets("Tespit edilmeyen CONFIRMED", undet),
+        _bullets("Tespit var, periyot yok (CONFIRMED)", none_pm),
+        _bullets("Kaçırılan sahte pozitifler (aday sayılmış)", missed),
+        _bullets("Hata veren hedefler", errs),
+    ]
+    return [b for b in blocks if b]
 
 
 def _fmt_rel(m, key):
@@ -203,8 +232,15 @@ def _render(m: dict, df: pd.DataFrame, title: str) -> str:
     by_type = m.get("fp_caught_by_type") or {}
     type_line = ", ".join(f"{k}: {_pct(v)}" for k, v in by_type.items())
     errs = _error_lines(df)
-    err_block = "\n".join(errs) if errs else "Listelenecek hata yok."
-    rule = "karşılandı" if stop_rule_met(m) else "karşılanmadı"
+    err_block = (chr(10) * 2).join(errs) if errs else "Listelenecek hata yok."
+    inputs = (m.get("period_match_rate"), m.get("fp_caught_rate"), m.get("planet_false_fp_rate"))
+    if any(_missing(v) for v in inputs):
+        rule = "belirsiz (ölçüm eksik)"
+    else:
+        rule = "karşılandı" if stop_rule_met(m) else "karşılanmadı"
+    n_fb = int(df["star_is_fallback"].fillna(False).astype(bool).sum()) if "star_is_fallback" in df else 0
+    fb_line = ("Yıldız parametreleri Güneş değerlerine düşen (TIC bulunamadı) hedef sayısı: "
+               f"{n_fb} / {m['n']}.")
     return f"""# {title}
 
 ## Ne ölçüldü
@@ -213,6 +249,7 @@ Kör değerlendirme: sistem, her hedefi katalogla eşleştirmeden yalnızca ış
 analiz eder; yıldız parametreleri TIC'ten gelir ve benchmark yıldızları ML eğitiminden
 dışlanmıştır. Sonuçlar KOI kataloğundaki sınıflarla (CONFIRMED / FALSE POSITIVE)
 karşılaştırılır. Sistem hiçbir gezegeni kesinleştirmez; çıktısı aday/şüphe düzeyindedir.
+{fb_line}
 
 ## Başlıca metrikler
 

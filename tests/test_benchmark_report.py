@@ -8,16 +8,17 @@ NAN = float("nan")
 
 def _targets():
     return pd.DataFrame({
-        "kepid": [1, 2, 3, 4, 5, 6],
-        "kepoi_name": ["K1.01", "K2.01", "K3.01", "K4.01", "K5.01", "K6.01"],
+        "kepid": list(range(1, 11)),
+        "kepoi_name": [f"K{i}.01" for i in range(1, 11)],
         "koi_disposition": ["CONFIRMED", "CONFIRMED", "CONFIRMED", "FALSE POSITIVE",
-                            "FALSE POSITIVE", "CONFIRMED"],
-        "koi_period": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
-        "koi_depth": [1000.0] * 6, "koi_duration": [2.0] * 6,
-        "koi_prad": [2.0] * 6, "koi_ror": [0.1] * 6, "koi_impact": [0.3] * 6,
-        "koi_fpflag_ss": [0, 0, 0, 1, 0, 0], "koi_fpflag_co": [0, 0, 0, 0, 1, 0],
-        "koi_fpflag_nt": [0] * 6, "koi_fpflag_ec": [0] * 6,
-        "other_koi_periods": [""] * 6,
+                            "FALSE POSITIVE", "CONFIRMED",
+                            "FALSE POSITIVE", "CONFIRMED", "CONFIRMED", "CONFIRMED"],
+        "koi_period": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+        "koi_depth": [1000.0] * 10, "koi_duration": [2.0] * 10,
+        "koi_prad": [2.0] * 10, "koi_ror": [0.1] * 10, "koi_impact": [0.3] * 10,
+        "koi_fpflag_ss": [0, 0, 0, 1, 0, 0, 0, 0, 0, 0], "koi_fpflag_co": [0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+        "koi_fpflag_nt": [0] * 10, "koi_fpflag_ec": [0] * 10,
+        "other_koi_periods": [""] * 10,
     })
 
 
@@ -39,6 +40,10 @@ def _results():
         _row(4, "FALSE POSITIVE", "SAHTE POZİTİF", True, 4.0, ml_prob_physical=10.0, ml_prob_legacy=40.0),
         _row(5, "FALSE POSITIVE", "SİNYAL YOK", False, None),
         _row(6, "CONFIRMED", None, False, None, error="ağ hatası"),
+        _row(7, "FALSE POSITIVE", "ADAY", True, 7.0),
+        _row(8, "CONFIRMED", "SAHTE POZİTİF ŞÜPHESİ", True, 8.0),
+        _row(9, "CONFIRMED", "SİNYAL YOK", False, None),
+        _row(10, "CONFIRMED", "ADAY", True, None),
     ])
 
 
@@ -53,5 +58,9 @@ def test_report_files_and_honesty(tmp_path):
     assert "K2.01" in text  # yanlış periyot
     assert "K3.01" in text  # gezegene SAHTE POZİTİF
     assert "K6.01" in text  # hata satırı
+    assert "K7.01" in text  # kaçırılan sahte pozitif
+    assert "K8.01" in text  # şüphe işaretli gezegen
+    assert "K9.01" in text  # tespit edilmeyen CONFIRMED
+    assert "K10.01" in text  # periyot "none"
     assert "onaylandı" not in text.lower()
     assert "# Test Raporu" in text
