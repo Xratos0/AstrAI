@@ -224,7 +224,7 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
     }
 
 
-def fetch_light_curves(target):
+def fetch_light_curves(target, download_dir=None):
     """NASA MAST'tan ışık eğrisi segmentlerini (çeyrek/sektör) indirir. (segmentler, misyon) döndürür."""
     max_segments = int(os.getenv("ASTRAI_MAX_SEGMENTS", "20"))
     # Kepler: yalnızca 30 dk uzun kadans (kısa kadans aynı çeyreği tekrarlar ve çok büyüktür)
@@ -239,7 +239,7 @@ def fetch_light_curves(target):
         raise ValueError(f"HATA: '{target}' için arşivde uygun ışık eğrisi bulunamadı.")
     fetch_count = min(max_segments, len(search_lc))
     print(f"-> {mission}: {fetch_count}/{len(search_lc)} veri segmenti indiriliyor...")
-    segments = list(search_lc[:fetch_count].download_all())
+    segments = list(search_lc[:fetch_count].download_all(download_dir=download_dir))
     return segments, mission
 
 
@@ -685,20 +685,30 @@ def _plot_light_curve_only(flat_lc, target, mission, plot_filename, note):
     plt.close(fig)
 
 
-def analyze_target(target_name="Kepler-7", stellar_data=None):
+def analyze_target(target_name="Kepler-7", stellar_data=None, fast=False):
     clean_target = normalize_target_name(target_name)
-    output_dir = Path("observations") / clean_target
-    output_dir.mkdir(parents=True, exist_ok=True)
-    plot_filename = str(output_dir / "transit_plot.png")
-    corner_filename = str(output_dir / "corner_plot.png")
-
     print("=" * 65)
     print(f"AstrAI Bilimsel Analiz: {clean_target} (Limb-Darkened Bayesian MCMC)")
     print("=" * 65)
-
-    # 0. Yıldız Parametrelerini Temin Et
     if stellar_data is None:
         stellar_data = get_stellar_parameters(clean_target)
+    print(f"[1/8] NASA MAST Arşivi taranıyor: {clean_target}...")
+    segments, mission_name = fetch_light_curves(clean_target)
+    tpf = None if fast else fetch_tpf(clean_target, mission_name)
+    return analyze_segments(segments, mission_name, clean_target, stellar_data, fast=fast,
+                            output_dir=Path("observations") / clean_target, tpf=tpf)
+
+
+def analyze_segments(segments, mission, target, stellar_data, fast=False, output_dir=None, tpf=None):
+    """İndirilmiş segmentleri analiz eder. fast=True: dosya üretmez, kısa MCMC."""
+    clean_target, mission_name = target, mission
+    output_dir = Path(output_dir) if output_dir is not None else Path("observations") / target
+    if fast:
+        plot_filename = corner_filename = None
+    else:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        plot_filename = str(output_dir / "transit_plot.png")
+        corner_filename = str(output_dir / "corner_plot.png")
 
     r_star = float(stellar_data.get("radius_srad") or 1.0)
     teff = float(stellar_data.get("teff_k") or 5778.0)
@@ -706,9 +716,6 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
     m_star = float(stellar_data.get("mass_smass") or np.clip((10.0 ** (logg - 4.437)) * (r_star ** 2), 0.08, 10.0))
     u1, u2 = estimate_limb_darkening(teff)
 
-    # 1. NASA Verisi Çekme (Çoklu Sektör / Çeyrek Birleştirme Desteği)
-    print(f"[1/8] NASA MAST Arşivi taranıyor: {clean_target}...")
-    segments, mission_name = fetch_light_curves(clean_target)
     lc = _stitch(segments)
 
     # 2. İki Aşamalı (Transit Maskeli) Temizleme ve BLS Periyodogram
@@ -725,8 +732,9 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
         reason = (f"en güçlü aday SNR {search['snr']:.1f} < {SNR_THRESHOLD}"
                   if search["snr"] < SNR_THRESHOLD else f"yalnızca {search['n_transits']} geçiş gözlendi")
         print(f"-> SİNYAL YOK: {reason}. Model uydurma ve doğrulama adımları atlanıyor.")
-        _plot_light_curve_only(flat_lc_init, clean_target, mission_name, plot_filename,
-                               f"Anlamlı periyodik geçiş bulunamadı ({reason})")
+        if not fast:
+            _plot_light_curve_only(flat_lc_init, clean_target, mission_name, plot_filename,
+                                   f"Anlamlı periyodik geçiş bulunamadı ({reason})")
         return {
             "target": clean_target,
             "mission": mission_name,
@@ -766,10 +774,6 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
     for s in additional:
         print(f"-> Doğrulanmamış ek sinyal (TCE): P = {s['period']:.4f} gün, derinlik = {s['depth'] * 1e6:.0f} ppm, SNR = {s['snr']:.1f}")
 
-    # 3. 2D Piksel Dosyası (TPF)
-    print(f"[3/8] {mission_name} 2D CCD Piksel Dosyası (TPF) taranıyor...")
-    tpf = fetch_tpf(clean_target, mission_name)
-
     # 4. Centroid (segment bazlı)
     print("[4/8] 2D Piksel Ağırlık Merkezi (Centroid) astrometrik kayma analizi...")
     centroid = centroid_test(segments, best_period, transit_time, transit_duration, mission_name)
@@ -794,8 +798,10 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
     # 7. Yıldız yoğunluğu kısıtlı Bayesian MCMC (θ = t0, Rp/R*, b, a/R*; T14 türetilir)
     print("[7/8] MCMC (32 yürüyücü, 1500 adım; a/R* için yıldız yoğunluğu önseli) çalıştırılıyor...")
     cadence = float(np.median(np.diff(np.sort(clean_lc.time.value)))) if len(clean_lc) > 2 else 0.0
+    mcmc_kwargs = dict(nwalkers=24, nsteps=600, burn=200) if fast else {}
     fit = fit_transit(t_data, f_data, period=best_period, duration_guess=transit_duration,
-                      depth_guess=transit_depth, stellar=stellar_data, u1=u1, u2=u2, exposure_time=cadence)
+                      depth_guess=transit_depth, stellar=stellar_data, u1=u1, u2=u2, exposure_time=cadence,
+                      **mcmc_kwargs)
     flat_samples = fit["corner_samples"]
     fit_t0, fit_rp_rs, fit_dur, fit_b = fit["t0"], fit["rp_rs"], fit["duration"], fit["b"]
     fit_depth = max(1e-6, fit["depth"])
@@ -811,22 +817,23 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
     print(f"-> MCMC Sonucu: Rp/R* = {fit_rp_rs:.4f} | b = {fit_b:.2f} | T14 = {fit_dur * 24:.2f} sa | "
           f"a/R* = {fit['a_rs']:.2f} (önsel {fit['a_rs_prior']:.2f}) | SNR = {calculated_snr:.1f}")
 
-    print(f"-> Corner Plot üretiliyor: {corner_filename}")
-    try:
-        fig_corner = corner.corner(
-            flat_samples,
-            labels=[r"$t_0$ (Gün)", r"$R_p / R_\star$", r"$T_{14}$ (Gün)", r"Etki Param. ($b$)"],
-            quantiles=[0.16, 0.5, 0.84],
-            show_titles=True,
-            title_fmt=".4f",
-            color="darkblue"
-        )
-        fig_corner.savefig(corner_filename, dpi=120)
-        plt.close(fig_corner)
-    except Exception as corner_err:
-        # Bir parametre sınıra yapıştıysa (dinamik aralık yok) grafik çizilemez; analiz sürmeli
-        print(f"[!] Corner grafiği çizilemedi ({corner_err}).")
-        corner_filename = None
+    if not fast:
+        print(f"-> Corner Plot üretiliyor: {corner_filename}")
+        try:
+            fig_corner = corner.corner(
+                flat_samples,
+                labels=[r"$t_0$ (Gün)", r"$R_p / R_\star$", r"$T_{14}$ (Gün)", r"Etki Param. ($b$)"],
+                quantiles=[0.16, 0.5, 0.84],
+                show_titles=True,
+                title_fmt=".4f",
+                color="darkblue"
+            )
+            fig_corner.savefig(corner_filename, dpi=120)
+            plt.close(fig_corner)
+        except Exception as corner_err:
+            # Bir parametre sınıra yapıştıysa (dinamik aralık yok) grafik çizilemez; analiz sürmeli
+            print(f"[!] Corner grafiği çizilemedi ({corner_err}).")
+            corner_filename = None
 
     # 8. Astrofiziksel Dinamik Yörünge ve JWST TSM (Kempton et al. 2018) Hesapları
     p_years = best_period / 365.25
@@ -859,39 +866,41 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
     atm_signal_ppm = float((2.0 * r_earth * (scale_height_km / 6371.0) / ((r_star * 109.076) ** 2)) * 1e6)
     jwst_status = "UYGUN (Yüksek Atmosferik Sinyal)" if atm_signal_ppm > 15.0 else "ZAYIF (Zorlu Hedef)"
 
-    # Statik Matplotlib Çizimi
-    print(f"[8/8] Grafikler birleştiriliyor -> {plot_filename}")
-    fig = plt.figure(figsize=(12, 10))
-
-    ax1 = fig.add_subplot(3, 1, 1)
-    flat_lc.scatter(ax=ax1, s=1, color="navy", alpha=0.5)
-    ax1.set_title(f"{clean_target} ({mission_name}) Uzay Teleskobu Işık Eğrisi (Düzleştirilmiş Zaman Serisi)")
-    ax1.set_ylabel("Normalize Akı")
-
-    ax2 = fig.add_subplot(3, 1, 2)
-    folded_lc.scatter(ax=ax2, s=2, color="crimson", alpha=0.55, label="Teleskop Verisi")
     t_model = np.linspace(-phase_window, phase_window, 1000)
     f_model = fit["f0"] * limb_darkened_transit_flux(t_model, fit_t0, fit_rp_rs, fit_dur, fit_b, u1, u2)
-    ax2.plot(t_model, f_model, color="cyan", linewidth=2.5, label="Limb-Darkened Bayesian MCMC")
-    ax2.set_title(
-        f"MCMC En İyi Uydurma (Eğim: {inclination_deg}°, b: {fit_b:.2f}, "
-        f"Derinlik: %{fit_depth * 100:.4f}, SNR: {calculated_snr:.1f})"
-    )
-    ax2.set_xlim(-phase_window, phase_window)
-    ax2.set_xlabel("Yörünge Fazı (Gün)")
-    ax2.set_ylabel("Normalize Akı")
-    ax2.legend(loc="lower right")
 
-    ax3 = fig.add_subplot(3, 1, 3)
-    if tpf is not None:
-        tpf.plot(ax=ax3, frame=min(100, len(tpf) - 1), aperture_mask=tpf.pipeline_mask, show_colorbar=False)
-        ax3.set_title(f"{clean_target} {mission_name} 2D CCD Piksel Isı Haritası & Fotometrik Diyafram")
-    else:
-        ax3.text(0.5, 0.5, "2D Piksel Verisi Mevcut Değil", ha="center", va="center")
+    # Statik Matplotlib Çizimi
+    if not fast:
+        print(f"[8/8] Grafikler birleştiriliyor -> {plot_filename}")
+        fig = plt.figure(figsize=(12, 10))
 
-    plt.tight_layout()
-    plt.savefig(plot_filename, dpi=150)
-    plt.close()
+        ax1 = fig.add_subplot(3, 1, 1)
+        flat_lc.scatter(ax=ax1, s=1, color="navy", alpha=0.5)
+        ax1.set_title(f"{clean_target} ({mission_name}) Uzay Teleskobu Işık Eğrisi (Düzleştirilmiş Zaman Serisi)")
+        ax1.set_ylabel("Normalize Akı")
+
+        ax2 = fig.add_subplot(3, 1, 2)
+        folded_lc.scatter(ax=ax2, s=2, color="crimson", alpha=0.55, label="Teleskop Verisi")
+        ax2.plot(t_model, f_model, color="cyan", linewidth=2.5, label="Limb-Darkened Bayesian MCMC")
+        ax2.set_title(
+            f"MCMC En İyi Uydurma (Eğim: {inclination_deg}°, b: {fit_b:.2f}, "
+            f"Derinlik: %{fit_depth * 100:.4f}, SNR: {calculated_snr:.1f})"
+        )
+        ax2.set_xlim(-phase_window, phase_window)
+        ax2.set_xlabel("Yörünge Fazı (Gün)")
+        ax2.set_ylabel("Normalize Akı")
+        ax2.legend(loc="lower right")
+
+        ax3 = fig.add_subplot(3, 1, 3)
+        if tpf is not None:
+            tpf.plot(ax=ax3, frame=min(100, len(tpf) - 1), aperture_mask=tpf.pipeline_mask, show_colorbar=False)
+            ax3.set_title(f"{clean_target} {mission_name} 2D CCD Piksel Isı Haritası & Fotometrik Diyafram")
+        else:
+            ax3.text(0.5, 0.5, "2D Piksel Verisi Mevcut Değil", ha="center", va="center")
+
+        plt.tight_layout()
+        plt.savefig(plot_filename, dpi=150)
+        plt.close()
 
     return {
         "target": clean_target,

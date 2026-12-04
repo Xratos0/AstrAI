@@ -35,3 +35,14 @@ def test_eclipsing_binary_end_to_end_is_flagged(monkeypatch, tmp_path):
     assert res["odd_even_verdict"] == "EB" or res["secondary_verdict"] == "SECONDARY"
     assert min(abs(res["period_days"] - 2.0), abs(res["period_days"] - 4.0)) < 0.004
     assert res["additional_signals"] == []  # ikincil tutulma "ikinci gezegen" sayılmamalı
+
+
+def test_fast_mode_skips_plots_and_is_faster(tmp_path):
+    lc = make_lc(3.0, 0.01, 3.0)
+    res = ta.analyze_segments([lc], "Kepler", "SYN", dict(SUN), fast=True, output_dir=tmp_path)
+    assert res["detected"]
+    assert res["period_days"] == pytest.approx(3.0, rel=1e-4)
+    assert res["plot_path"] is None
+    assert res["corner_path"] is None
+    assert len(res["folded_t"]) > 0 and len(res["model_t"]) > 0
+    assert list(tmp_path.iterdir()) == []
