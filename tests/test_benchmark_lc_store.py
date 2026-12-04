@@ -1,0 +1,107 @@
+"""benchmark.lc_store: akış modu indirme ve dev önbelleği (ağsız, sahte indirme)."""
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from benchmark import lc_store
+from tests.synth import make_lc, with_centroids
+
+N_SEG, N_PTS = 18, 3600
+
+
+def _fake_segments(n_seg=N_SEG, n_pts=N_PTS):
+    segs = []
+    for i in range(n_seg):
+        lc = make_lc(period=5.0, depth=0.01, dur_hours=3.0, baseline=n_pts * 29.4 / 1440.0,
+                     noise=1e-4, seed=i)
+        lc = lc[:n_pts]
+        lc.time = lc.time + 100.0 * i
+        lc = with_centroids(lc, seed=i)
+        lc.flux = lc.flux.value * 5.0e4
+        segs.append(lc)
+    return segs
+
+
+def _make_fake(record, segs=None, fail=False):
+    def fake(target, download_dir=None):
+        record.append((target, download_dir))
+        Path(download_dir, "raw.fits").write_bytes(b"x" * 1000)
+        if fail:
+            raise RuntimeError("indirme hatası")
+        return (segs if segs is not None else _fake_segments(2, 50)), "Kepler"
+    return fake
+
+
+def test_raw_download_dir_removed_after_success(monkeypatch, tmp_path):
+    rec = []
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake(rec))
+    lc_store.get_segments(1, tmp_path)
+    assert rec[0][0] == "KIC 1"
+    assert not os.path.exists(rec[0][1])
+
+
+def test_raw_download_dir_removed_after_failure(monkeypatch, tmp_path):
+    rec = []
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake(rec, fail=True))
+    with pytest.raises(RuntimeError):
+        lc_store.get_segments(1, tmp_path)
+    assert not os.path.exists(rec[0][1])
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_cache_roundtrip_preserves_arrays(monkeypatch, tmp_path):
+    segs = _fake_segments()
+    rec = []
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake(rec, segs))
+    first, m1 = lc_store.get_segments(42, tmp_path)
+    again, m2 = lc_store.get_segments(42, tmp_path)
+    assert len(rec) == 1  # ikinci çağrı önbellekten
+    assert m1 == m2 == "Kepler" and isinstance(m2, str)
+    assert len(again) == N_SEG
+    for orig, new in zip(segs, again):
+        np.testing.assert_array_equal(new.time.value, orig.time.value)
+        np.testing.assert_allclose(new.flux.value, orig.flux.value, rtol=1e-6)
+        np.testing.assert_allclose(new.flux_err.value, orig.flux_err.value, rtol=1e-6)
+        np.testing.assert_allclose(new["centroid_col"].value if hasattr(new["centroid_col"], "value")
+                                   else new["centroid_col"], orig["centroid_col"].value
+                                   if hasattr(orig["centroid_col"], "value") else orig["centroid_col"],
+                                   rtol=1e-6)
+        assert "centroid_row" in new.columns
+
+
+def test_cache_file_is_small(monkeypatch, tmp_path):
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake([], _fake_segments()))
+    lc_store.get_segments(7, tmp_path)
+    f = tmp_path / f"KIC7_v{lc_store.CACHE_VERSION}.npz"
+    assert f.exists()
+    assert f.stat().st_size <= 2.5 * 1024 * 1024
+    assert [p.name for p in tmp_path.iterdir()] == [f.name]  # geçici dosya kalmadı
+
+
+def test_old_cache_version_ignored(monkeypatch, tmp_path):
+    (tmp_path / "KIC1_v0.npz").write_bytes(b"eski")
+    rec = []
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake(rec))
+    lc_store.get_segments(1, tmp_path)
+    assert len(rec) == 1
+
+
+def test_no_cache_dir_leaves_nothing(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    rec = []
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake(rec))
+    segs, mission = lc_store.get_segments(1, None)
+    assert mission == "Kepler" and len(segs) == 2
+    assert list(tmp_path.iterdir()) == []
+    assert not os.path.exists(rec[0][1])
+
+
+def test_missing_centroids_become_nan(monkeypatch, tmp_path):
+    segs = [make_lc(5.0, 0.01, 3.0, baseline=10.0)]
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake([], segs))
+    lc_store.get_segments(3, tmp_path)
+    out, _ = lc_store.get_segments(3, tmp_path)
+    assert np.isnan(np.asarray(out[0]["centroid_col"].value if hasattr(out[0]["centroid_col"], "value")
+                               else out[0]["centroid_col"])).all()
