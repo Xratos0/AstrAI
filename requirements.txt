@@ -12,3 +12,7 @@ pandas
 gradio
 emcee
 corner
+reportlab
+joblib
+plotly
+shap

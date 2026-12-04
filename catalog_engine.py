@@ -1,54 +1,133 @@
+import io
+import re
+import sys
 import urllib.parse
+import numpy as np
 import pandas as pd
 import requests
 
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
+def normalize_target_name(name):
+    if not name:
+        return ""
+    clean = str(name).strip()
+    # "kepler 10" -> "Kepler-10", "wasp 12" -> "WASP-12", "koi 72" -> "KOI-72", "toi 700" -> "TOI-700"
+    clean = re.sub(
+        r'^(kepler|wasp|koi|toi|tic|k2|hat-p|hd|gj)\s*[-_ ]\s*(\d+)(.*)$',
+        lambda m: f"{m.group(1).title() if m.group(1).lower() == 'kepler' else m.group(1).upper()}-{m.group(2)}{m.group(3)}",
+        clean,
+        flags=re.IGNORECASE
+    )
+    return clean
+
+
 def get_stellar_parameters(target_name="Kepler-10"):
     """
-    Kullanıcının girdiği herhangi bir yıldızın parametrelerini (Teff, R*, log g)
-    NASA Exoplanet Archive TAP API'sinden dinamik olarak çeker.
+    Hedef yıldızın parametrelerini (Teff, R*, log g, M*) NASA Exoplanet Archive
+    pscomppars (Composite Parameters) tablosundan dinamik olarak çeker.
+    Eksik sütunları filtreler ve fallback durumunu açık bir bayrakla (is_fallback) bildirir.
     """
-    print(f"\n[NASA/ESA API] Hedef yıldız parametreleri taranıyor: {target_name}...")
-    
-    # Standart referans Güneş modeli (Eğer arşivde hedef bulunamazsa güvenli fallback)
+    clean_name = normalize_target_name(target_name)
+    # Eğer kullanıcı gezegen harfiyle girdiyse (örn. "Kepler-10 b"), yıldız adını da ayıkla
+    base_host = re.sub(r'\s+[b-zB-Z]$', '', clean_name).strip()
+
+    print(f"\n[NASA/ESA API] Hedef yıldız parametreleri taranıyor: {clean_name} (Kök: {base_host})...")
+
     stellar_info = {
-        "source": "NASA Exoplanet Archive / ESA Gaia",
-        "star_name": target_name,
+        "source": "Standart Güneş Modeli (Fallback - Katalogda Bulunamadı)",
+        "star_name": base_host,
         "teff_k": 5778.0,
         "radius_srad": 1.0,
+        "mass_smass": 1.0,
         "logg": 4.44,
-        "parallax_mas": 10.0
+        "parallax_mas": 10.0,
+        "is_fallback": True
     }
-    
+
+    headers = {"User-Agent": "AstrAI-Research/2.0 (Autonomous Exoplanet Lab)"}
+
     try:
-        # NASA TAP API üzerinden yıldız parametrelerini sorgula
-        clean_name = target_name.strip()
-        query = f"select pl_name, hostname, st_teff, st_rad, st_logg, sy_plx from ps where pl_name like '{clean_name}%' or hostname like '{clean_name}%'"
+        safe_host = base_host.replace("'", "''")
+        alt_host = safe_host.replace("-", " ") if "-" in safe_host else safe_host.replace(" ", "-")
+
+        # 1. Öncelik: pscomppars (Konsensüs Birleştirilmiş Tablo - NaN oranı çok daha düşüktür)
+        query = (
+            f"select pl_name, hostname, st_teff, st_rad, st_mass, st_logg, sy_plx "
+            f"from pscomppars "
+            f"where lower(hostname) = '{safe_host.lower()}' "
+            f"or lower(hostname) = '{alt_host.lower()}' "
+            f"or lower(pl_name) = '{clean_name.lower()}' "
+            f"or lower(pl_name) like '{safe_host.lower()} %'"
+        )
         encoded_query = urllib.parse.quote(query)
         url = f"https://exoplanetarchive.ipac.caltech.edu/TAP/sync?query={encoded_query}&format=csv"
-        
-        df = pd.read_csv(url)
-        
-        if len(df) > 0:
-            row = df.iloc[0]
-            if pd.notna(row.get('st_teff')):
-                stellar_info["teff_k"] = float(row['st_teff'])
-            if pd.notna(row.get('st_rad')):
-                stellar_info["radius_srad"] = float(row['st_rad'])
-            if pd.notna(row.get('st_logg')):
-                stellar_info["logg"] = float(row['st_logg'])
-            if pd.notna(row.get('sy_plx')):
-                stellar_info["parallax_mas"] = float(row['sy_plx'])
-                
-            stellar_info["source"] = f"NASA Planetary Systems Archive ({row.get('hostname', clean_name)})"
-            print(f"-> NASA Kataloğundan Doğrulandı: Teff = {stellar_info['teff_k']} K | R* = {stellar_info['radius_srad']} R_sun")
-        else:
-            print("-> Spesifik yıldız parametresi arşivde bulunamadı, standart güneş referansı alındı.")
-            
+
+        resp = requests.get(url, headers=headers, timeout=12)
+
+        if resp.status_code == 200 and len(resp.text.strip()) > 0:
+            df = pd.read_csv(io.StringIO(resp.text))
+            if len(df) > 0:
+                # Tam eşleşen satırları filtrele ve en az NaN içeren satırı seç
+                lower_host = base_host.lower()
+                lower_alt = alt_host.lower()
+                exact_mask = (
+                    (df['hostname'].astype(str).str.lower() == lower_host) |
+                    (df['hostname'].astype(str).str.lower() == lower_alt)
+                )
+                sub_df = df[exact_mask].copy() if exact_mask.any() else df.copy()
+
+                # st_teff ve st_rad dolu olan satırlara öncelik ver
+                sub_df['valid_score'] = (
+                    sub_df['st_teff'].notna().astype(int) +
+                    sub_df['st_rad'].notna().astype(int) +
+                    sub_df['st_logg'].notna().astype(int) +
+                    sub_df['st_mass'].notna().astype(int)
+                )
+                sub_df = sub_df.sort_values(by='valid_score', ascending=False)
+                row = sub_df.iloc[0]
+
+                if pd.notna(row.get('st_teff')) and float(row['st_teff']) > 1000:
+                    stellar_info["teff_k"] = float(row['st_teff'])
+                if pd.notna(row.get('st_rad')) and float(row['st_rad']) > 0.05:
+                    stellar_info["radius_srad"] = float(row['st_rad'])
+                if pd.notna(row.get('st_logg')) and float(row['st_logg']) > 0.5:
+                    stellar_info["logg"] = float(row['st_logg'])
+                if pd.notna(row.get('st_mass')) and float(row['st_mass']) > 0.05:
+                    stellar_info["mass_smass"] = float(row['st_mass'])
+                else:
+                    # Kütle yoksa logg ve R* üzerinden hesapla: M = 10^(logg - 4.437) * R^2
+                    calc_m = (10.0 ** (stellar_info["logg"] - 4.437)) * (stellar_info["radius_srad"] ** 2)
+                    stellar_info["mass_smass"] = float(np.clip(calc_m, 0.08, 10.0))
+
+                if pd.notna(row.get('sy_plx')) and float(row['sy_plx']) > 0:
+                    stellar_info["parallax_mas"] = float(row['sy_plx'])
+
+                stellar_info["star_name"] = str(row.get('hostname', base_host))
+                stellar_info["source"] = f"NASA Exoplanet Archive ({stellar_info['star_name']})"
+                stellar_info["is_fallback"] = False
+
+                print(
+                    f"-> NASA Kataloğundan Doğrulandı: Teff = {stellar_info['teff_k']:.0f} K | "
+                    f"R* = {stellar_info['radius_srad']:.3f} R_sun | "
+                    f"M* = {stellar_info['mass_smass']:.3f} M_sun | logg = {stellar_info['logg']:.2f}"
+                )
+                return stellar_info
+
+        print("-> [UYARI] Hedef NASA pscomppars arşivinde bulunamadı. Standart Güneş referansı (Fallback) devrede.")
         return stellar_info
 
     except Exception as e:
         print(f"[!] API sorgu uyarısı ({e}). Güvenli referans kullanılıyor.")
         return stellar_info
 
+
 if __name__ == "__main__":
-    print(get_stellar_parameters("Kepler-22"))
+    print(get_stellar_parameters("kepler 10"))
+    print(get_stellar_parameters("WASP-12"))

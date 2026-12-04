@@ -1,8 +1,16 @@
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors
+
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 # .env dosyasını yükle
 current_dir = Path(__file__).resolve().parent
@@ -16,12 +24,10 @@ client = genai.Client(api_key=api_key)
 
 # Sırayla denenecek en kararlı güncel modeller
 candidate_models = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-    "gemini-2.5-pro",
-    "gemini-3.8-flash"
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.5-flash"
 ]
 
 print("=" * 60)
@@ -31,7 +37,7 @@ print("=" * 60)
 active_model = None
 
 for model_name in candidate_models:
-    print(f"-> Deneniyor: {model_name}...", end=" ")
+    print(f"-> Deneniyor: {model_name}...", end=" ", flush=True)
     try:
         response = client.models.generate_content(
             model=model_name,

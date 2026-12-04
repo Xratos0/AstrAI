@@ -1,103 +1,205 @@
 import os
+import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
-from google.genai import errors
+from google.genai import types
 
-# .env dosyasını yükle
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 current_dir = Path(__file__).resolve().parent
 load_dotenv(dotenv_path=current_dir / ".env")
 
-api_key = os.getenv("GEMINI_API_KEY")
-if not api_key:
-    raise ValueError("GEMINI_API_KEY bulunamadı!")
-
-client = genai.Client(api_key=api_key)
-
-# 503 durumunda sırayla devreye girecek yedek model havuzu
+# Gerçek ve aktif Google GenAI model havuzu (Hata durumunda sırayla devreye girer)
 FALLBACK_MODELS = [
-    "gemini-3.5-flash-lite",  # Anında yanıt veren ana model
-    "gemini-3.8-flash",       # Yedek
-    "gemini-3.7-flash"        # Yedek
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.0-flash",
+    "gemini-1.5-flash"
 ]
 
-def generate_astrophysics_report(transit_data):
-    """
-    Sinyal işleme motorundan gelen sayısal verileri alır,
-    Gemini modelleriyle astrofiziksel karakterizasyon ve doğrulama raporu üretir.
-    503 sunucu yoğunluğu durumunda otomatik yedek modele geçer.
-    """
-    target = transit_data["target"]
-    period = transit_data["period_days"]
-    depth = transit_data["transit_depth_percent"]
-    duration = transit_data["transit_duration_hours"]
 
-    prompt = f"""
-Sen NASA Exoplanet Exploration ve Astrofizik alanında uzmanlaşmış kıdemli bir araştırma yapay zekasısın.
-Aşağıda NASA uzay teleskobu fotometrisi ve Box Least Squares (BLS) algoritmasıyla tespit edilen gerçek bir geçiş sinyalinin verileri bulunmaktadır:
+def get_client():
+    current_key = os.getenv("GEMINI_API_KEY")
+    if not current_key:
+        raise ValueError("GEMINI_API_KEY bulunamadı! Lütfen .env dosyanıza ekleyin.")
+    return genai.Client(api_key=current_key)
 
-HEDEF YILDIZ / SİSTEM: {target}
-- Tespit Edilen Yörünge Periyodu: {period:.4f} Gün
-- Geçiş Derinliği (Flux Dip): %{depth:.4f}
-- Geçiş Süresi: {duration:.2f} Saat
 
-Lütfen bu verileri ilk astrofizik ilkelerine göre analiz et ve şu 4 başlık altında net, profesyonel ve teknik bir 'Astrofiziksel Keşif ve Karakterizasyon Raporu' hazırla:
-
-1. YÖRÜNGE VE FİZİKSEL PARAMETRELER:
-   - Kepler'in 3. Yasasını kullanarak yıldız-gezegen mesafesini (AU cinsinden yarı büyük eksen 'a') yaklaşık hesapla.
-   - Geçiş derinliğini kullanarak gezegenin tahmini boyutunu (Dünya yarıçapı R_earth veya Jüpiter yarıçapı R_jup cinsinden) sınıflandır (Süper-Dünya, Sıcak Jüpiter, Gaz Devi vb.).
-
-2. TERMAL REJİM VE YAŞANABİLİRLİK (HABITABILITY):
-   - Bu periyot ve mesafeye göre gezegenin tahmini denge sıcaklığı (T_eq) ve yüzey koşulları nedir?
-   - Yaşanabilir Bölge (Goldilocks Zone) içinde midir, yoksa gelgit kilitli (tidally locked) bir lav dünyası mıdır?
-
-3. SİNYAL DOĞRULAMA (FALSE POSITIVE CHECK):
-   - Bu sinyalin gerçek bir ötegezegen olma olasılığı nedir? 
-   - Bir 'Örten Çift Yıldız' (Eclipsing Binary) veya arka plan yıldız gürültüsü olma ihtimalini geçiş süresi ve derinliğine bakarak değerlendir.
-
-4. NİHAİ KARAR VE BİLİMSEL SONUÇ:
-   - Sinyalin resmi literatürdeki durumu (Kepler/TESS teyidi var mı?) ve gözlem özeti.
-
-Not: Açıklamaların akademik, net, gereksiz dolgudan uzak ve tamamen fiziksel temellere dayalı olsun.
-"""
-
-    response_text = None
-    
+def _call_llm_with_fallback(client, system_instruction, user_prompt, temperature=0.2):
+    """Yedek model havuzunu kullanarak hata toleranslı LLM çağrısı yapar."""
+    last_err = None
     for model_name in FALLBACK_MODELS:
-        print(f"[+] Model deneniyor: {model_name}...")
         try:
             response = client.models.generate_content(
                 model=model_name,
-                contents=prompt,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=temperature,
+                ),
             )
-            response_text = response.text
-            print(f"[✓] Başarılı! Rapor {model_name} tarafından üretildi.")
-            break
-        except errors.ServerError:
-            print(f"[!] {model_name} 503 meşgul uyarısı verdi. Sıradaki yedek modele geçiliyor...")
-            time.sleep(1)
+            if response and response.text:
+                return response.text.strip(), model_name
         except Exception as e:
-            print(f"[!] {model_name} hata verdi ({e}). Sıradakine geçiliyor...")
-            
-    if not response_text:
-        raise RuntimeError("Tüm yedek modeller meşgul. Lütfen kısa bir süre sonra tekrar deneyin.")
+            last_err = e
+            print(f"[!] Model uyarısı ({model_name}): {e}. Yedek modele geçiliyor...")
+            time.sleep(0.8)
+    raise RuntimeError(f"Tüm model havuzu başarısız oldu. Son hata: {last_err}")
 
-    return response_text
+
+def generate_astrophysics_report(transit_data, ml_results=None, stellar_data=None):
+    """
+    Gerçek Çoklu Ajan (Multi-Agent) Mimarisinde 3 Uzman Ajanı Çalıştırır:
+    - Ajan 1 (Teorisyen) ve Ajan 2 (Şüpheci) paralel (aynı anda) çalışır ve birbirinden bağımsız argüman üretir.
+    - Ajan 3 (Baş Hakem) her iki uzmanın çıktılarını ve ML/SHAP kanıtlarını sentezleyerek nihai kararı verir.
+    """
+    client = get_client()
+    stellar_data = stellar_data or {}
+    ml_results = ml_results or {}
+
+    target = transit_data.get("target", "Bilinmeyen Hedef")
+    mission = transit_data.get("mission", "Kepler/TESS")
+    period = float(transit_data.get("period_days", 1.0))
+    depth = float(transit_data.get("transit_depth_percent", 0.01))
+    rp_rs = float(transit_data.get("rp_rs_ratio", (depth / 100.0) ** 0.5))
+    duration = float(transit_data.get("transit_duration_hours", 2.0))
+    snr = transit_data.get("snr", "N/A")
+    centroid = transit_data.get("centroid_status", "TEMİZ")
+    odd_even = transit_data.get("odd_even_status", "TEMİZ")
+    odd_even_sig = transit_data.get("odd_even_sigma", 0.0)
+    inclination = transit_data.get("inclination_deg", 88.0)
+    impact_b = transit_data.get("impact_param_b", 0.3)
+    a_au = transit_data.get("semi_major_axis_au", 0.05)
+    scale_h = transit_data.get("scale_height_km", "N/A")
+    atm_ppm = transit_data.get("atm_signal_ppm", "N/A")
+    jwst = transit_data.get("jwst_status", "N/A")
+
+    # Yıldız ve Gezegen Fiziksel Parametreleri
+    teff = stellar_data.get("teff_k", 5778.0)
+    r_star = stellar_data.get("radius_srad", 1.0)
+    m_star = stellar_data.get("mass_smass", 1.0)
+    logg = stellar_data.get("logg", 4.44)
+    is_fallback = stellar_data.get("is_fallback", False)
+    star_source = stellar_data.get("source", "NASA Exoplanet Archive")
+
+    r_earth = ml_results.get("estimated_radius_earth", round(rp_rs * r_star * 109.076, 2))
+    teq_k = ml_results.get("estimated_teq_k", "N/A")
+    ml_dec = ml_results.get("decision", transit_data.get("ml_decision", "DEĞERLENDİRİLMEDİ"))
+    ml_prob = ml_results.get("planet_prob", transit_data.get("ml_confidence", 50.0))
+    top_pos = ", ".join(ml_results.get("top_positive_features", [])) or "Yok"
+    top_neg = ", ".join(ml_results.get("top_negative_features", [])) or "Yok"
+
+    data_dossier = f"""
+--- SİSTEM VE GÖZLEMSEL BULGULAR DOSYASI ---
+- Hedef Sistem: {target} (Gözlem Misyonu: {mission})
+- Yıldız Kaynağı: {star_source} (Fallback Kullanıldı mı?: {'EVET - DİKKAT!' if is_fallback else 'HAYIR - Gerçek Katalog Verisi'})
+- Yıldız Parametreleri: Teff = {teff} K | R* = {r_star} R_Güneş | M* = {m_star} M_Güneş | log(g) = {logg}
+- Yörünge Periyodu (P): {period:.5f} Gün | Yarı-Büyük Eksen (a): {a_au} AU
+- Geçiş Derinliği: %{depth:.4f} (Rp/R* = {rp_rs:.4f}) | Geçiş Süresi (T14): {duration:.2f} Saat
+- Türetilen Gezegen Yarıçapı (Rp): {r_earth} R_Dünya | Denge Sıcaklığı (Teq): {teq_k} K
+- Yörünge Eğim Açısı (i): {inclination}° | Etki Parametresi (b): {impact_b}
+- Sinyal-Gürültü Oranı (SNR): {snr}
+- 2D CCD Centroid (Astrometrik Kayma): {centroid}
+- NASA Tek-Çift Transit Derinlik Testi (Odd-Even): {odd_even} (Fark: {odd_even_sig} sigma)
+- JWST Atmosferik Ölçek Yüksekliği (H): {scale_h} km | Transmisyon Sinyali: {atm_ppm} ppm ({jwst})
+- XGBoost Sınıflandırıcı Kararı: {ml_dec} (%{ml_prob} Onay Olasılığı)
+- SHAP XAI Pozitif Katkılar: {top_pos}
+- SHAP XAI Negatif / Zorlayıcı Unsurlar: {top_neg}
+"""
+
+    sys_theorist = (
+        "Sen AstrAI Bilim Kurulu'nun 1. Ajanısın: ASTROFİZİK TEORİSYENİ (The Theorist). "
+        "Görevin, sunulan yörünge mekaniği, gezegen yarıçapı, yıldız parametreleri ve atmosferik ölçek yüksekliği "
+        "verilerini ilk ilkelere (Kepler yasaları, termodinamik denge, hidrostatik ölçek yüksekliği) dayanarak "
+        "analiz etmektir. Sadece kendi bölümünü ('### 🏛️ AJAN 1: ASTROFİZİK TEORİSYENİ (THE THEORIST)' başlığıyla) yaz."
+    )
+    prompt_theorist = (
+        f"{data_dossier}\n\n"
+        "Yukarıdaki verilere dayanarak:\n"
+        "1. Kepler 3. Yasası çerçevesinde yörünge geometrisini ($a$, $i$, $b$) ve geçiş süresinin yıldız yoğunluğuyla uyumunu incele.\n"
+        "2. Gezegenin yarıçapını ($R_\\oplus$) ve denge sıcaklığını ($T_{eq}$) kullanarak fiziksel sınıfını (Karasal, Süper-Dünya, Sub-Neptün, Sıcak Jüpiter vb.) ve olası iç yapısını belirle.\n"
+        "3. JWST transmisyon spektroskopisi sinyalini (ppm) ve ölçek yüksekliğini ($H$) değerlendir."
+    )
+
+    sys_skeptic = (
+        "Sen AstrAI Bilim Kurulu'nun 2. Ajanısın: ŞÜPHECİ DENETÇİ & SAHTE POZİTİF DEDEKTİFİ (The Skeptic). "
+        "Görevin, bu sinyalin gerçek bir gezegen DEĞİL, bir Sahte Pozitif (Arka Plan Örten Çift Yıldız - BEB, "
+        "Sıyıran Çift Yıldız, enstrümantal artefakt veya yıldız lekesi) olabileceği yönündeki tüm zayıf noktaları "
+        "acımasızca denetlemektir. Sadece kendi bölümünü ('### 🛡️ AJAN 2: ŞÜPHECİ DENETÇİ & FALSE POSITIVE DEDEKTİFİ (THE SKEPTIC)' başlığıyla) yaz."
+    )
+    prompt_skeptic = (
+        f"{data_dossier}\n\n"
+        "Yukarıdaki verilere dayanarak:\n"
+        "1. 2D CCD Centroid astrometrik kayma verisini ve arka plan yıldız karışması (blending) riskini denetle.\n"
+        "2. Tek-Çift transit derinlik farkını ($Z_{odd-even}$) ve etki parametresini ($b$) incele: Sıyıran örten çift yıldız (grazing EB) riski var mı?\n"
+        "3. XGBoost kararını, SHAP negatif özniteliklerini ve eğer yıldız verisinde Fallback kullanıldıysa bunun yarattığı yarıçap yanılgısını eleştir."
+    )
+
+    print("[+] Ajan 1 (Teorisyen) ve Ajan 2 (Şüpheci) paralel olarak çalıştırılıyor...")
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        fut_theo = executor.submit(_call_llm_with_fallback, client, sys_theorist, prompt_theorist, 0.2)
+        fut_skep = executor.submit(_call_llm_with_fallback, client, sys_skeptic, prompt_skeptic, 0.25)
+        theo_text, model_used = fut_theo.result()
+        skep_text, _ = fut_skep.result()
+
+    sys_referee = (
+        "Sen AstrAI Bilim Kurulu'nun 3. Ajanısın: BAŞ HAKEM (The Chief Referee). "
+        "Görevin, Teorisyen ve Şüpheci ajanların argümanlarını, astrometrik testleri ve XGBoost/SHAP bulgularını "
+        "sentezleyerek hakemli dergi (AAS / MNRAS) standardında nihai kararı vermektir. "
+        "Sadece kendi bölümünü ('### ⚖️ AJAN 3: BAŞ HAKEM KONSENSÜSÜ & NİHAİ KARAR (THE REFEREE)' başlığıyla) yaz."
+    )
+    prompt_referee = (
+        f"{data_dossier}\n\n"
+        f"--- TEORİSYEN RAPORU ---\n{theo_text}\n\n"
+        f"--- ŞÜPHECİ DENETÇİ RAPORU ---\n{skep_text}\n\n"
+        "İki uzmanın argümanlarını sentezle:\n"
+        "1. Hangi uzmanın kanıtları istatistiksel ve fiziksel olarak daha ağır basıyor?\n"
+        "2. NİHAİ STATÜ: [ONAYLANMIŞ ÖTEGEZEGEN / KUVVETLİ ADAY / SAHTE POZİTİF / GÜRÜLTÜ]\n"
+        "3. Doğrulama için spesifik Gelecek Gözlem Stratejisi (HARPS/ESPRESSO Radyal Hız kütle ölçümü, JWST NIRSpec/NIRISS, Yüksek Çözünürlüklü Speckle/AO görüntüleme vb.)."
+    )
+
+    print("[+] Ajan 3 (Baş Hakem) konsensüs kararını oluşturuyor...")
+    ref_text, ref_model = _call_llm_with_fallback(client, sys_referee, prompt_referee, 0.15)
+    print(f"[✓] 3 Ajanlı Bilim Kurulu Raporu tamamlandı (Aktif Model: {ref_model}).")
+
+    return f"{theo_text}\n\n---\n\n{skep_text}\n\n---\n\n{ref_text}"
+
 
 if __name__ == "__main__":
-    # Elde ettiğimiz Kepler-10 verisiyle test
     ornek_veri = {
         "target": "Kepler-10",
-        "period_days": 0.8373,
-        "transit_depth_percent": 0.0012,
-        "transit_duration_hours": 1.92,
-        "plot_path": "Kepler-10_transit_plot.png"
+        "mission": "Kepler",
+        "period_days": 0.83749,
+        "transit_depth_percent": 0.0152,
+        "rp_rs_ratio": 0.0125,
+        "transit_duration_hours": 1.81,
+        "snr": 42.5,
+        "centroid_status": "TEMİZ (Kayma: 0.008\" [0.0020 px, 0.4σ] - Hedef Yıldız Üzerinde)",
+        "odd_even_status": "TEMİZ (Tek-Çift Farkı: 0.40σ < 3.0 - Gezegensel Simetri)",
+        "odd_even_sigma": 0.40,
+        "inclination_deg": 84.8,
+        "impact_param_b": 0.35,
+        "semi_major_axis_au": 0.0168,
+        "scale_height_km": 18.5,
+        "atm_signal_ppm": 4.2,
+        "jwst_status": "ZAYIF (Zorlu Hedef)"
     }
-    
-    rapor = generate_astrophysics_report(ornek_veri)
+    ml_res = {
+        "decision": "ONAYLI ÖTEGEZEGEN (CONFIRMED)",
+        "planet_prob": 94.2,
+        "estimated_radius_earth": 1.47,
+        "estimated_teq_k": 2130.0,
+        "top_positive_features": ["Sinyal SNR Değeri (+1.45)", "Yörünge Periyodu (+0.92)"],
+        "top_negative_features": ["Denge Sıcaklığı (-0.28)"]
+    }
+    rapor = generate_astrophysics_report(ornek_veri, ml_results=ml_res)
     print("\n" + "=" * 70)
-    print("ASTR-AI AKADEMİK ÖTEGEZEGEN RAPORU")
-    print("=" * 70)
     print(rapor)
-    print("=" * 70)
