@@ -1,0 +1,151 @@
+"""Kör ölçüt çalıştırıcısı: hedef başına bir JSONL satırı, devam edebilir."""
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import vetting
+from benchmark.lc_store import get_segments
+from catalog_engine import get_stellar_parameters
+from ml_validator import evaluate_exoplanet_signal
+from transit_analyzer import analyze_segments
+
+DEV_CACHE_DIR = Path(__file__).resolve().parent / "cache"
+TARGETS_CSV = Path(__file__).resolve().parent / "targets.csv"
+
+FIELDS = ["kepid", "kepoi_name", "split", "truth_class", "detected", "status", "period_days", "depth_ppm",
+          "rp_rs", "rp_earth", "duration_hours", "impact_b", "impact_b_err", "inclination_deg", "snr",
+          "ml_prob_physical", "ml_prob_legacy", "odd_even_verdict", "secondary_verdict", "centroid_status",
+          "additional_periods", "star_is_fallback", "runtime_s", "error"]
+
+
+def _clean(v):
+    """JSON'a uygun hale getirir: numpy -> python, NaN/inf -> None."""
+    if isinstance(v, (list, tuple, np.ndarray)):
+        return [_clean(x) for x in v]
+    if isinstance(v, (np.bool_, bool)):
+        return bool(v)
+    if isinstance(v, (np.integer, int)):
+        return int(v)
+    if isinstance(v, (np.floating, float)):
+        v = float(v)
+        return v if np.isfinite(v) else None
+    return v
+
+
+def _num(d, key, scale=1.0):
+    v = d.get(key)
+    if v is None:
+        return None
+    try:
+        v = float(v) * scale
+    except (TypeError, ValueError):
+        return None
+    return v if np.isfinite(v) else None
+
+
+def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
+    t0 = time.time()
+    kepid = int(row["kepid"])
+    out = {k: None for k in FIELDS}
+    out.update(kepid=kepid, kepoi_name=row.get("kepoi_name"), split=row.get("split"),
+               truth_class=row.get("koi_disposition"), detected=False, additional_periods=[])
+    try:
+        segments, mission = get_segments(kepid, cache_dir)
+        target = f"KIC {kepid}"
+        stellar = get_stellar_parameters(target, blind=True)
+        out["star_is_fallback"] = stellar.get("is_fallback")
+        transit = analyze_segments(segments, mission, target, stellar, fast=True)
+        detected = bool(transit.get("detected"))
+        out["detected"] = detected
+        out["snr"] = _num(transit, "snr")
+        ml = None
+        if detected:
+            ml_phys = evaluate_exoplanet_signal(transit, stellar, model="physical")
+            ml_leg = evaluate_exoplanet_signal(transit, stellar, model="legacy")
+            ml = ml_phys
+            out["ml_prob_physical"] = _num(ml_phys, "planet_prob")
+            out["ml_prob_legacy"] = _num(ml_leg, "planet_prob")
+            out["rp_earth"] = _num(ml_phys, "estimated_radius_earth")
+            out.update(
+                period_days=_num(transit, "period_days"),
+                depth_ppm=_num(transit, "transit_depth_percent", 1e4),
+                rp_rs=_num(transit, "rp_rs_ratio"),
+                duration_hours=_num(transit, "transit_duration_hours"),
+                impact_b=_num(transit, "impact_param_b"),
+                impact_b_err=transit.get("impact_param_b_err"),
+                inclination_deg=_num(transit, "inclination_deg"),
+                odd_even_verdict=transit.get("odd_even_verdict"),
+                secondary_verdict=transit.get("secondary_verdict"),
+                centroid_status=transit.get("centroid_status"),
+                additional_periods=[s.get("period_days") for s in (transit.get("additional_signals") or [])],
+            )
+        out["status"] = vetting.decide(transit, ml, known_planets=None)["status"]
+    except KeyboardInterrupt:
+        raise
+    except Exception as e:
+        out.update({k: None for k in FIELDS if k not in ("kepid", "kepoi_name", "split", "truth_class")})
+        out.update(detected=False, additional_periods=[], error=f"{type(e).__name__}: {e}"[:300])
+    out["runtime_s"] = round(time.time() - t0, 1)
+    return {k: _clean(out[k]) for k in FIELDS}
+
+
+def _done_kepids(path: Path) -> set:
+    done = set()
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    done.add(int(json.loads(line)["kepid"]))
+                except (ValueError, KeyError, TypeError):
+                    continue  # yırtık son satır vb.: tamamlanmış sayılmaz
+    return done
+
+
+def run_benchmark(targets_csv: Path, split: str, out_jsonl: Path, limit: int | None = None) -> None:
+    df = pd.read_csv(targets_csv)
+    df = df[df["split"] == split]
+    if limit is not None:
+        df = df.head(limit)
+    cache_dir = DEV_CACHE_DIR if split == "dev" else None
+    out_jsonl = Path(out_jsonl)
+    out_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    done = _done_kepids(out_jsonl)
+    # Yırtık son satır varsa yeni satır onun ucuna yapışmasın.
+    if out_jsonl.exists() and out_jsonl.stat().st_size:
+        with open(out_jsonl, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            needs_nl = f.read(1) != b"\n"
+        if needs_nl:
+            with open(out_jsonl, "a", encoding="utf-8") as f:
+                f.write("\n")
+    total = len(df)
+    for i, (_, row) in enumerate(df.iterrows(), 1):
+        if int(row["kepid"]) in done:
+            continue
+        res = run_target(row, cache_dir)
+        line = json.dumps(res, ensure_ascii=False) + "\n"
+        with open(out_jsonl, "a", encoding="utf-8") as f:
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
+        print(f"[{i}/{total}] KIC {res['kepid']} detected={res['detected']} status_ok={res['error'] is None} "
+              f"{res['runtime_s']}s", flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--split", required=True, choices=["dev", "test"])
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--targets", type=Path, default=TARGETS_CSV)
+    a = ap.parse_args()
+    run_benchmark(a.targets, a.split, a.out, a.limit)
+
+
+if __name__ == "__main__":
+    main()

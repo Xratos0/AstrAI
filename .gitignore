@@ -7,3 +7,5 @@ observations/
 *.pdf
 *.tex
 .pytest_cache/
+benchmark/results/
+benchmark/cache/
