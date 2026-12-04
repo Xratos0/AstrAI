@@ -142,3 +142,51 @@ def test_no_signal_row(tmp_path, calls, monkeypatch):
     (row,) = _lines(out)
     assert row["detected"] is False and row["status"] == "SİNYAL YOK"
     assert row["ml_prob_physical"] is None and row["rp_earth"] is None and row["additional_periods"] == []
+
+
+def test_error_row_is_retried_single_row(tmp_path, calls):
+    out = tmp_path / "o.jsonl"
+    out.write_text(json.dumps({"kepid": 100, "error": "RuntimeError: x"}) + "\n"
+                   + json.dumps({"kepid": 101, "error": None}) + "\n", encoding="utf-8")
+    runner.run_benchmark(_csv(tmp_path, n=2), "dev", out)
+    assert calls["kepids"] == [100]
+    rows = _lines(out)
+    assert sorted(r["kepid"] for r in rows) == [100, 101]
+    assert [r for r in rows if r["kepid"] == 100][0]["error"] is None
+
+
+def test_torn_line_removed(tmp_path, calls):
+    out = tmp_path / "o.jsonl"
+    out.write_text(json.dumps({"kepid": 100, "error": None}) + "\n" + '{"kepid": 101, "tor', encoding="utf-8")
+    runner.run_benchmark(_csv(tmp_path, n=2), "dev", out)
+    rows = _lines(out)  # her satir gecerli JSON
+    assert [r["kepid"] for r in rows] == [100, 101]
+
+
+def test_interrupt_then_resume_no_duplicates(tmp_path, calls, monkeypatch):
+    orig = runner.get_segments
+    state = {"boom": True}
+
+    def intr(kepid, cache_dir):
+        if kepid == 101 and state["boom"]:
+            raise KeyboardInterrupt
+        return orig(kepid, cache_dir)
+
+    monkeypatch.setattr(runner, "get_segments", intr)
+    out = tmp_path / "o.jsonl"
+    csv = _csv(tmp_path)
+    with pytest.raises(KeyboardInterrupt):
+        runner.run_benchmark(csv, "dev", out)
+    state["boom"] = False
+    runner.run_benchmark(csv, "dev", out)
+    assert [r["kepid"] for r in _lines(out)] == [100, 101, 102]
+
+
+def test_additional_periods_filters_none(tmp_path, calls, monkeypatch):
+    base = runner.analyze_segments(None, None, None, None)
+    base["additional_signals"] = [{"period_days": None}, {"period_days": float("nan")},
+                                  {"period_days": np.float64(7.1)}, {}]
+    monkeypatch.setattr(runner, "analyze_segments", lambda *a, **k: base)
+    out = tmp_path / "o.jsonl"
+    runner.run_benchmark(_csv(tmp_path, n=1), "dev", out)
+    assert _lines(out)[0]["additional_periods"] == [7.1]

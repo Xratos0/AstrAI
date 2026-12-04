@@ -82,7 +82,8 @@ def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
                 odd_even_verdict=transit.get("odd_even_verdict"),
                 secondary_verdict=transit.get("secondary_verdict"),
                 centroid_status=transit.get("centroid_status"),
-                additional_periods=[s.get("period_days") for s in (transit.get("additional_signals") or [])],
+                additional_periods=[v for v in (_num(s, "period_days") for s in (transit.get("additional_signals") or []))
+                                    if v is not None],
             )
         out["status"] = vetting.decide(transit, ml, known_planets=None)["status"]
     except KeyboardInterrupt:
@@ -94,15 +95,29 @@ def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
     return {k: _clean(out[k]) for k in FIELDS}
 
 
-def _done_kepids(path: Path) -> set:
-    done = set()
-    if path.exists():
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    done.add(int(json.loads(line)["kepid"]))
-                except (ValueError, KeyError, TypeError):
-                    continue  # yırtık son satır vb.: tamamlanmış sayılmaz
+def _prune_results(path: Path) -> set:
+    """Dosyayı atomik olarak yeniden yazar: yalnızca geçerli JSON ve error=None satırlar kalır.
+    Yırtık ve hatalı satırlar düşer (hatalı hedefler yeniden denenir). Tamamlanmış kepid kümesini döndürür."""
+    if not path.exists():
+        return set()
+    kept, done = [], set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                row = json.loads(line)
+                kid = int(row["kepid"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if not isinstance(row, dict) or row.get("error") is not None or kid in done:
+                continue
+            done.add(kid)
+            kept.append(json.dumps(row, ensure_ascii=False) + "\n")
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.writelines(kept)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
     return done
 
 
@@ -114,15 +129,7 @@ def run_benchmark(targets_csv: Path, split: str, out_jsonl: Path, limit: int | N
     cache_dir = DEV_CACHE_DIR if split == "dev" else None
     out_jsonl = Path(out_jsonl)
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
-    done = _done_kepids(out_jsonl)
-    # Yırtık son satır varsa yeni satır onun ucuna yapışmasın.
-    if out_jsonl.exists() and out_jsonl.stat().st_size:
-        with open(out_jsonl, "rb") as f:
-            f.seek(-1, os.SEEK_END)
-            needs_nl = f.read(1) != b"\n"
-        if needs_nl:
-            with open(out_jsonl, "a", encoding="utf-8") as f:
-                f.write("\n")
+    done = _prune_results(out_jsonl)
     total = len(df)
     for i, (_, row) in enumerate(df.iterrows(), 1):
         if int(row["kepid"]) in done:
@@ -133,8 +140,9 @@ def run_benchmark(targets_csv: Path, split: str, out_jsonl: Path, limit: int | N
             f.write(line)
             f.flush()
             os.fsync(f.fileno())
-        print(f"[{i}/{total}] KIC {res['kepid']} detected={res['detected']} status_ok={res['error'] is None} "
-              f"{res['runtime_s']}s", flush=True)
+        print(f"[{i}/{total}] KIC {res['kepid']} detected={res['detected']} "
+              f"status={str(res['status']).encode('ascii', 'replace').decode()} "
+              f"err={res['error'] is not None} {res['runtime_s']}s", flush=True)
 
 
 def main():
