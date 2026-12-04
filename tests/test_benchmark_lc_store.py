@@ -105,3 +105,96 @@ def test_missing_centroids_become_nan(monkeypatch, tmp_path):
     out, _ = lc_store.get_segments(3, tmp_path)
     assert np.isnan(np.asarray(out[0]["centroid_col"].value if hasattr(out[0]["centroid_col"], "value")
                                else out[0]["centroid_col"])).all()
+
+
+def _col(seg, name):
+    c = seg[name]
+    return np.asarray(c.value if hasattr(c, "value") else c)
+
+
+def test_masked_values_become_nan(monkeypatch, tmp_path):
+    from astropy.utils.masked import Masked
+    import astropy.units as u
+    import lightkurve as lk
+    t = np.arange(3, dtype=float)
+    flux = Masked(np.array([1.0, 2.0, 3.0]) * u.electron / u.s, mask=[False, True, False])
+    lc = lk.LightCurve(time=t, flux=flux)
+    lc["centroid_col"] = Masked(np.array([5.0, 6.0, 7.0]), mask=[False, False, True])
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake([], [lc]))
+    for _ in range(2):  # taze ve önbellekli
+        out, _m = lc_store.get_segments(5, tmp_path)
+        f = np.asarray(out[0].flux.value, dtype=float)
+        assert np.isnan(f[1]) and f[0] == 1.0 and f[2] == 3.0
+        c = _col(out[0], "centroid_col").astype(float)
+        assert np.isnan(c[2]) and c[0] == 5.0 and c[1] == 6.0
+
+
+def test_rmtree_retried_after_one_failure(monkeypatch, tmp_path):
+    rec = []
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake(rec))
+    monkeypatch.setattr(lc_store, "RMTREE_WAIT", 0)
+    real = lc_store.shutil.rmtree
+    calls = []
+
+    def flaky(p, *a, **k):
+        calls.append(p)
+        if len(calls) == 1:
+            raise PermissionError("açık tutamaç")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(lc_store.shutil, "rmtree", flaky)
+    lc_store.get_segments(1, None)
+    assert len(calls) == 2
+    assert not os.path.exists(rec[0][1])
+
+
+def test_rmtree_always_failing_warns_not_crashes(monkeypatch):
+    rec = []
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake(rec))
+    monkeypatch.setattr(lc_store, "RMTREE_WAIT", 0)
+
+    def boom(p, *a, **k):
+        raise PermissionError("kilitli")
+
+    monkeypatch.setattr(lc_store.shutil, "rmtree", boom)
+    try:
+        with pytest.warns(UserWarning, match="silinemedi") as w:
+            segs, _ = lc_store.get_segments(1, None)
+        assert len(segs) == 2
+        assert any(rec[0][1] in str(x.message) for x in w)
+    finally:
+        monkeypatch.undo()
+        import shutil
+        shutil.rmtree(rec[0][1], ignore_errors=True)
+
+
+@pytest.mark.parametrize("use_cache", [True, False])
+def test_fresh_and_cached_segments_identical(monkeypatch, tmp_path, use_cache):
+    segs = _fake_segments(3, 200)
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake([], segs))
+    cd = tmp_path if use_cache else None
+    fresh, _ = lc_store.get_segments(9, cd)
+    if not use_cache:
+        cd = tmp_path
+        lc_store.get_segments(9, cd)  # önbelleği doldur
+    cached, _ = lc_store.get_segments(9, cd)
+    assert len(fresh) == len(cached) == 3
+    for a, b in zip(fresh, cached):
+        np.testing.assert_array_equal(a.time.value, b.time.value)
+        np.testing.assert_array_equal(a.flux.value, b.flux.value)
+        np.testing.assert_array_equal(_col(a, "centroid_col"), _col(b, "centroid_col"))
+        np.testing.assert_array_equal(_col(a, "centroid_row"), _col(b, "centroid_row"))
+
+
+def test_reloaded_segments_work_with_centroid_test(monkeypatch, tmp_path):
+    import transit_analyzer as ta
+    segs = []
+    for i in range(2):
+        lc = make_lc(3.0, 0.01, 3.0, baseline=60.0, seed=i)
+        segs.append(with_centroids(lc, shift_px=0.2, period=3.0, t0=1.3, dur_hours=3.0, seed=i))
+    monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake([], segs))
+    lc_store.get_segments(11, tmp_path)
+    out, mission = lc_store.get_segments(11, tmp_path)  # önbellekten
+    res = ta.centroid_test(out, 3.0, 1.3, 0.125, mission)
+    assert "TEST EDİLEMEDİ" not in res["status"]
+    assert res["status"] != ta.UNTESTED
