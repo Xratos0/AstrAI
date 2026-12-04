@@ -208,6 +208,9 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
     depth_s = center_depth(k_s, b_s, u1, u2)
     q = lambda x: np.percentile(x, [16, 50, 84])
     d16, d50, d84 = q(depth_s)
+    inc_s = np.degrees(np.arccos(np.clip(b_s / a_s, 0, 1)))
+    b16, b50, b84 = q(b_s)
+    i16, i50, i84 = q(inc_s)
     med = {name: float(np.median(x)) for name, x in
            (("t0", t0_s), ("rp_rs", k_s), ("b", b_s), ("a_rs", a_s), ("duration", dur_s))}
     return {
@@ -216,6 +219,10 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
         "depth_err_plus": float(d84 - d50),
         "depth_err_minus": float(d50 - d16),
         "inclination_deg": float(np.degrees(np.arccos(np.clip(med["b"] / med["a_rs"], 0, 1)))),
+        "b_err_plus": float(b84 - b50),
+        "b_err_minus": float(b50 - b16),
+        "inclination_err_plus": float(i84 - i50),
+        "inclination_err_minus": float(i50 - i16),
         "a_rs_prior": float(np.exp(ln_a_exp)),
         "f0": float(np.median(samples[:, 4])),
         "sigma_point": sigma,
@@ -928,6 +935,8 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         "transit_duration_hours": round(fit_dur * 24, 2),
         "inclination_deg": inclination_deg,
         "impact_param_b": round(fit_b, 2),
+        "impact_param_b_err": [round(fit["b_err_minus"], 2), round(fit["b_err_plus"], 2)],
+        "inclination_deg_err": [round(fit["inclination_err_minus"], 2), round(fit["inclination_err_plus"], 2)],
         "snr": round(calculated_snr, 1),
         "scale_height_km": round(scale_height_km, 1),
         "atm_signal_ppm": round(atm_signal_ppm, 1),

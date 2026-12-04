@@ -73,3 +73,12 @@ def test_depth_error_bars_are_consistent_with_depth():
     assert 1 / 3 < ratio < 3, f"asimetrik hata payı: +{fit['depth_err_plus']} / -{fit['depth_err_minus']}"
     true_center_depth = 1 - ta.limb_darkened_transit_flux(np.array([0.0]), 0.0, 0.1, dur, 0.3, u1, u2)[0]
     assert abs(fit["depth"] - true_center_depth) < 4 * max(fit["depth_err_plus"], fit["depth_err_minus"])
+
+
+def test_fit_reports_b_uncertainty():
+    t, f, dur, u1, u2 = _physical_case(noise=1e-3)
+    fit = ta.fit_transit(t, f, period=3.0, duration_guess=dur * 1.6, depth_guess=0.012,
+                         stellar=SUN, u1=u1, u2=u2, seed=1)
+    assert fit["b_err_minus"] > 0 and fit["b_err_plus"] > 0
+    assert fit["b"] - 3 * fit["b_err_minus"] <= 0.3 <= fit["b"] + 3 * fit["b_err_plus"]
+    assert fit["inclination_err_minus"] > 0 and fit["inclination_err_plus"] > 0

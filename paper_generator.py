@@ -43,8 +43,22 @@ def _register_unicode_font():
 
 def _ascii_fallback(text):
     """Eğer TTF font bulunamazsa ve Helvetica kullanılırsa Türkçe karakterleri güvenli dönüştürür."""
-    tr_map = str.maketrans("ğĞıİöÖüÜşŞçÇ", "gGiIoOuUsScC")
+    tr_map = str.maketrans("ğĞıİöÖüÜşŞçÇ−", "gGiIoOuUsScC-")
     return str(text).translate(tr_map)
+
+
+def _err_tex(err):
+    """[eksi, artı] -> LaTeX '^{+a}_{-b}'; hata yoksa boş dize (değer uydurulmaz)."""
+    if not err or len(err) != 2:
+        return ""
+    return f"^{{+{err[1]:.2f}}}_{{-{err[0]:.2f}}}"
+
+
+def _err_txt(err):
+    """[eksi, artı] -> ' (+a/−b)'; hata yoksa boş dize."""
+    if not err or len(err) != 2:
+        return ""
+    return f" (+{err[1]:.2f}/−{err[0]:.2f})"
 
 
 def generate_pdf_report(target_name, transit_data, stellar_data, ml_results, output_dir, verdict=None):
@@ -71,6 +85,10 @@ def generate_pdf_report(target_name, transit_data, stellar_data, ml_results, out
     dur_hr = transit_data.get("transit_duration_hours", 2.0)
     inc = transit_data.get("inclination_deg", 88.0)
     impact_b = transit_data.get("impact_param_b", 0.3)
+    b_err = transit_data.get("impact_param_b_err")
+    inc_err = transit_data.get("inclination_deg_err")
+    b_tex, b_txt = _err_tex(b_err), _err_txt(b_err)
+    inc_tex, inc_txt = _err_tex(inc_err), _err_txt(inc_err)
     snr = transit_data.get("snr", 20.0)
     a_au = transit_data.get("semi_major_axis_au", 0.05)
     scale_h = transit_data.get("scale_height_km", 150.0)
@@ -115,8 +133,8 @@ Orbital Period ($P$) & {period:.5f} & days \\\\
 Semi-Major Axis ($a$) & {a_au:.4f} & AU \\\\
 Transit Depth ($\\delta$) & {depth:.4f} & \\% \\\\
 Transit Duration ($T_{{14}}$) & {dur_hr:.2f} & hours \\\\
-Impact Parameter ($b$) & {impact_b:.2f} & -- \\\\
-Orbital Inclination ($i$) & {inc:.2f} & deg \\\\
+Impact Parameter ($b$) & ${impact_b:.2f}{b_tex}$ & -- \\\\
+Orbital Inclination ($i$) & ${inc:.2f}{inc_tex}$ & deg \\\\
 Planetary Radius ($R_p$) & {r_earth:.2f} & $R_\\oplus$ \\\\
 Equilibrium Temp. ($T_{{\\mathrm{{eq}}}}$) & {teq_k:.0f} & K \\\\
 Transit SNR & {snr:.1f} & -- \\\\
@@ -196,7 +214,7 @@ Figure 1 illustrates the detrended light curve, phase-folded Limb-Darkened MCMC 
         f"<b>ÖZET:</b> Bu otomatik rapor, <b>{target_name}</b> için uzay teleskobu fotometrisinde geçiş araması, "
         f"yıldız yoğunluğu kısıtlı Limb-Darkened Bayesian MCMC uydurması ve sahte pozitif testlerinin sonuçlarını sunar. "
         f"Ölçülen yörünge periyodu P = {period:.5f} gün, geçiş derinliği %{depth:.4f} (+{depth_plus:.4f}/-{depth_minus:.4f}), "
-        f"yörünge eğim açısı i = {inc}° (b = {impact_b}) ve türetilen yarıçap Rp = {r_earth} R_Dünya'dır. "
+        f"yörünge eğim açısı i = {inc}°{inc_txt} (b = {impact_b}{b_txt}) ve türetilen yarıçap Rp = {r_earth} R_Dünya'dır. "
         f"XGBoost sınıflandırıcısı gezegen olasılığını <b>%{ml_prob}</b> ({ml_dec}) olarak vermiştir. "
         f"Bu statü bağımsız bir onay değildir; onay radyal hız veya istatistiksel doğrulama gerektirir."
     )
@@ -210,7 +228,7 @@ Figure 1 illustrates the detrended light curve, phase-folded Limb-Darkened MCMC 
         [clean_txt("Yıldız Parametreleri (Teff / R* / logg)"), clean_txt(f"{teff:.0f} K / {r_star:.3f} R_Sun / {logg:.2f}"), clean_txt(f"M* = {m_star:.2f} M_Sun")],
         [clean_txt("Yörünge Periyodu (P) & Mesafe (a)"), clean_txt(f"{period:.5f} Gün"), clean_txt(f"{a_au:.4f} AU")],
         [clean_txt("Geçiş Derinliği & Süresi (T14)"), clean_txt(f"%{depth:.4f} (±{depth_plus:.4f})"), clean_txt(f"{dur_hr:.2f} Saat (SNR: {snr})")],
-        [clean_txt("Yörünge Eğimi (i) & Etki Param. (b)"), clean_txt(f"{inc}°"), clean_txt(f"b = {impact_b}")],
+        [clean_txt("Yörünge Eğimi (i) & Etki Param. (b)"), clean_txt(f"{inc}°{inc_txt}"), clean_txt(f"b = {impact_b}{b_txt}")],
         [clean_txt("Gezegen Yarıçapı (Rp) & Sıcaklık (Teq)"), clean_txt(f"{r_earth} R_Dünya"), clean_txt(f"{teq_k} K")],
         [clean_txt("2D CCD Centroid Astrometrisi"), clean_txt(centroid_stat), clean_txt("Astrometrik Vetting")],
         [clean_txt("NASA Tek-Çift Derinlik Testi (Odd-Even)"), clean_txt(odd_even_stat), clean_txt("Çift Yıldız Egzamini")],

@@ -25,3 +25,17 @@ def test_affiliation_comes_from_env(tmp_path, monkeypatch):
     generate_pdf_report("Kepler-8", TRANSIT, STAR, ML, str(tmp_path), verdict=VERDICT)
     tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
     assert "Örnek Üniversitesi" in tex
+
+
+def test_report_shows_b_uncertainty(tmp_path):
+    transit = {**TRANSIT, "impact_param_b_err": [0.1, 0.2], "inclination_deg_err": [0.5, 0.7]}
+    generate_pdf_report("Kepler-8", transit, STAR, ML, str(tmp_path), verdict=VERDICT)
+    tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
+    assert "^{+0.20}_{-0.10}" in tex
+    assert "^{+0.70}_{-0.50}" in tex
+
+
+def test_report_without_b_uncertainty_has_no_invented_errors(tmp_path):
+    generate_pdf_report("Kepler-8", TRANSIT, STAR, ML, str(tmp_path), verdict=VERDICT)
+    tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
+    assert tex.count("^{+") == 1  # yalnızca derinlik; b ve i için hata uydurulmaz

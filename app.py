@@ -254,6 +254,9 @@ def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None, ver
     period = transit_data.get("period_days", "N/A")
     a_au = transit_data.get("semi_major_axis_au", "N/A")
     inc = transit_data.get("inclination_deg", "N/A")
+    inc_err = transit_data.get("inclination_deg_err")
+    inc_err_txt = (f" (+{inc_err[1]:.2f}/−{inc_err[0]:.2f})"
+                   if inc_err and len(inc_err) == 2 else "")
     snr = transit_data.get("snr", "N/A")
     depth = transit_data.get("transit_depth_percent", "N/A")
     atm_ppm = transit_data.get("atm_signal_ppm", "N/A")
@@ -281,7 +284,7 @@ def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None, ver
       <div class="kpi-card" style="border-left: 3px solid #6366F1;">
         <div class="kpi-label">YÖRÜNGE PERİYODU</div>
         <div class="kpi-value">{period} Gün</div>
-        <div class="kpi-sub">a = {a_au} AU | i = {inc}°</div>
+        <div class="kpi-sub">a = {a_au} AU | i = {inc}°{inc_err_txt}</div>
       </div>
       <div class="kpi-card" style="border-left: 3px solid #10B981;">
         <div class="kpi-label">TRANSİT SİNYAL (SNR)</div>
