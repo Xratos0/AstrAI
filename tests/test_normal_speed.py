@@ -67,16 +67,38 @@ def test_parallel_download_is_concurrent(monkeypatch):
     assert time.perf_counter() - t0 < 0.9  # sıralı olsaydı >= 1.2 s
 
 
-def test_single_download_failure_keeps_others(monkeypatch):
-    rows = [_Row(2.0), _Row(1.0, fail=True), _Row(0.0)]
+class _FlakyRow(_Row):
+    """İlk n çağrı başarısız, sonra başarılı."""
+
+    def __init__(self, start, fail_times):
+        super().__init__(start)
+        self.fail_times, self.calls = fail_times, 0
+
+    def download(self, download_dir=None):
+        self.calls += 1
+        if self.calls <= self.fail_times:
+            raise RuntimeError("geçici hata")
+        return super().download(download_dir)
+
+
+def test_failed_segment_is_retried_once_and_all_returned(monkeypatch):
+    rows = [_Row(2.0), _FlakyRow(1.0, 1), _Row(0.0)]
     _patch_search(monkeypatch, rows)
     segs, _ = ta.fetch_light_curves("X")
-    assert [s.start for s in segs] == [0.0, 2.0]
+    assert [s.start for s in segs] == [0.0, 1.0, 2.0]
+    assert rows[1].calls == 2
+
+
+def test_persistent_failure_raises_with_count(monkeypatch):
+    rows = [_Row(0.0), _Row(1.0, fail=True), _Row(2.0), _Row(3.0, fail=True)]
+    _patch_search(monkeypatch, rows)
+    with pytest.raises(RuntimeError, match=r"2/4 segment"):
+        ta.fetch_light_curves("X")
 
 
 def test_all_downloads_failing_raises(monkeypatch):
     _patch_search(monkeypatch, [_Row(0.0, fail=True), _Row(1.0, fail=True)])
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match=r"2/2 segment"):
         ta.fetch_light_curves("X")
 
 
@@ -128,3 +150,30 @@ def test_parallel_download_restores_stdout(monkeypatch):
     _patch_search(monkeypatch, [_Clobber(float(i)) for i in range(3)])
     ta.fetch_light_curves("X")
     assert sys.stdout is before
+
+
+def test_concurrent_fetches_survive_stdout_clobbering(monkeypatch):
+    import sys
+    import threading
+
+    class _Clobber(_Row):
+        def download(self, download_dir=None):
+            sys.stdout = open("NUL" if sys.platform == "win32" else "/dev/null", "w")
+            sys.stdout.close()
+            return super().download(download_dir)
+
+    _patch_search(monkeypatch, [_Clobber(float(i), delay=0.05) for i in range(4)])
+    out, errs = [], []
+
+    def work():
+        try:
+            out.append(len(ta.fetch_light_curves("X")[0]))
+        except Exception as e:  # noqa: BLE001
+            errs.append(e)
+
+    ths = [threading.Thread(target=work) for _ in range(2)]
+    [t.start() for t in ths]
+    [t.join() for t in ths]
+    assert not errs and out == [4, 4]
+    assert not sys.stdout.closed
+    print("ok")

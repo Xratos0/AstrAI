@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -233,6 +234,9 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
     }
 
 
+_DOWNLOAD_LOCK = threading.Lock()
+
+
 def _segment_start(lc):
     t = np.asarray(lc.time.value, dtype=float)
     return float(np.nanmin(t)) if t.size and np.any(np.isfinite(t)) else float("inf")
@@ -256,23 +260,39 @@ def fetch_light_curves(target, download_dir=None):
     rows = [search_lc[i] for i in range(fetch_count)]
 
     def _download(row):
+        # İş parçacığında print yok: sys.stdout yarış nedeniyle kapalı olabilir
         try:
-            return row.download(download_dir=download_dir)
+            return row.download(download_dir=download_dir), None
         except Exception as err:
-            print(f"[!] Segment indirilemedi ({err}); diğerleriyle devam ediliyor.")
-            return None
+            return None, repr(err)
+
+    def _restore(stream, fallback):
+        return stream if not getattr(stream, "closed", False) else fallback
 
     # lightkurve'ün suppress_stdout dekoratörü sys.stdout'u iş parçacığı güvenli olmayan şekilde değiştirir;
-    # eşzamanlı indirmeler kapalı bir devnull'u kalıcı bırakabilir. Bitince özgün akışları geri yükle.
-    saved_out, saved_err = sys.stdout, sys.stderr
-    try:
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            downloaded = list(pool.map(_download, rows))
-    finally:
-        sys.stdout, sys.stderr = saved_out, saved_err
-    segments = [lc for lc in downloaded if lc is not None]
-    if not segments:
-        raise ValueError(f"HATA: '{target}' için hiçbir ışık eğrisi segmenti indirilemedi.")
+    # eşzamanlı indirmeler kapalı bir devnull'u kalıcı bırakabilir. Tek seferde tek havuz + akış geri yükleme.
+    with _DOWNLOAD_LOCK:
+        saved_out, saved_err = sys.stdout, sys.stderr
+        try:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                results = list(pool.map(_download, rows))
+        finally:
+            sys.stdout = _restore(saved_out, sys.__stdout__)
+            sys.stderr = _restore(saved_err, sys.__stderr__)
+        downloaded = [r[0] for r in results]
+        # Başarısız segmentler bir kez, sıralı olarak yeniden denenir (kısmi veri döndürülmez)
+        failed = []
+        for i, (lc, err) in enumerate(results):
+            if lc is None:
+                print(f"[!] Segment {i} indirilemedi ({err}); yeniden deneniyor.")
+                lc, err = _download(rows[i])
+                downloaded[i] = lc
+                if lc is None:
+                    failed.append((i, err))
+    if failed:
+        detay = "; ".join(f"#{i}: {e}" for i, e in failed)
+        raise RuntimeError(f"HATA: '{target}' için {len(failed)}/{fetch_count} segment indirilemedi ({detay}).")
+    segments = downloaded
     segments.sort(key=_segment_start)
     return segments, mission
 
@@ -383,7 +403,8 @@ def _bin(t, f, dy, width):
 
 
 _BLS_WORKERS = max(1, min(8, os.cpu_count() or 1))
-_BLS_POOL = ThreadPoolExecutor(max_workers=_BLS_WORKERS, thread_name_prefix="bls")
+_BLS_POOL = None
+_BLS_POOL_LOCK = threading.Lock()
 _BLS_MIN_CHUNK = 64
 _BLS_FIELDS = ("period", "power", "duration", "transit_time", "depth", "depth_snr")
 
@@ -400,6 +421,10 @@ def _bls_power(t, f, dy, periods, durations, oversample=10):
     if n_chunks < 2:
         return model.power(periods, durations, oversample=oversample)
     chunks = np.array_split(periods, n_chunks)
+    global _BLS_POOL
+    with _BLS_POOL_LOCK:
+        if _BLS_POOL is None:
+            _BLS_POOL = ThreadPoolExecutor(max_workers=_BLS_WORKERS, thread_name_prefix="bls")
     parts = list(_BLS_POOL.map(lambda c: model.power(c, durations, oversample=oversample), chunks))
     return SimpleNamespace(**{k: np.concatenate([np.asarray(getattr(r, k)) for r in parts])
                               for k in _BLS_FIELDS})
