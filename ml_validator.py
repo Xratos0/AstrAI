@@ -16,18 +16,25 @@ if sys.platform == "win32":
         pass
 
 BASE_DIR = Path(__file__).resolve().parent
-model_path = BASE_DIR / "exoplanet_classifier.pkl"
-feature_path = BASE_DIR / "feature_names.pkl"
-medians_path = BASE_DIR / "feature_medians.pkl"
+MODEL_FILES = {
+    "physical": ("exoplanet_classifier.pkl", "feature_names.pkl", "feature_medians.pkl"),
+    "legacy": ("exoplanet_classifier_legacy.pkl", "feature_names_legacy.pkl", "feature_medians_legacy.pkl"),
+}
+_CACHE = {}
 
-if not model_path.exists() or not feature_path.exists():
-    raise FileNotFoundError(f"Model veya öznitelik dosyaları eksik! ({model_path}, {feature_path})")
 
-model = joblib.load(model_path)
-feature_names = joblib.load(feature_path)
-feature_medians = joblib.load(medians_path) if medians_path.exists() else {}
+def _load_model(name):
+    """Modeli (ve kendi SHAP açıklayıcısını) tembel yükler, önbelleğe alır."""
+    if name not in MODEL_FILES:
+        raise ValueError(f"Bilinmeyen model: {name!r} (geçerli: {sorted(MODEL_FILES)})")
+    if name not in _CACHE:
+        mp, fp, dp = (BASE_DIR / f for f in MODEL_FILES[name])
+        if not mp.exists() or not fp.exists():
+            raise FileNotFoundError(f"Model veya öznitelik dosyaları eksik! ({mp}, {fp})")
+        mdl = joblib.load(mp)
+        _CACHE[name] = (mdl, joblib.load(fp), joblib.load(dp) if dp.exists() else {}, shap.TreeExplainer(mdl))
+    return _CACHE[name]
 
-explainer = shap.TreeExplainer(model)
 
 FEATURE_DESCRIPTIONS = {
     'koi_period': 'Yörünge Periyodu (Gün)',
@@ -43,12 +50,13 @@ FEATURE_DESCRIPTIONS = {
 }
 
 
-def evaluate_exoplanet_signal(transit_data, stellar_data, output_dir=None):
+def evaluate_exoplanet_signal(transit_data, stellar_data, output_dir=None, model: str = "physical"):
     """
     Sinyal işleme ve NASA Exoplanet katalog verilerini birleştirerek
     XGBoost modelinden ötegezegen doğrulama olasılık skoru üretir ve
     SHAP (Açıklanabilir Yapay Zeka - XAI) analiz grafiğini kaydeder.
     """
+    clf, feature_names, feature_medians, explainer = _load_model(model)
     period = float(transit_data.get("period_days", 1.0))
     duration = float(transit_data.get("transit_duration_hours", 2.0))
     depth_percent = float(transit_data.get("transit_depth_percent", 0.01))
@@ -107,7 +115,7 @@ def evaluate_exoplanet_signal(transit_data, stellar_data, output_dir=None):
     input_df = pd.DataFrame([features])[feature_names]
 
     # Model tahmini
-    prob_confirmed = float(model.predict_proba(input_df)[0][1])
+    prob_confirmed = float(clf.predict_proba(input_df)[0][1])
     prob_false_positive = 1.0 - prob_confirmed
 
     # Sınıflandırıcı bir olasılık verir; tek başına gezegen onayı değildir

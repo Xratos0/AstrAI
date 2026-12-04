@@ -1,4 +1,6 @@
 import sys
+import json
+from datetime import date
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -19,102 +21,115 @@ if sys.platform == "win32":
 
 BASE_DIR = Path(__file__).resolve().parent
 
-print("=" * 60)
-print("AstrAI: Ötegezegen Sınıflandırma Modelini Eğitiyor (GroupSplit)")
-print("=" * 60)
-
-# 1. NASA Exoplanet Archive'dan Gerçek Etiketli Veri Setini İndir (Yıldız sızıntısını önlemek için kepid dahil)
-url = (
+KOI_URL = (
     "https://exoplanetarchive.ipac.caltech.edu/TAP/sync?"
     "query=select+kepid,koi_disposition,koi_period,koi_duration,koi_depth,koi_prad,"
     "koi_teq,koi_insol,koi_model_snr,koi_steff,koi_slogg,koi_srad+from+cumulative&format=csv"
 )
 
-print("[1/5] NASA Exoplanet Archive'dan 9.500+ etiketli KOI verisi çekiliyor...")
-df = pd.read_csv(url)
-
-# 2. Veri Ön İşleme (Preprocessing)
-print("[2/5] Veri temizleniyor ve filtreleniyor...")
-df = df[df['koi_disposition'].isin(['CONFIRMED', 'FALSE POSITIVE'])].copy()
-df['target'] = (df['koi_disposition'] == 'CONFIRMED').astype(int)
-
-feature_cols = [
-    'koi_period',     # Yörünge periyodu (gün)
-    'koi_duration',   # Geçiş süresi (saat)
-    'koi_depth',      # Geçiş derinliği (ppm)
-    'koi_prad',       # Gezegen yarıçapı (Dünya yarıçapı cinsinden)
-    'koi_teq',        # Denge sıcaklığı (Kelvin)
-    'koi_insol',      # Yıldızdan alınan ışınım akısı (Güneş = 1)
-    'koi_model_snr',  # Sinyal-gürültü oranı (SNR)
-    'koi_steff',      # Yıldızın etkin sıcaklığı (K)
-    'koi_slogg',      # Yıldızın yüzey çekimi (log g)
-    'koi_srad'        # Yıldızın yarıçapı (Güneş yarıçapı cinsinden)
+# Fiziksel öznitelikler: SNR yok (SNR doğrudan Kepler hattının çıktısıdır, bağımsız ölçüt değildir)
+FEATURES_PHYSICAL = [
+    'koi_period', 'koi_duration', 'koi_depth', 'koi_prad', 'koi_teq',
+    'koi_insol', 'koi_steff', 'koi_slogg', 'koi_srad',
 ]
+FEATURES_LEGACY = FEATURES_PHYSICAL + ['koi_model_snr']
 
-X = df[feature_cols].copy()
-y = df['target'].copy()
-groups = df['kepid'].copy()
 
-# 3. Yıldız Bazlı Gruplanmış Bölme (Aynı yıldızın gezegenleri hem Train hem Test'e düşemez!)
-gss = GroupShuffleSplit(n_splits=1, test_size=0.20, random_state=42)
-train_idx, test_idx = next(gss.split(X, y, groups=groups))
+def load_koi() -> pd.DataFrame:
+    return pd.read_csv(KOI_URL)
 
-X_train, X_test = X.iloc[train_idx].copy(), X.iloc[test_idx].copy()
-y_train, y_test = y.iloc[train_idx].copy(), y.iloc[test_idx].copy()
 
-print(f"-> Eğitim Kümesi: {len(X_train)} aday ({groups.iloc[train_idx].nunique()} benzersiz yıldız)")
-print(f"-> Test Kümesi  : {len(X_test)} aday ({groups.iloc[test_idx].nunique()} benzersiz yıldız)")
+def train_model(koi: pd.DataFrame, features: list, exclude_kepids: set, seed: int = 42):
+    """Yıldız-gruplu bölmeyle XGBoost eğitir; exclude_kepids eğitim ve testten çıkarılır.
+    Döner: (model, eğitim medyanları, {"auc_test", "n_train", "n_test", "train_kepids", ...})."""
+    df = koi[koi['koi_disposition'].isin(['CONFIRMED', 'FALSE POSITIVE'])].copy()
+    df = df[~df['kepid'].isin({int(k) for k in exclude_kepids})]
+    df = df.reset_index(drop=True)
+    df['target'] = (df['koi_disposition'] == 'CONFIRMED').astype(int)
 
-# Veri sızıntısını (Data Leakage) önlemek için medyanı sadece X_train üzerinden hesapla
-train_medians = X_train.median()
-X_train = X_train.fillna(train_medians)
-X_test = X_test.fillna(train_medians)
+    X = df[features].copy()
+    y = df['target']
+    groups = df['kepid']
 
-# Sınıf dengesizliği (Class Imbalance) ağırlığı
-neg_count = int((y_train == 0).sum())
-pos_count = int((y_train == 1).sum())
-scale_pos = float(neg_count / max(1, pos_count))
+    gss = GroupShuffleSplit(n_splits=1, test_size=0.20, random_state=seed)
+    train_idx, test_idx = next(gss.split(X, y, groups=groups))
+    X_train, X_test = X.iloc[train_idx].copy(), X.iloc[test_idx].copy()
+    y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
 
-# 4. XGBoost Modelini Eğit
-print("[3/5] XGBoost Sınıflandırıcı optimize ediliyor ve eğitiliyor...")
-model = xgb.XGBClassifier(
-    n_estimators=350,
-    max_depth=5,
-    learning_rate=0.04,
-    subsample=0.8,
-    colsample_bytree=0.8,
-    scale_pos_weight=scale_pos,
-    random_state=42,
-    eval_metric='logloss'
-)
+    train_medians = X_train.median()
+    X_train = X_train.fillna(train_medians)
+    X_test = X_test.fillna(train_medians)
 
-model.fit(X_train, y_train)
+    neg_count = int((y_train == 0).sum())
+    pos_count = int((y_train == 1).sum())
+    scale_pos = float(neg_count / max(1, pos_count))
 
-# 5. Modeli Değerlendir
-print("[4/5] Model yıldız-bağımsız test kümesinde doğrulanıyor...")
-y_pred = model.predict(X_test)
-y_prob = model.predict_proba(X_test)[:, 1]
+    model = xgb.XGBClassifier(
+        n_estimators=350,
+        max_depth=5,
+        learning_rate=0.04,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        scale_pos_weight=scale_pos,
+        random_state=seed,
+        eval_metric='logloss'
+    )
+    model.fit(X_train, y_train)
 
-auc_score = roc_auc_score(y_test, y_prob)
-print("\n" + "=" * 50)
-print(f"YILDIZ-BAĞIMSIZ ROC-AUC SKORU : %{auc_score * 100:.2f}")
-print("=" * 50)
-print(classification_report(y_test, y_pred, target_names=['FALSE POSITIVE', 'CONFIRMED']))
+    y_prob = model.predict_proba(X_test)[:, 1]
+    auc = float(roc_auc_score(y_test, y_prob)) if y_test.nunique() > 1 else float('nan')
+    metrics = {
+        "auc_test": auc,
+        "n_train": int(len(X_train)),
+        "n_test": int(len(X_test)),
+        "train_kepids": sorted({int(k) for k in groups.iloc[train_idx]}),
+        "y_test": y_test.to_numpy(),
+        "y_pred": model.predict(X_test),
+    }
+    return model, train_medians.to_dict(), metrics
 
-# Karmaşıklık Matrisini (Confusion Matrix) Çiz ve Kaydet
-cm = confusion_matrix(y_test, y_pred)
-disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=['Sahte Pozitif', 'Onaylı Gezegen'])
-disp.plot(cmap="Blues")
-plt.title(f"AstrAI ML Sınıflandırıcı - Doğruluk Matrisi (AUC: %{auc_score * 100:.1f})")
-plt.tight_layout()
-cm_path = BASE_DIR / "model_performance_cm.png"
-plt.savefig(cm_path, dpi=150)
-plt.close()
 
-# 6. Modeli ve Medyan Değerlerini Diske Kaydet
-joblib.dump(model, BASE_DIR / "exoplanet_classifier.pkl")
-joblib.dump(feature_cols, BASE_DIR / "feature_names.pkl")
-joblib.dump(train_medians.to_dict(), BASE_DIR / "feature_medians.pkl")
+def _save(model, features, medians, suffix=""):
+    joblib.dump(model, BASE_DIR / f"exoplanet_classifier{suffix}.pkl")
+    joblib.dump(list(features), BASE_DIR / f"feature_names{suffix}.pkl")
+    joblib.dump(medians, BASE_DIR / f"feature_medians{suffix}.pkl")
 
-print(f"\n[5/5] BAŞARILI: Model '{BASE_DIR / 'exoplanet_classifier.pkl'}' olarak kaydedildi!")
-print(f"[+] Performans grafiği kaydedildi: {cm_path}")
+
+def main():
+    print("=" * 60)
+    print("AstrAI: Ötegezegen Sınıflandırma Modelini Eğitiyor (GroupSplit)")
+    print("=" * 60)
+
+    targets = pd.read_csv(BASE_DIR / "benchmark" / "targets.csv")
+    exclude = {int(k) for k in targets['kepid']}
+    print(f"[1/4] Ölçüt yıldızları dışlanıyor: {len(exclude)} kepid")
+
+    print("[2/4] NASA Exoplanet Archive'dan KOI verisi çekiliyor...")
+    koi = load_koi()
+
+    summary = {}
+    for name, feats, suffix in (("physical", FEATURES_PHYSICAL, ""), ("legacy", FEATURES_LEGACY, "_legacy")):
+        print(f"[3/4] '{name}' modeli eğitiliyor ({len(feats)} öznitelik)...")
+        model, medians, m = train_model(koi, feats, exclude)
+        print(f"   {name}: AUC={m['auc_test']:.4f}  n_train={m['n_train']}  n_test={m['n_test']}")
+        print(classification_report(m["y_test"], m["y_pred"], target_names=['FALSE POSITIVE', 'CONFIRMED']))
+        _save(model, feats, medians, suffix)
+        summary[name] = {"auc_test": m["auc_test"], "n_train": m["n_train"],
+                         "n_test": m["n_test"], "features": list(feats)}
+        if name == "physical":
+            cm = confusion_matrix(m["y_test"], m["y_pred"])
+            ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=['Sahte Pozitif', 'Onaylı Gezegen']).plot(cmap="Blues")
+            plt.title(f"AstrAI ML (fiziksel) - Doğruluk Matrisi (AUC: %{m['auc_test'] * 100:.1f})")
+            plt.tight_layout()
+            plt.savefig(BASE_DIR / "model_performance_cm.png", dpi=150)
+            plt.close()
+
+    summary["excluded_kepids"] = len(exclude)
+    summary["date"] = date.today().isoformat()
+    out = BASE_DIR / "benchmark" / "ml_training.json"
+    out.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[4/4] BAŞARILI: modeller ve {out} yazıldı.")
+
+
+if __name__ == "__main__":
+    main()

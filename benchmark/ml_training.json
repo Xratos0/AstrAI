@@ -1,0 +1,37 @@
+{
+  "physical": {
+    "auc_test": 0.9675961229633046,
+    "n_train": 5862,
+    "n_test": 1490,
+    "features": [
+      "koi_period",
+      "koi_duration",
+      "koi_depth",
+      "koi_prad",
+      "koi_teq",
+      "koi_insol",
+      "koi_steff",
+      "koi_slogg",
+      "koi_srad"
+    ]
+  },
+  "legacy": {
+    "auc_test": 0.9758286190569082,
+    "n_train": 5862,
+    "n_test": 1490,
+    "features": [
+      "koi_period",
+      "koi_duration",
+      "koi_depth",
+      "koi_prad",
+      "koi_teq",
+      "koi_insol",
+      "koi_steff",
+      "koi_slogg",
+      "koi_srad",
+      "koi_model_snr"
+    ]
+  },
+  "excluded_kepids": 200,
+  "date": "2026-12-05"
+}
