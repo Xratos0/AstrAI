@@ -70,3 +70,23 @@ def test_retired_model_is_skipped_on_later_calls(monkeypatch):
 
     assert (used1, used2) == ("new-model", "new-model")
     assert client.models.calls == ["old-model", "new-model", "new-model"]
+
+
+def _theorist_prompt(monkeypatch, transit, stellar):
+    models = _RecordingModels()
+    monkeypatch.setattr(astro_agent, "get_client", lambda: type("C", (), {"models": models})())
+    verdict = {"status": "ADAY", "reasons": []}
+    astro_agent.generate_astrophysics_report(transit, ml_results={}, stellar_data=stellar, verdict=verdict)
+    return next(c for s, c in models.prompts if "TEORİSYEN" in s)
+
+
+def test_agent_dossier_does_not_invent_values(monkeypatch):
+    prompt = _theorist_prompt(monkeypatch, {"target": "SYN", "period_days": 4.0}, {})
+    assert "0.05 AU" not in prompt and "88.0°" not in prompt and "5778" not in prompt
+    assert "ölçülmedi" in prompt
+
+
+def test_agent_dossier_flags_assumed_stellar_parameters(monkeypatch):
+    star = {"teff_k": 5778.0, "radius_srad": 1.0, "mass_smass": 1.0, "logg": 4.44, "is_fallback": True}
+    prompt = _theorist_prompt(monkeypatch, {"target": "SYN", "period_days": 4.0}, star)
+    assert "varsayım" in prompt

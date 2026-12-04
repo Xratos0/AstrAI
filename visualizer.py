@@ -1,5 +1,7 @@
 import html
 import sys
+
+from display import fmt_measure, to_float, NOT_MEASURED
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -21,9 +23,7 @@ def create_interactive_transit_plot(transit_data):
     f_data = transit_data.get("folded_f")
     t_model = transit_data.get("model_t")
     f_model = transit_data.get("model_f")
-    snr = transit_data.get("snr", 25.0)
-    depth = float(transit_data.get("transit_depth_percent", 0.1))
-    dur_days = float(transit_data.get("transit_duration_hours", 2.4)) / 24.0
+    snr_txt = fmt_measure(transit_data.get("snr"), ".1f", "σ")
 
     if t_data is None or len(t_data) == 0 or t_model is None or len(t_model) == 0:
         # Gerçek fotometri yoksa asla yapay veri üretme: boş grafik + açıklama göster
@@ -44,7 +44,7 @@ def create_interactive_transit_plot(transit_data):
     fig = make_subplots(
         rows=2, cols=1,
         subplot_titles=(
-            f"🪐 {target} // Faz Katlanmış Işık Eğrisi & 4D Limb-Darkened MCMC Modeli (SNR: {snr}σ)",
+            f"🪐 {target} // Faz Katlanmış Işık Eğrisi & 4D Limb-Darkened MCMC Modeli (SNR: {snr_txt})",
             "📉 Rezidüel Analizi (Gözlem - Model [ppt])"
         ),
         row_heights=[0.72, 0.28],
@@ -114,20 +114,40 @@ def create_3d_orbit_viewer(transit_data, stellar_data):
     """
     Canlı fotometrik akı ölçer (Live Flux Telemetry) içeren 3D yörünge ve transit simülatörü.
     """
-    target = transit_data.get("target", "Kepler-7")
-    period = float(transit_data.get("period_days", 3.5))
-    inc = float(transit_data.get("inclination_deg", 88.0))
-    impact_b = float(transit_data.get("impact_param_b", 0.3))
-    depth_pct = float(transit_data.get("transit_depth_percent", 0.5))
-    rp_rs = float(transit_data.get("rp_rs_ratio", np.sqrt(max(1e-5, depth_pct / 100.0))))
+    target = transit_data.get("target", "Hedef")
+    required = {"period_days": "yörünge periyodu", "inclination_deg": "eğim açısı",
+                "impact_param_b": "etki parametresi", "transit_depth_percent": "geçiş derinliği",
+                "semi_major_axis_au": "yarı-büyük eksen"}
+    missing = [label for key, label in required.items() if to_float(transit_data.get(key)) is None]
+    if missing:
+        # Eksik ölçümü uydurma değerle simüle etme: "veri yok" notu göster
+        note = html.escape(f"{target}: 3D yörünge simülasyonu için veri yok (ölçülmedi: {', '.join(missing)}).")
+        return ('<div style="padding:18px; border-radius:12px; background:#0F172A; color:#E2E8F0; '
+                f'border:1px solid rgba(56,189,248,0.22); font-family:monospace;">{note}</div>')
 
-    r_star = float(stellar_data.get("radius_srad", 1.0))
-    teff = float(stellar_data.get("teff_k", 5778.0))
-    a_au = float(transit_data.get("semi_major_axis_au", (period / 365.25) ** (2.0 / 3.0)))
-    scale_h = transit_data.get("scale_height_km", 400.0)
-    jwst_status = transit_data.get("jwst_status", "UYGUN")
+    period = float(transit_data["period_days"])
+    inc = float(transit_data["inclination_deg"])
+    impact_b = float(transit_data["impact_param_b"])
+    depth_pct = float(transit_data["transit_depth_percent"])
+    rp_rs = to_float(transit_data.get("rp_rs_ratio"))
+    if rp_rs is None:
+        rp_rs = float(np.sqrt(max(1e-5, depth_pct / 100.0)))
 
-    if teff >= 7000:
+    teff_val = to_float(stellar_data.get("teff_k"))
+    r_star_val = to_float(stellar_data.get("radius_srad"))
+    # Yıldız ölçülmediyse yalnızca çizim ölçeği nötr tutulur; ekranda "ölçülmedi" yazar
+    r_star = r_star_val if r_star_val is not None else 1.0
+    teff = teff_val if teff_val is not None else 0.0
+    assumed = " (varsayım)" if stellar_data.get("is_fallback") else ""
+    star_hud = (f"{fmt_measure(teff_val, '.0f', ' K')} ({fmt_measure(r_star_val, '.2f', ' R☉')}){assumed}")
+    a_au = float(transit_data["semi_major_axis_au"])
+    scale_h_txt = fmt_measure(transit_data.get("scale_height_km"), ".1f", " km")
+    jwst_status = html.escape(str(transit_data.get("jwst_status") or NOT_MEASURED))
+
+    if teff_val is None:
+        star_color = "#94A3B8"
+        star_glow = "rgba(148, 163, 184, 0.55)"
+    elif teff >= 7000:
         star_color = "#93C5FD"
         star_glow = "rgba(147, 197, 253, 0.65)"
     elif teff >= 5500:
@@ -228,7 +248,7 @@ def create_3d_orbit_viewer(transit_data, stellar_data):
   <div class="header">
     <div>
       <div class="title">🪐 3D YÖRÜNGE & TRANSİT TELEMETRİ SİMÜLATÖRÜ // {target}</div>
-      <div class="subtitle">P = {period:.4f} d | i = {inc}° | b = {impact_b:.2f} | a = {a_au:.4f} AU | Rp/R* = {rp_rs:.4f}</div>
+      <div class="subtitle">P = {period:.4f} d | i = {inc:.2f}° | b = {impact_b:.2f} | a = {a_au:.4f} AU | Rp/R* = {rp_rs:.4f}</div>
     </div>
     <div class="btn-group">
       <button class="play-btn" onclick="toggleSim()">⏯ Durdur / Başlat</button>
@@ -240,9 +260,9 @@ def create_3d_orbit_viewer(transit_data, stellar_data):
     <canvas id="orbit_canvas" width="820" height="275"></canvas>
 
     <div class="hud">
-      <div><span style="color: #94A3B8;">YILDIZ:</span> <b style="color: {star_color};">{teff:.0f} K ({r_star:.2f} R☉)</b></div>
+      <div><span style="color: #94A3B8;">YILDIZ:</span> <b style="color: {star_color};">{star_hud}</b></div>
       <div><span style="color: #94A3B8;">DURUM :</span> <b id="hud_status" style="color: #10B981;">🟢 YÖRÜNGEDE</b></div>
-      <div><span style="color: #94A3B8;">JWST  :</span> <b style="color: #38BDF8;">{jwst_status} (H={scale_h} km)</b></div>
+      <div><span style="color: #94A3B8;">JWST  :</span> <b style="color: #38BDF8;">{jwst_status} (H={scale_h_txt})</b></div>
     </div>
 
     <div class="flux-box">

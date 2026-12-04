@@ -100,3 +100,16 @@ def test_kpi_banner_shows_b_with_uncertainty():
     assert "b = 0.39<" in app._build_kpi_banner(transit, STAR, ml, verdict)
     transit.pop("impact_param_b")
     assert "b = " not in app._build_kpi_banner(transit, STAR, ml, verdict)
+
+
+def test_kpi_banner_does_not_invent_missing_values():
+    html = app._build_kpi_banner({"target": "X", "mission": "Kepler"}, None, {"decision": "?"}, {"status": "ADAY", "reasons": []})
+    assert "ölçülmedi" in html
+    for invented in ("5778", "%50.0", "88.0"):
+        assert invented not in html
+
+
+def test_kpi_banner_flags_assumed_star():
+    star = {"teff_k": 5778, "radius_srad": 1.0, "is_fallback": True}
+    html = app._build_kpi_banner({"target": "X"}, star, {"planet_prob": 90.0}, {"status": "ADAY", "reasons": []})
+    assert "varsayım" in html

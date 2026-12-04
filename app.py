@@ -14,6 +14,7 @@ from survey_engine import run_blind_survey
 from paper_generator import generate_pdf_report
 from visualizer import create_interactive_transit_plot, create_3d_orbit_viewer
 from vetting import decide
+from display import fmt_measure, to_float
 
 if sys.platform == "win32":
     try:
@@ -240,34 +241,38 @@ def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None, ver
 
     target = transit_data.get("target", "N/A")
     mission = transit_data.get("mission", "NASA")
-    star_teff = stellar_data.get("teff_k", 5778) if stellar_data else 5778
-    star_rad = stellar_data.get("radius_srad", 1.0) if stellar_data else 1.0
+    stellar = stellar_data or {}
+    star_assumed = " (varsayım)" if stellar.get("is_fallback") else ""
+    star_txt = (f"{fmt_measure(stellar.get('teff_k'), '.0f', ' K')} | "
+                f"{fmt_measure(stellar.get('radius_srad'), '.2f', ' R☉')}{star_assumed}")
 
-    prob = float(ml_results.get("planet_prob", 50.0))
+    prob = ml_results.get("planet_prob")
     if verdict is None:
         verdict = decide(transit_data, ml_results, known_planets=(stellar_data or {}).get("known_planets"))
     verdict_badge = verdict["status"]
+    prob_txt = "ölçülmedi" if to_float(prob) is None else f"%{float(prob):.1f}"
     verdict_color = VERDICT_COLORS.get(verdict_badge, "#94A3B8")
 
-    r_earth = ml_results.get("estimated_radius_earth", "N/A")
-    teq_k = ml_results.get("estimated_teq_k", "N/A")
-    period = transit_data.get("period_days", "N/A")
-    a_au = transit_data.get("semi_major_axis_au", "N/A")
-    inc = transit_data.get("inclination_deg", "N/A")
+    r_earth = fmt_measure(ml_results.get("estimated_radius_earth"), ".2f")
+    teq_k = fmt_measure(ml_results.get("estimated_teq_k"), ".0f")
+    period = fmt_measure(transit_data.get("period_days"), ".5f")
+    a_au = fmt_measure(transit_data.get("semi_major_axis_au"), ".4f")
+    inc_raw = transit_data.get("inclination_deg")
+    inc = fmt_measure(inc_raw, ".2f")
     inc_err = transit_data.get("inclination_deg_err")
     inc_err_txt = (f" (+{inc_err[1]:.2f}/−{inc_err[0]:.2f})"
-                   if inc_err and len(inc_err) == 2 else "")
+                   if to_float(inc_raw) is not None and inc_err and len(inc_err) == 2 else "")
     b_val = transit_data.get("impact_param_b")
     b_err = transit_data.get("impact_param_b_err")
     b_txt = ""
-    if b_val is not None:
+    if to_float(b_val) is not None:
         b_txt = f" | b = {b_val}"
         if b_err and len(b_err) == 2:
             b_txt += f" (+{b_err[1]:.2f}/−{b_err[0]:.2f})"
-    snr = transit_data.get("snr", "N/A")
-    depth = transit_data.get("transit_depth_percent", "N/A")
-    atm_ppm = transit_data.get("atm_signal_ppm", "N/A")
-    scale_h = transit_data.get("scale_height_km", "N/A")
+    snr = fmt_measure(transit_data.get("snr"), ".1f")
+    depth = fmt_measure(transit_data.get("transit_depth_percent"), ".4f")
+    atm_ppm = fmt_measure(transit_data.get("atm_signal_ppm"), ".1f")
+    scale_h = fmt_measure(transit_data.get("scale_height_km"), ".1f")
     jwst_ok = "UYGUN" in str(transit_data.get("jwst_status", ""))
     jwst_color = "#38BDF8" if jwst_ok else "#F59E0B"
 
@@ -276,11 +281,11 @@ def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None, ver
       <div class="kpi-card" style="border-left: 3px solid #38BDF8;">
         <div class="kpi-label">HEDEF SİSTEM ({mission})</div>
         <div class="kpi-value" style="color:#38BDF8;">{target}</div>
-        <div class="kpi-sub">Yıldız: {star_teff:.0f} K | {star_rad:.2f} R☉</div>
+        <div class="kpi-sub">Yıldız: {star_txt}</div>
       </div>
       <div class="kpi-card" style="border-left: 3px solid {verdict_color};">
         <div class="kpi-label">STATÜ · ML GEZEGEN OLASILIĞI</div>
-        <div class="kpi-value" style="color:{verdict_color};">%{prob:.1f}</div>
+        <div class="kpi-value" style="color:{verdict_color};">{prob_txt}</div>
         <div class="kpi-sub">{verdict_badge}</div>
       </div>
       <div class="kpi-card" style="border-left: 3px solid #A855F7;">

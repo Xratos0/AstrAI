@@ -5,6 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from dotenv import load_dotenv
+from display import fmt_measure, to_float, NOT_MEASURED
 from google import genai
 from google.genai import errors, types
 
@@ -100,53 +101,58 @@ def generate_astrophysics_report(transit_data, ml_results=None, stellar_data=Non
 
     target = transit_data.get("target", "Bilinmeyen Hedef")
     mission = transit_data.get("mission", "Kepler/TESS")
-    period = float(transit_data.get("period_days", 1.0))
-    depth = float(transit_data.get("transit_depth_percent", 0.01))
-    rp_rs = float(transit_data.get("rp_rs_ratio", (depth / 100.0) ** 0.5))
-    duration = float(transit_data.get("transit_duration_hours", 2.0))
-    snr = transit_data.get("snr", "N/A")
-    centroid = transit_data.get("centroid_status", "TEMİZ")
-    odd_even = transit_data.get("odd_even_status", "TEMİZ")
-    odd_even_sig = transit_data.get("odd_even_sigma", 0.0)
-    inclination = transit_data.get("inclination_deg", 88.0)
-    impact_b = transit_data.get("impact_param_b", 0.3)
-    a_au = transit_data.get("semi_major_axis_au", 0.05)
-    scale_h = transit_data.get("scale_height_km", "N/A")
-    atm_ppm = transit_data.get("atm_signal_ppm", "N/A")
+    period = transit_data.get("period_days")
+    depth = transit_data.get("transit_depth_percent")
+    depth_f = to_float(depth)
+    rp_rs = to_float(transit_data.get("rp_rs_ratio"))
+    if rp_rs is None and depth_f is not None and depth_f >= 0:
+        rp_rs = (depth_f / 100.0) ** 0.5
+    duration = transit_data.get("transit_duration_hours")
+    snr = transit_data.get("snr")
+    centroid = transit_data.get("centroid_status", NOT_MEASURED)
+    odd_even = transit_data.get("odd_even_status", NOT_MEASURED)
+    odd_even_sig = transit_data.get("odd_even_sigma")
+    inclination = transit_data.get("inclination_deg")
+    impact_b = transit_data.get("impact_param_b")
+    a_au = transit_data.get("semi_major_axis_au")
+    scale_h = transit_data.get("scale_height_km")
+    atm_ppm = transit_data.get("atm_signal_ppm")
     jwst = transit_data.get("jwst_status", "N/A")
 
     # Yıldız ve Gezegen Fiziksel Parametreleri
-    teff = stellar_data.get("teff_k", 5778.0)
-    r_star = stellar_data.get("radius_srad", 1.0)
-    m_star = stellar_data.get("mass_smass", 1.0)
-    logg = stellar_data.get("logg", 4.44)
+    teff = stellar_data.get("teff_k")
+    r_star = stellar_data.get("radius_srad")
+    m_star = stellar_data.get("mass_smass")
+    logg = stellar_data.get("logg")
     is_fallback = stellar_data.get("is_fallback", False)
     star_source = stellar_data.get("source", "NASA Exoplanet Archive")
 
-    r_earth = ml_results.get("estimated_radius_earth", round(rp_rs * r_star * 109.076, 2))
-    teq_k = ml_results.get("estimated_teq_k", "N/A")
+    r_earth = ml_results.get("estimated_radius_earth")
+    if r_earth is None and rp_rs is not None and to_float(r_star) is not None:
+        r_earth = rp_rs * float(r_star) * 109.076
+    teq_k = ml_results.get("estimated_teq_k")
     ml_dec = ml_results.get("decision", transit_data.get("ml_decision", "DEĞERLENDİRİLMEDİ"))
-    ml_prob = ml_results.get("planet_prob", transit_data.get("ml_confidence", 50.0))
+    ml_prob = ml_results.get("planet_prob", transit_data.get("ml_confidence"))
     top_pos = ", ".join(ml_results.get("top_positive_features", [])) or "Yok"
     top_neg = ", ".join(ml_results.get("top_negative_features", [])) or "Yok"
 
     data_dossier = f"""
 --- SİSTEM VE GÖZLEMSEL BULGULAR DOSYASI ---
 - Hedef Sistem: {target} (Gözlem Misyonu: {mission})
-- Yıldız Kaynağı: {star_source} (Fallback Kullanıldı mı?: {'EVET - DİKKAT!' if is_fallback else 'HAYIR - Gerçek Katalog Verisi'})
-- Yıldız Parametreleri: Teff = {teff} K | R* = {r_star} R_Güneş | M* = {m_star} M_Güneş | log(g) = {logg}
-- Yörünge Periyodu (P): {period:.5f} Gün | Yarı-Büyük Eksen (a): {a_au} AU
-- Geçiş Derinliği: %{depth:.4f} (Rp/R* = {rp_rs:.4f}) | Geçiş Süresi (T14): {duration:.2f} Saat
-- Türetilen Gezegen Yarıçapı (Rp): {r_earth} R_Dünya | Denge Sıcaklığı (Teq): {teq_k} K
-- Yörünge Eğim Açısı (i): {inclination}° | Etki Parametresi (b): {impact_b}
-- Sinyal-Gürültü Oranı (SNR): {snr}
+- Yıldız Kaynağı: {star_source} (Fallback Kullanıldı mı?: {'EVET - DİKKAT! Yıldız parametreleri varsayımdır (Güneş değerleri), ölçüm değildir; yarıçap ve yoğunluk çıkarımlarını buna göre eleştirin' if is_fallback else 'HAYIR - Gerçek Katalog Verisi'})
+- Yıldız Parametreleri{' (VARSAYIM)' if is_fallback else ''}: Teff = {fmt_measure(teff, '.0f', ' K')} | R* = {fmt_measure(r_star, '.3f', ' R_Güneş')} | M* = {fmt_measure(m_star, '.3f', ' M_Güneş')} | log(g) = {fmt_measure(logg, '.2f')}
+- Yörünge Periyodu (P): {fmt_measure(period, '.5f', ' Gün')} | Yarı-Büyük Eksen (a): {fmt_measure(a_au, '.4f', ' AU')}
+- Geçiş Derinliği: {fmt_measure(depth, '.4f')} % (Rp/R* = {fmt_measure(rp_rs, '.4f')}) | Geçiş Süresi (T14): {fmt_measure(duration, '.2f', ' Saat')}
+- Türetilen Gezegen Yarıçapı (Rp): {fmt_measure(r_earth, '.2f', ' R_Dünya')} | Denge Sıcaklığı (Teq): {fmt_measure(teq_k, '.0f', ' K')}
+- Yörünge Eğim Açısı (i): {fmt_measure(inclination, '.2f', '°')} | Etki Parametresi (b): {fmt_measure(impact_b, '.2f')}
+- Sinyal-Gürültü Oranı (SNR): {fmt_measure(snr, '.1f')}
 - 2D CCD Centroid (Astrometrik Kayma): {centroid}
-- NASA Tek-Çift Transit Derinlik Testi (Odd-Even): {odd_even} (Fark: {odd_even_sig} sigma)
+- NASA Tek-Çift Transit Derinlik Testi (Odd-Even): {odd_even} (Fark: {fmt_measure(odd_even_sig, ".2f", " sigma")})
 - İkincil Tutulma Testi (Faz 0.5): {transit_data.get("secondary_status", "N/A")}
 - Periyot Düzeltmesi: {transit_data.get("period_correction") or "Yok"}
 - Ek Periyodik Sinyaller (doğrulanmamış TCE; sahte pozitif testleri bunlara uygulanmadı, gezegen olarak sunma): {transit_data.get("additional_signals") or "Yok"}
-- JWST Atmosferik Ölçek Yüksekliği (H): {scale_h} km | Transmisyon Sinyali: {atm_ppm} ppm ({jwst})
-- XGBoost Sınıflandırıcı: {ml_dec} (gezegen olasılığı %{ml_prob}; bu bir onay değil, olasılıktır)
+- JWST Atmosferik Ölçek Yüksekliği (H): {fmt_measure(scale_h, ".1f", " km")} | Transmisyon Sinyali: {fmt_measure(atm_ppm, ".1f", " ppm")} ({jwst})
+- XGBoost Sınıflandırıcı: {ml_dec} (gezegen olasılığı {fmt_measure(ml_prob, ".1f", " %")}; bu bir onay değil, olasılıktır)
 - SHAP XAI Pozitif Katkılar: {top_pos}
 - SHAP XAI Negatif / Zorlayıcı Unsurlar: {top_neg}
 """

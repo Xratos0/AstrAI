@@ -39,3 +39,18 @@ def test_report_without_b_uncertainty_has_no_invented_errors(tmp_path):
     generate_pdf_report("Kepler-8", TRANSIT, STAR, ML, str(tmp_path), verdict=VERDICT)
     tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
     assert tex.count("^{+") == 1  # yalnızca derinlik; b ve i için hata uydurulmaz
+
+
+def test_paper_does_not_invent_missing_values(tmp_path):
+    generate_pdf_report("X", {"period_days": 3.0}, {}, {}, str(tmp_path), verdict=VERDICT)
+    tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
+    assert "95.00" not in tex and "0.0500" not in tex and "88" not in tex
+    assert "ölçülmedi" in tex
+    assert "^{+" not in tex
+
+
+def test_paper_flags_assumed_stellar_parameters(tmp_path):
+    star = {"teff_k": 5778.0, "radius_srad": 1.0, "mass_smass": 1.0, "logg": 4.44, "is_fallback": True}
+    generate_pdf_report("X", TRANSIT, star, ML, str(tmp_path), verdict=VERDICT)
+    tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
+    assert "assumed" in tex.lower()
