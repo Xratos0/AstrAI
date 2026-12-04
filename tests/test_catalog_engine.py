@@ -41,6 +41,27 @@ def test_sun_fallback_only_when_everything_fails(monkeypatch):
     assert info["is_fallback"] is True
 
 
+def _no_http(*a, **k):
+    raise AssertionError("blind modda requests.get cagrilmamali")
+
+
+def test_blind_mode_never_queries_pscomppars(monkeypatch):
+    monkeypatch.setattr(ce.requests, "get", _no_http)
+    monkeypatch.setattr(ce, "query_tic", lambda name: {"teff_k": 6100.0, "radius_srad": 1.3,
+                                                       "mass_smass": 1.15, "logg": 4.27, "tic_id": "123"})
+    info = ce.get_stellar_parameters("Kepler-10", blind=True)
+    assert "TIC" in info["source"]
+    assert info["known_planets"] == []
+
+
+def test_blind_mode_falls_back_to_sun_flagged(monkeypatch):
+    monkeypatch.setattr(ce.requests, "get", _no_http)
+    monkeypatch.setattr(ce, "query_tic", lambda name: None)
+    info = ce.get_stellar_parameters("Kepler-10", blind=True)
+    assert info["is_fallback"] is True
+    assert info["known_planets"] == []
+
+
 @pytest.mark.live
 def test_tic_live_for_kepler_field_star():
     res = ce.query_tic("KIC 10848459")

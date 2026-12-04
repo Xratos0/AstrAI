@@ -64,11 +64,13 @@ def _apply_tic(stellar_info, name):
     return True
 
 
-def get_stellar_parameters(target_name="Kepler-10"):
+def get_stellar_parameters(target_name="Kepler-10", blind=False):
     """
     Hedef yıldızın parametrelerini (Teff, R*, log g, M*) NASA Exoplanet Archive
     pscomppars (Composite Parameters) tablosundan dinamik olarak çeker.
     Eksik sütunları filtreler ve fallback durumunu açık bir bayrakla (is_fallback) bildirir.
+    blind=True: ölçüt (benchmark) modu. pscomppars (onaylı gezegen tablosu) hiç sorgulanmaz,
+    doğrudan TESS Input Catalog kullanılır; known_planets her zaman [] kalır.
     """
     clean_name = normalize_target_name(target_name)
     # Eğer kullanıcı gezegen harfiyle girdiyse (örn. "Kepler-10 b"), yıldız adını da ayıkla
@@ -89,6 +91,15 @@ def get_stellar_parameters(target_name="Kepler-10"):
     }
 
     headers = {"User-Agent": "AstrAI-Research/2.0 (Autonomous Exoplanet Lab)"}
+
+    if blind:
+        print("-> [KÖR MOD] pscomppars atlandı; yalnızca TESS Input Catalog kullanılıyor.")
+        try:
+            if not _apply_tic(stellar_info, clean_name):
+                print("-> [UYARI] TIC'te bulunamadı. Standart Güneş referansı (Fallback) devrede.")
+        except Exception as e:
+            print(f"[!] TIC sorgu uyarısı ({e}). Standart Güneş referansı (Fallback) devrede.")
+        return stellar_info
 
     try:
         safe_host = base_host.replace("'", "''")
