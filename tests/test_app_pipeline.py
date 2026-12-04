@@ -86,3 +86,17 @@ def test_gradio_share_follows_env(monkeypatch):
     assert app.share_enabled() is False
     monkeypatch.setenv("GRADIO_SHARE", "true")
     assert app.share_enabled() is True
+
+
+def test_kpi_banner_shows_b_with_uncertainty():
+    transit = {"target": "X", "mission": "Kepler", "period_days": 3.0, "inclination_deg": 87.0,
+               "impact_param_b": 0.39, "impact_param_b_err": [0.1, 0.2]}
+    ml = {"planet_prob": 90.0}
+    STAR = {"teff_k": 5778, "radius_srad": 1.0}
+    verdict = {"status": "ADAY", "reasons": []}
+    html = app._build_kpi_banner(transit, STAR, ml, verdict)
+    assert "b = 0.39 (+0.20/−0.10)" in html
+    transit.pop("impact_param_b_err")
+    assert "b = 0.39<" in app._build_kpi_banner(transit, STAR, ml, verdict)
+    transit.pop("impact_param_b")
+    assert "b = " not in app._build_kpi_banner(transit, STAR, ml, verdict)
