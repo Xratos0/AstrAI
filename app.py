@@ -13,6 +13,7 @@ from ml_validator import evaluate_exoplanet_signal
 from survey_engine import run_blind_survey
 from paper_generator import generate_pdf_report
 from visualizer import create_interactive_transit_plot, create_3d_orbit_viewer
+from vetting import decide
 
 if sys.platform == "win32":
     try:
@@ -217,7 +218,13 @@ HERO_HTML = """
 """
 
 
-def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None):
+VERDICT_COLORS = {
+    "BİLİNEN GEZEGEN": "#38BDF8", "KUVVETLİ ADAY": "#10B981", "ADAY": "#F59E0B",
+    "SAHTE POZİTİF ŞÜPHESİ": "#F97316", "SAHTE POZİTİF": "#EF4444", "SİNYAL YOK": "#64748B",
+}
+
+
+def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None, verdict=None):
     """Üst kısımdaki 6'lı dijital görev kontrol telemetri kartlarını üretir."""
     if not transit_data or not ml_results:
         return """
@@ -237,9 +244,10 @@ def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None):
     star_rad = stellar_data.get("radius_srad", 1.0) if stellar_data else 1.0
 
     prob = float(ml_results.get("planet_prob", 50.0))
-    is_conf = prob >= 50.0
-    verdict_color = "#10B981" if is_conf else "#EF4444"
-    verdict_badge = "ONAYLI ADAY" if is_conf else "SAHTE POZİTİF"
+    if verdict is None:
+        verdict = decide(transit_data, ml_results, known_planets=(stellar_data or {}).get("known_planets"))
+    verdict_badge = verdict["status"]
+    verdict_color = VERDICT_COLORS.get(verdict_badge, "#94A3B8")
 
     r_earth = ml_results.get("estimated_radius_earth", "N/A")
     teq_k = ml_results.get("estimated_teq_k", "N/A")
@@ -261,7 +269,7 @@ def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None):
         <div class="kpi-sub">Yıldız: {star_teff:.0f} K | {star_rad:.2f} R☉</div>
       </div>
       <div class="kpi-card" style="border-left: 3px solid {verdict_color};">
-        <div class="kpi-label">XGBOOST KARARI</div>
+        <div class="kpi-label">STATÜ · ML GEZEGEN OLASILIĞI</div>
         <div class="kpi-value" style="color:{verdict_color};">%{prob:.1f}</div>
         <div class="kpi-sub">{verdict_badge}</div>
       </div>
@@ -289,7 +297,23 @@ def _build_kpi_banner(transit_data=None, stellar_data=None, ml_results=None):
     """
 
 
-def _save_session_cache(cache_file, transit_data, stellar_data, ml_results):
+# Önbellek biçim sürümü: analiz mantığı değiştiğinde artırılır; eski sürümlü önbellek yeniden hesaplanır
+CACHE_SCHEMA = 2
+
+
+def _load_valid_cache(cache_file):
+    try:
+        with open(cache_file, "r", encoding="utf-8") as f:
+            bundle = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if bundle.get("schema") != CACHE_SCHEMA or not bundle.get("verdict"):
+        print(f"[!] '{cache_file}' eski analiz sürümüne ait; hedef yeniden analiz edilecek.")
+        return None
+    return bundle
+
+
+def _save_session_cache(cache_file, transit_data, stellar_data, ml_results, verdict=None):
     serializable_transit = {}
     for k, v in transit_data.items():
         if isinstance(v, np.ndarray):
@@ -298,9 +322,11 @@ def _save_session_cache(cache_file, transit_data, stellar_data, ml_results):
             serializable_transit[k] = v
 
     payload = {
+        "schema": CACHE_SCHEMA,
         "transit_data": serializable_transit,
         "stellar_data": stellar_data,
-        "ml_results": ml_results
+        "ml_results": ml_results,
+        "verdict": verdict,
     }
     with open(cache_file, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False)
@@ -321,7 +347,8 @@ def run_astrai_pipeline(target_name, force_refresh):
     pdf_path = output_dir / "AstrAI_Research_Note.pdf"
     session_cache_path = output_dir / "cached_session.json"
 
-    # Önbellek Kontrolü (JSON'dan gerçek parametreleri yükler)
+    # Önbellek Kontrolü (yalnızca güncel şema sürümündeki kayıtlar kullanılır)
+    cached_bundle = None
     if (
         not force_refresh
         and plot_path.exists()
@@ -330,17 +357,16 @@ def run_astrai_pipeline(target_name, force_refresh):
         and pdf_path.exists()
         and session_cache_path.exists()
     ):
+        cached_bundle = _load_valid_cache(session_cache_path)
+    if cached_bundle is not None:
         print(f"\n[⚡ ÖNBELLEK AKTİF] '{clean_target}' arşivi gerçek telemetriyle yükleniyor...")
         with open(report_path, "r", encoding="utf-8") as f:
             cached_report = f.read()
-
-        with open(session_cache_path, "r", encoding="utf-8") as f:
-            cached_bundle = json.load(f)
         c_transit = cached_bundle.get("transit_data", {})
         c_stellar = cached_bundle.get("stellar_data", {})
         c_ml = cached_bundle.get("ml_results", {})
 
-        kpi_html = _build_kpi_banner(c_transit, c_stellar, c_ml)
+        kpi_html = _build_kpi_banner(c_transit, c_stellar, c_ml, cached_bundle.get("verdict"))
         interactive_fig = create_interactive_transit_plot(c_transit)
         orbit_3d_html = create_3d_orbit_viewer(c_transit, c_stellar)
         shap_display = str(shap_path) if shap_path.exists() else None
@@ -361,50 +387,77 @@ def run_astrai_pipeline(target_name, force_refresh):
         stellar_data = get_stellar_parameters(clean_target)
         transit_data = analyze_target(clean_target, stellar_data=stellar_data)
         plot_path_str = transit_data["plot_path"]
+
+        if not transit_data.get("detected", True):
+            no_signal_report = (
+                f"### ⚪ {clean_target}: {transit_data['detection_status']}\n\n"
+                f"- **Misyon:** {transit_data.get('mission', '?')}\n"
+                f"- **En güçlü aday periyot:** {transit_data.get('best_candidate_period_days', '-')} gün\n"
+                f"- **Gözlenen geçiş sayısı:** {transit_data.get('n_transits', '-')}\n\n"
+                "Anlamlı periyodik geçiş bulunmadığı için ML sınıflandırma, Gemini bilim kurulu ve "
+                "PDF makale adımları çalıştırılmadı."
+            )
+            with open(report_path, "w", encoding="utf-8") as f:
+                f.write(no_signal_report)
+            return _build_kpi_banner(), None, None, plot_path_str, None, None, None, no_signal_report
+
         corner_path_str = transit_data["corner_path"]
 
         ml_results = evaluate_exoplanet_signal(transit_data, stellar_data, output_dir=transit_data["output_dir"])
         shap_plot_path = ml_results.get("shap_plot_path")
+        verdict = decide(transit_data, ml_results, known_planets=stellar_data.get("known_planets"))
 
-        kpi_html = _build_kpi_banner(transit_data, stellar_data, ml_results)
+        kpi_html = _build_kpi_banner(transit_data, stellar_data, ml_results, verdict)
         interactive_fig = create_interactive_transit_plot(transit_data)
         orbit_3d_html = create_3d_orbit_viewer(transit_data, stellar_data)
 
         generated_pdf, _ = generate_pdf_report(
-            clean_target, transit_data, stellar_data, ml_results, transit_data["output_dir"]
+            clean_target, transit_data, stellar_data, ml_results, transit_data["output_dir"], verdict=verdict
         )
 
         fallback_warning = (
-            "\n> ⚠️ **KATALOG UYARISI:** Bu yıldız NASA `pscomppars` tablosunda bulunamadığı için "
-            "standart Güneş parametreleri (Fallback) kullanılmıştır.\n"
+            "\n> ⚠️ **KATALOG UYARISI:** Yıldız ne NASA `pscomppars` ne de TESS Input Catalog'da bulunamadı; "
+            "standart Güneş parametreleri (Fallback) kullanıldı. Yarıçap ve sıcaklık değerleri güvenilmezdir.\n"
             if stellar_data.get("is_fallback") else ""
         )
+        extra = transit_data.get("additional_signals") or []
+        extra_rows = "".join(
+            f"| Doğrulanmamış ek sinyal (TCE) {i + 1} | P = {s['period_days']} gün, derinlik {s['depth_ppm']} ppm, SNR {s['snr']} |\n"
+            for i, s in enumerate(extra)
+        )
+        reasons_md = "\n".join(f"- {r}" for r in verdict["reasons"])
 
         dashboard_summary = f"""
-### 📄 AKADEMİK YAYIN PAKETİ HAZIR
-- **PDF Araştırma Makalesi:** `observations/{clean_target}/AstrAI_Research_Note.pdf` *(Sol panelden indirebilirsiniz)*
+### 🧭 KURAL TABANLI STATÜ: {verdict['status']}
+{reasons_md}
+
+### 📄 OTOMATİK RAPOR PAKETİ
+- **PDF İnceleme Notu:** `observations/{clean_target}/AstrAI_Research_Note.pdf` *(Sol panelden indirebilirsiniz)*
 - **Overleaf AAS LaTeX Kodu:** `observations/{clean_target}/AstrAI_Research_Note.tex`
 {fallback_warning}
 ---
-### 🛡️ ASTROMETRİK VE SİNYAL DOĞRULAMA TESTLERİ
+### 🛡️ SAHTE POZİTİF TESTLERİ
 | Test Protokolü | Ölçüm Sonucu |
 | :--- | :--- |
 | **2D CCD Piksel Kayması (Centroid)** | `{transit_data['centroid_status']}` |
-| **NASA Tek-Çift Derinlik Testi (Odd-Even)** | `{transit_data.get('odd_even_status', 'TEMİZ')}` |
+| **NASA Tek-Çift Derinlik Testi (Odd-Even)** | `{transit_data.get('odd_even_status', '-')}` |
+| **İkincil Tutulma (Faz 0.5)** | `{transit_data.get('secondary_status', '-')}` |
+| **Periyot Düzeltmesi** | `{transit_data.get('period_correction') or 'Yok'}` |
 | **SHAP Pozitif Katkılar (Gezegen Lehine)** | `{", ".join(ml_results.get('top_positive_features', [])) or 'N/A'}` |
 | **SHAP Negatif Unsurlar (Zorlayıcı)** | `{", ".join(ml_results.get('top_negative_features', [])) or 'N/A'}` |
-
+{extra_rows}
 ---
 """
         transit_data["ml_decision"] = ml_results["decision"]
         transit_data["ml_confidence"] = ml_results["planet_prob"]
-        report_text = generate_astrophysics_report(transit_data, ml_results=ml_results, stellar_data=stellar_data)
+        report_text = generate_astrophysics_report(transit_data, ml_results=ml_results, stellar_data=stellar_data,
+                                                   verdict=verdict)
 
         full_report = dashboard_summary + "\n" + report_text
         with open(report_path, "w", encoding="utf-8") as f:
             f.write(full_report)
 
-        _save_session_cache(session_cache_path, transit_data, stellar_data, ml_results)
+        _save_session_cache(session_cache_path, transit_data, stellar_data, ml_results, verdict)
 
         return (
             kpi_html,
@@ -534,7 +587,7 @@ with gr.Blocks(theme=space_theme, css=CUSTOM_CSS, title="AstrAI // Görev Kontro
             gr.Markdown(
                 "### ⚡ Paralel Çoklu Yıldız Tarama ve Keşif Triyaj Motoru\n"
                 "Virgülle ayrılmış yıldız listesini paralel iş parçacıklarıyla (ThreadPool) NASA MAST arşivinden indirir, "
-                "transit-koruyucu BLS periyodogramı çalıştırır ve **XGBoost (%97.44 AUC)** ile anında sınıflandırır."
+                "ana analizle aynı BLS araması ve sahte pozitif testlerini (tek-çift, ikincil tutulma, centroid) çalıştırır; statüyü kural tabanlı karar mantığı belirler (MCMC ve Gemini atlanır)."
             )
             with gr.Row():
                 batch_input = gr.Textbox(
@@ -557,6 +610,10 @@ with gr.Blocks(theme=space_theme, css=CUSTOM_CSS, title="AstrAI // Görev Kontro
                 outputs=[survey_table]
             )
 
+def share_enabled():
+    """GRADIO_SHARE=true verilmedikçe uygulama sadece yerel ağda açılır (herkese açık tünel yok)."""
+    return os.getenv("GRADIO_SHARE", "false").strip().lower() in ("true", "1", "yes")
+
+
 if __name__ == "__main__":
-    share_mode = os.getenv("GRADIO_SHARE", "False").lower() in ("true", "1")
-    demo.launch(share=True)
+    demo.launch(share=share_enabled())

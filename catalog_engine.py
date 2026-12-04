@@ -28,6 +28,42 @@ def normalize_target_name(name):
     return clean
 
 
+def query_tic(name):
+    """TESS Input Catalog'dan (Kepler alanını da kapsar) en yakın yıldızın parametreleri. Bulunamazsa None."""
+    try:
+        from astroquery.mast import Catalogs
+        tab = Catalogs.query_object(name, catalog="TIC", radius=0.0006)  # ~2 yay saniyesi
+        if tab is None or len(tab) == 0:
+            return None
+        df = tab.to_pandas().sort_values("dstArcSec")
+        row = df.iloc[0]
+        teff = float(row.get("Teff")) if pd.notna(row.get("Teff")) else None
+        if not teff or teff < 2000:
+            return None
+        rad = float(row["rad"]) if pd.notna(row.get("rad")) and float(row["rad"]) > 0.05 else None
+        logg = float(row["logg"]) if pd.notna(row.get("logg")) else None
+        mass = float(row["mass"]) if pd.notna(row.get("mass")) and float(row["mass"]) > 0.05 else None
+        if mass is None and logg is not None and rad is not None:
+            mass = float(np.clip((10.0 ** (logg - 4.437)) * rad ** 2, 0.08, 10.0))
+        return {"teff_k": teff, "radius_srad": rad, "mass_smass": mass, "logg": logg, "tic_id": str(row.get("ID"))}
+    except Exception as e:
+        print(f"[!] TIC sorgu uyarısı ({e}).")
+        return None
+
+
+def _apply_tic(stellar_info, name):
+    tic = query_tic(name)
+    if not tic:
+        return False
+    for key in ("teff_k", "radius_srad", "mass_smass", "logg"):
+        if tic.get(key):
+            stellar_info[key] = float(tic[key])
+    stellar_info["source"] = f"TESS Input Catalog (TIC {tic.get('tic_id')})"
+    stellar_info["is_fallback"] = False
+    print(f"-> TIC'ten alındı: Teff = {stellar_info['teff_k']:.0f} K | R* = {stellar_info['radius_srad']:.3f} R_sun")
+    return True
+
+
 def get_stellar_parameters(target_name="Kepler-10"):
     """
     Hedef yıldızın parametrelerini (Teff, R*, log g, M*) NASA Exoplanet Archive
@@ -48,7 +84,8 @@ def get_stellar_parameters(target_name="Kepler-10"):
         "mass_smass": 1.0,
         "logg": 4.44,
         "parallax_mas": 10.0,
-        "is_fallback": True
+        "is_fallback": True,
+        "known_planets": [],
     }
 
     headers = {"User-Agent": "AstrAI-Research/2.0 (Autonomous Exoplanet Lab)"}
@@ -59,7 +96,7 @@ def get_stellar_parameters(target_name="Kepler-10"):
 
         # 1. Öncelik: pscomppars (Konsensüs Birleştirilmiş Tablo - NaN oranı çok daha düşüktür)
         query = (
-            f"select pl_name, hostname, st_teff, st_rad, st_mass, st_logg, sy_plx "
+            f"select pl_name, hostname, pl_orbper, st_teff, st_rad, st_mass, st_logg, sy_plx "
             f"from pscomppars "
             f"where lower(hostname) = '{safe_host.lower()}' "
             f"or lower(hostname) = '{alt_host.lower()}' "
@@ -82,6 +119,11 @@ def get_stellar_parameters(target_name="Kepler-10"):
                     (df['hostname'].astype(str).str.lower() == lower_alt)
                 )
                 sub_df = df[exact_mask].copy() if exact_mask.any() else df.copy()
+                if "pl_orbper" in sub_df.columns:
+                    stellar_info["known_planets"] = [
+                        {"pl_name": str(r["pl_name"]), "pl_orbper": float(r["pl_orbper"])}
+                        for _, r in sub_df.iterrows() if pd.notna(r.get("pl_orbper"))
+                    ]
 
                 # st_teff ve st_rad dolu olan satırlara öncelik ver
                 sub_df['valid_score'] = (
@@ -120,11 +162,15 @@ def get_stellar_parameters(target_name="Kepler-10"):
                 )
                 return stellar_info
 
-        print("-> [UYARI] Hedef NASA pscomppars arşivinde bulunamadı. Standart Güneş referansı (Fallback) devrede.")
+        print("-> Hedef NASA pscomppars (onaylı gezegen) tablosunda yok. TESS Input Catalog deneniyor...")
+        if not _apply_tic(stellar_info, clean_name):
+            print("-> [UYARI] TIC'te de bulunamadı. Standart Güneş referansı (Fallback) devrede.")
         return stellar_info
 
     except Exception as e:
-        print(f"[!] API sorgu uyarısı ({e}). Güvenli referans kullanılıyor.")
+        print(f"[!] NASA API sorgu uyarısı ({e}). TESS Input Catalog deneniyor...")
+        if not _apply_tic(stellar_info, clean_name):
+            print("-> [UYARI] Standart Güneş referansı (Fallback) devrede.")
         return stellar_info
 
 

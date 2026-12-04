@@ -47,11 +47,17 @@ def _ascii_fallback(text):
     return str(text).translate(tr_map)
 
 
-def generate_pdf_report(target_name, transit_data, stellar_data, ml_results, output_dir):
+def generate_pdf_report(target_name, transit_data, stellar_data, ml_results, output_dir, verdict=None):
     """
-    Hem Amerikan Astronomi Topluluğu (AAS aastex631) formatında Overleaf LaTeX (.tex)
-    hem de ReportLab ile yayına hazır akademik PDF makalesi üretir.
+    AAS (aastex631) biçiminde Overleaf LaTeX (.tex) ve ReportLab PDF otomatik inceleme notu üretir.
+    Kurum bilgisi yalnızca ASTRAI_AFFILIATION ortam değişkeninden gelir (uydurulmaz).
     """
+    verdict = verdict or {"status": "BELİRLENMEDİ", "reasons": []}
+    verdict_status = verdict.get("status", "BELİRLENMEDİ")
+    verdict_reasons = "; ".join(verdict.get("reasons", [])) or "-"
+    affiliation = os.getenv("ASTRAI_AFFILIATION", "").strip()
+    affiliation_tex = f"\\affiliation{{{affiliation}}}\n" if affiliation else ""
+    secondary_stat = transit_data.get("secondary_status", "N/A")
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
@@ -90,13 +96,12 @@ def generate_pdf_report(target_name, transit_data, stellar_data, ml_results, out
 
 \\begin{{document}}
 
-\\title{{Autonomous Photometric Validation, Bayesian Transit Modeling, and Explainable ML Vetting of {target_name}}}
-\\author{{AstrAI Autonomous Exoplanet Laboratory}}
-\\affiliation{{Department of Astronomy and Space Sciences, Ege University}}
-\\date{{{datetime.utcnow().strftime('%B %d, %Y')}}}
+\\title{{Automated Transit Search, Bayesian Modeling, and False-Positive Vetting of {target_name}}}
+\\author{{AstrAI (automated report -- not peer reviewed)}}
+{affiliation_tex}\\date{{{datetime.utcnow().strftime('%B %d, %Y')}}}
 
 \\begin{{abstract}}
-We present an autonomous photometric and statistical validation study of the planetary system \\textbf{{{target_name}}}. Utilizing space-based time-series photometry, we perform Box Least Squares (BLS) period searches followed by 4-parameter Limb-Darkened Bayesian Markov Chain Monte Carlo (MCMC) parameter estimation. We derive an orbital period of $P = {period:.5f}$ days, a transit depth of $\\delta = {depth:.4f}^{{+{depth_plus:.4f}}}_{{-{depth_minus:.4f}}}\\%$, an orbital inclination of $i = {inc}^\\circ$ ($b = {impact_b}$), and a planetary radius of $R_p = {r_earth:.2f}\\,R_\\oplus$. False-positive vetting via 2D CCD centroid astrometry and odd-even transit depth symmetry tests yield {odd_even_stat}. An explainable XGBoost classifier coupled with SHAP tree explanations assigns a planetary probability of {ml_prob:.2f}\\% ({ml_dec}).
+We present an automated photometric transit search and vetting report for \\textbf{{{target_name}}}. Utilizing space-based time-series photometry, we perform Box Least Squares (BLS) period searches followed by a stellar-density-constrained limb-darkened Bayesian MCMC fit. We derive an orbital period of $P = {period:.5f}$ days, a transit depth of $\\delta = {depth:.4f}^{{+{depth_plus:.4f}}}_{{-{depth_minus:.4f}}}\\%$, an orbital inclination of $i = {inc}^\\circ$ ($b = {impact_b}$), and a planetary radius of $R_p = {r_earth:.2f}\\,R_\\oplus$. False-positive tests yield: centroid -- {centroid_stat}; odd-even -- {odd_even_stat}; secondary eclipse -- {secondary_stat}. An XGBoost classifier assigns a planetary probability of {ml_prob:.2f}\\% ({ml_dec}). Rule-based vetting status: \\textbf{{{verdict_status}}} ({verdict_reasons}). This automated status is not an independent confirmation.
 \\end{{abstract}}
 
 \\section{{Stellar and Planetary Parameters}}
@@ -117,7 +122,7 @@ Equilibrium Temp. ($T_{{\\mathrm{{eq}}}}$) & {teq_k:.0f} & K \\\\
 Transit SNR & {snr:.1f} & -- \\\\
 Atmospheric Scale Height ($H$) & {scale_h:.1f} & km \\\\
 Transmission Signal & {atm_ppm:.1f} & ppm \\\\
-XGBoost Validation Score & {ml_prob:.2f} & \\% \\\\
+XGBoost Planet Probability & {ml_prob:.2f} & \\% \\\\
 \\enddata
 \\end{{deluxetable}}
 
@@ -178,19 +183,22 @@ Figure 1 illustrates the detrended light curve, phase-folded Limb-Darkened MCMC 
     )
 
     story = []
-    story.append(Paragraph(clean_txt(f"AstrAI Research Note: Autonomous Validation of {target_name}"), title_style))
+    story.append(Paragraph(clean_txt(f"AstrAI Otomatik İnceleme Notu: {target_name}"), title_style))
     story.append(Paragraph(
-        clean_txt(f"Tarih: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Metodoloji: BLS + 4D Limb-Darkened Bayesian MCMC + XGBoost/SHAP XAI"),
+        clean_txt(f"Tarih: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Metodoloji: BLS + yoğunluk kısıtlı "
+                  f"Limb-Darkened Bayesian MCMC + XGBoost/SHAP | Hakemli yayın değildir"
+                  + (f" | {affiliation}" if affiliation else "")),
         sub_style
     ))
 
     abstract_text = (
-        f"<b>ÖZET (ABSTRACT):</b> Bu araştırma raporu, <b>{target_name}</b> yıldız sisteminin uzay tabanlı fotometrik "
-        f"zaman serisi verilerinin otonom sinyal işleme, Kuadratik Kenar Kararmalı (Limb-Darkened) Bayesian MCMC "
-        f"simülasyonu ve Açıklanabilir Yapay Zeka (SHAP + XGBoost) ile doğrulanmasını sunar. Sistem için ölçülen "
-        f"yörünge periyodu P = {period:.5f} gün, geçiş derinliği %{depth:.4f} (+{depth_plus:.4f}/-{depth_minus:.4f}), "
-        f"yörünge eğim açısı i = {inc}° (b = {impact_b}) ve türetilen gezegen yarıçapı Rp = {r_earth} R_Dünya'dır. "
-        f"XGBoost doğrulama modeli bu sinyali <b>%{ml_prob}</b> olasılıkla <b>{ml_dec}</b> olarak sınıflandırmıştır."
+        f"<b>KURAL TABANLI STATÜ: {verdict_status}</b> ({verdict_reasons})<br/><br/>"
+        f"<b>ÖZET:</b> Bu otomatik rapor, <b>{target_name}</b> için uzay teleskobu fotometrisinde geçiş araması, "
+        f"yıldız yoğunluğu kısıtlı Limb-Darkened Bayesian MCMC uydurması ve sahte pozitif testlerinin sonuçlarını sunar. "
+        f"Ölçülen yörünge periyodu P = {period:.5f} gün, geçiş derinliği %{depth:.4f} (+{depth_plus:.4f}/-{depth_minus:.4f}), "
+        f"yörünge eğim açısı i = {inc}° (b = {impact_b}) ve türetilen yarıçap Rp = {r_earth} R_Dünya'dır. "
+        f"XGBoost sınıflandırıcısı gezegen olasılığını <b>%{ml_prob}</b> ({ml_dec}) olarak vermiştir. "
+        f"Bu statü bağımsız bir onay değildir; onay radyal hız veya istatistiksel doğrulama gerektirir."
     )
     story.append(Paragraph(clean_txt(abstract_text), body_style))
 
@@ -206,8 +214,10 @@ Figure 1 illustrates the detrended light curve, phase-folded Limb-Darkened MCMC 
         [clean_txt("Gezegen Yarıçapı (Rp) & Sıcaklık (Teq)"), clean_txt(f"{r_earth} R_Dünya"), clean_txt(f"{teq_k} K")],
         [clean_txt("2D CCD Centroid Astrometrisi"), clean_txt(centroid_stat), clean_txt("Astrometrik Vetting")],
         [clean_txt("NASA Tek-Çift Derinlik Testi (Odd-Even)"), clean_txt(odd_even_stat), clean_txt("Çift Yıldız Egzamini")],
+        [clean_txt("İkincil Tutulma (Faz 0.5)"), clean_txt(secondary_stat), clean_txt("Çift Yıldız Egzamini")],
         [clean_txt("JWST Ölçek Yüksekliği (H) & Sinyal"), clean_txt(f"H = {scale_h} km ({atm_ppm} ppm)"), clean_txt(jwst_stat)],
-        [clean_txt("XGBoost + SHAP XAI Kararı"), clean_txt(ml_dec), clean_txt(f"%{ml_prob} Güven Skoru")]
+        [clean_txt("XGBoost + SHAP XAI"), clean_txt(ml_dec), clean_txt(f"%{ml_prob} gezegen olasılığı")],
+        [clean_txt("Kural Tabanlı Statü"), clean_txt(verdict_status), clean_txt("vetting.decide")]
     ]
 
     t_table = Table(table_data, colWidths=[6.2 * cm, 5.8 * cm, 5.2 * cm])

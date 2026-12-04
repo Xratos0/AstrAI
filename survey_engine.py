@@ -1,9 +1,15 @@
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
 import numpy as np
-import lightkurve as lk
+
 from catalog_engine import get_stellar_parameters, normalize_target_name
 from ml_validator import evaluate_exoplanet_signal
+from transit_analyzer import (
+    _clean, _flatten, _stitch, centroid_test, fetch_light_curves, odd_even_test,
+    resolve_period_alias, search_transit, secondary_eclipse_test, transit_mask,
+)
+from vetting import decide
 
 if sys.platform == "win32":
     try:
@@ -13,109 +19,66 @@ if sys.platform == "win32":
         pass
 
 
+def _row(target, status, period="-", snr="-", prob="-", note=""):
+    return {"Hedef Yıldız": target, "Durum": status, "Periyot (Gün)": period, "SNR": snr,
+            "Gezegen Olasılığı (ML)": prob, "Teşhis": note}
+
+
 def _scan_single_target(raw_target):
-    """Tek bir yıldızı indirir, transit-koruyucu BLS koşar ve ML kararı döndürür."""
+    """Tek yıldız için ana analizle aynı arama ve sahte pozitif testleri (MCMC hariç)."""
     target = normalize_target_name(raw_target)
     try:
-        search_lc = lk.search_lightcurve(target, mission="Kepler", author="Kepler")
-        if len(search_lc) == 0:
-            search_lc = lk.search_lightcurve(target, mission="TESS", author="SPOC")
-            if len(search_lc) == 0:
-                search_lc = lk.search_lightcurve(target, mission="TESS")
+        segments, mission = fetch_light_curves(target)
+        clean_lc = _clean(_stitch(segments))
+        flat = _flatten(clean_lc)
+        search = search_transit(flat)
+        if not search["detected"]:
+            return _row(target, "SİNYAL YOK", snr=f"{search['snr']:.1f}",
+                        note=f"{mission}: en güçlü aday SNR {search['snr']:.1f}, {search['n_transits']} geçiş")
 
-        if len(search_lc) == 0:
-            return {
-                "Hedef Yıldız": target,
-                "Durum": "⚪ VERİ BULUNAMADI",
-                "Periyot (Gün)": "-",
-                "SNR": "-",
-                "Gezegen Olasılığı": "-",
-                "Teşhis": "NASA MAST arşivinde fotometrik veri yok"
-            }
+        period, t0, dur = search["period"], search["t0"], search["duration"]
+        flat = _flatten(clean_lc, mask=transit_mask(clean_lc.time.value, period, t0, dur * 1.3))
+        t, f = flat.time.value, flat.flux.value
+        alias = resolve_period_alias(t, f, period, t0, dur)
+        period, t0 = alias["period"], alias["t0"]
 
-        lc = search_lc[0].download()
-        clean_lc = lc.remove_nans().remove_outliers(sigma_upper=4.0, sigma_lower=25.0)
-
-        time_vals = clean_lc.time.value
-        n_pts = len(time_vals)
-        dt_med = float(np.median(np.diff(time_vals))) if n_pts > 2 else 0.0204
-        win_len = int(round(1.8 / max(1e-4, dt_med)))
-        if win_len % 2 == 0:
-            win_len += 1
-        win_len = int(np.clip(win_len, 31, max(33, (n_pts // 3) * 2 - 1)))
-
-        flat_lc = clean_lc.flatten(window_length=win_len, polyorder=2)
-
-        baseline_days = float(time_vals[-1] - time_vals[0]) if n_pts > 0 else 30.0
-        max_period = float(np.clip(baseline_days / 2.2, 2.5, 30.0))
-        period_grid = np.geomspace(0.4, max_period, 3000)
-
-        bls = flat_lc.to_periodogram(method="bls", period=period_grid, duration=np.linspace(0.03, 0.30, 10))
-
-        best_period = float(bls.period_at_max_power.value)
-        transit_time = float(bls.transit_time_at_max_power.value)
-        transit_duration = float(bls.duration_at_max_power.value)
-        transit_depth = float(bls.depth_at_max_power.value)
-
-        # Gerçek geçiş içi nokta sayısına (N_in) dayalı fiziksel SNR hesabı
-        folded_time = ((time_vals - transit_time + 0.5 * best_period) % best_period) - 0.5 * best_period
-        in_tr_mask = np.abs(folded_time) <= (transit_duration * 0.5)
-        out_tr_mask = np.abs(folded_time) > (transit_duration * 0.7)
-
-        flux_vals = np.asarray(flat_lc.flux.value, dtype=float)
-        noise_est = float(np.std(flux_vals[out_tr_mask])) if np.sum(out_tr_mask) > 10 else float(np.std(flux_vals))
-        n_in_pts = int(np.sum(in_tr_mask))
-        real_snr = float((transit_depth / max(1e-5, noise_est)) * np.sqrt(max(1, n_in_pts)))
-
+        odd_even = odd_even_test(t, f, period, t0, dur)
+        secondary = secondary_eclipse_test(t, f, period, t0, dur)
+        centroid = centroid_test(segments, period, t0, dur, mission)
         transit_data = {
-            "period_days": round(best_period, 4),
-            "transit_depth_percent": round(transit_depth * 100.0, 4),
-            "transit_duration_hours": round(transit_duration * 24.0, 2),
-            "snr": round(real_snr, 1)
+            "detected": True, "period_days": round(period, 5), "snr": round(search["snr"], 1),
+            "transit_depth_percent": round(search["depth"] * 100.0, 4),
+            "rp_rs_ratio": float(np.sqrt(max(search["depth"], 0.0))),
+            "transit_duration_hours": round(dur * 24.0, 2),
+            "odd_even_verdict": odd_even["verdict"], "odd_even_status": odd_even["status"],
+            "secondary_verdict": secondary["verdict"], "secondary_status": secondary["status"],
+            "centroid_status": centroid["status"],
         }
-
-        stellar_data = get_stellar_parameters(target)
-        ml_res = evaluate_exoplanet_signal(transit_data, stellar_data)
-
-        is_candidate = ml_res["planet_prob"] >= 50.0 and real_snr >= 7.1
-        status_badge = "🟢 GEZEGEN ADAYI / KEŞİF" if is_candidate else "🔴 SAHTE POZİTİF / GÜRÜLTÜ"
-
-        return {
-            "Hedef Yıldız": target,
-            "Durum": status_badge,
-            "Periyot (Gün)": f"{best_period:.4f}",
-            "SNR": f"{real_snr:.1f}",
-            "Gezegen Olasılığı": f"%{ml_res['planet_prob']:.1f}",
-            "Teşhis": f"{ml_res['decision']} (Rp: {ml_res['estimated_radius_earth']} R_Dünya)"
-        }
-
+        stellar = get_stellar_parameters(target)
+        ml = evaluate_exoplanet_signal(transit_data, stellar)
+        verdict = decide(transit_data, ml, known_planets=stellar.get("known_planets"))
+        note = f"Rp ≈ {ml['estimated_radius_earth']} R⊕; " + "; ".join(verdict["reasons"][:2])
+        if alias["action"] != "KEPT":
+            note = f"Periyot {alias['action']} düzeltildi; " + note
+        return _row(target, verdict["status"], f"{period:.5f}", f"{search['snr']:.1f}",
+                    f"%{ml['planet_prob']:.1f}", note)
     except Exception as e:
-        return {
-            "Hedef Yıldız": target,
-            "Durum": "⚠️ HATA",
-            "Periyot (Gün)": "-",
-            "SNR": "-",
-            "Gezegen Olasılığı": "-",
-            "Teşhis": f"İşlem hatası: {str(e)[:45]}"
-        }
+        return _row(target, "⚠️ HATA", note=f"İşlem hatası: {str(e)[:80]}")
 
 
 def run_blind_survey(target_list, progress_callback=None):
-    """
-    Verilen yıldız listesini paralel iş parçacıklarıyla (ThreadPool) tarar ve
-    Keşif Tablosu (Discovery Table) döndürür.
-    """
+    """Yıldız listesini paralel tarar ve kural tabanlı statülerle tablo döndürür."""
     clean_targets = [t.strip() for t in target_list if t.strip()]
     total_targets = len(clean_targets)
     if total_targets == 0:
         return []
 
     print("\n" + "=" * 65)
-    print(f"AstrAI Otonom Tarama Robotu Başlatıldı: {total_targets} Hedef Taranacak")
+    print(f"AstrAI Tarama: {total_targets} hedef")
     print("=" * 65)
 
     results_map = {}
-    # MAST API dar boğazını aşmak için 2 paralel işçiyle güvenli tarama
+    # MAST API dar boğazını aşmak için 2 paralel işçi
     with ThreadPoolExecutor(max_workers=2) as executor:
         future_to_target = {executor.submit(_scan_single_target, t): t for t in clean_targets}
         completed = 0
@@ -127,6 +90,4 @@ def run_blind_survey(target_list, progress_callback=None):
             if progress_callback:
                 progress_callback(completed / total_targets, desc=f"{res['Hedef Yıldız']} tamamlandı ({completed}/{total_targets})")
 
-    # Kullanıcının girdiği sırayı koru
-    survey_results = [results_map[t] for t in clean_targets]
-    return survey_results
+    return [results_map[t] for t in clean_targets]

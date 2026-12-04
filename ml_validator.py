@@ -110,7 +110,8 @@ def evaluate_exoplanet_signal(transit_data, stellar_data, output_dir=None):
     prob_confirmed = float(model.predict_proba(input_df)[0][1])
     prob_false_positive = 1.0 - prob_confirmed
 
-    decision = "ONAYLI ÖTEGEZEGEN (CONFIRMED)" if prob_confirmed >= 0.50 else "SAHTE POZİTİF (FALSE POSITIVE)"
+    # Sınıflandırıcı bir olasılık verir; tek başına gezegen onayı değildir
+    decision = "GEZEGEN LEHİNE (ML)" if prob_confirmed >= 0.50 else "SAHTE POZİTİF LEHİNE (ML)"
 
     # SHAP (Explainable AI - XAI) Katkı Analizi & Görselleştirme
     shap_plot_path = None

@@ -25,14 +25,16 @@ def create_interactive_transit_plot(transit_data):
     depth = float(transit_data.get("transit_depth_percent", 0.1))
     dur_days = float(transit_data.get("transit_duration_hours", 2.4)) / 24.0
 
-    if t_data is None or len(t_data) == 0:
-        half_w = max(0.15, dur_days * 2.5)
-        t_model = np.linspace(-half_w, half_w, 500)
-        f_model = 1.0 - (depth / 100.0) * np.exp(-0.5 * (t_model / (dur_days * 0.35)) ** 4)
-        rng = np.random.default_rng(42)
-        t_data = np.sort(rng.uniform(-half_w, half_w, 400))
-        noise_sigma = max(1e-4, (depth / 100.0) / max(5.0, float(snr)) * 3.0)
-        f_data = np.interp(t_data, t_model, f_model) + rng.normal(0, noise_sigma, len(t_data))
+    if t_data is None or len(t_data) == 0 or t_model is None or len(t_model) == 0:
+        # Gerçek fotometri yoksa asla yapay veri üretme: boş grafik + açıklama göster
+        fig = go.Figure()
+        fig.add_annotation(
+            text=f"{target}: Gösterilecek veri yok (faz katlanmış fotometri bulunamadı veya önbellekte saklanmamış).",
+            showarrow=False, x=0.5, y=0.5, xref="paper", yref="paper", font=dict(size=15, color="#E2E8F0"),
+        )
+        fig.update_layout(template="plotly_dark", paper_bgcolor="#070B14", plot_bgcolor="#0B1120", height=300,
+                          xaxis=dict(visible=False), yaxis=dict(visible=False))
+        return fig
     else:
         t_data = np.asarray(t_data, dtype=float)
         f_data = np.asarray(f_data, dtype=float)

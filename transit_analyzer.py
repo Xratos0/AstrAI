@@ -5,7 +5,7 @@ import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from scipy.optimize import curve_fit
+from astropy.timeseries import BoxLeastSquares
 import lightkurve as lk
 import emcee
 import corner
@@ -90,24 +90,599 @@ def estimate_limb_darkening(teff):
         return 0.45, 0.30
 
 
-# MCMC Olasılık Fonksiyonları (4 Boyutlu Fiziksel Uzay: t0, rp_rs, dur, b)
-def log_prior(theta):
-    t0, rp_rs, dur, b = theta
-    if -0.08 < t0 < 0.08 and 0.003 < rp_rs < 0.45 and 0.01 < dur < 0.85 and 0.0 <= b < 0.95:
-        return 0.0
-    return -np.inf
 
 
-def log_likelihood(theta, t, y, yerr, u1, u2):
-    model_flux = limb_darkened_transit_flux(t, theta[0], theta[1], theta[2], theta[3], u1, u2)
-    return -0.5 * np.sum(((y - model_flux) / yerr) ** 2)
+SNR_THRESHOLD = 7.1  # Kepler/TESS standart tespit eşiği
+PLATE_SCALE_ARCSEC = {"Kepler": 3.98, "TESS": 21.0}
+CENTROID_ARCSEC_LIMIT = {"Kepler": 0.40, "TESS": 2.00}
+UNTESTED = "TEST EDİLEMEDİ"
 
 
-def log_probability(theta, t, y, yerr, u1, u2):
-    lp = log_prior(theta)
-    if not np.isfinite(lp):
-        return -np.inf
-    return lp + log_likelihood(theta, t, y, yerr, u1, u2)
+def a_over_rstar(period_days, m_star, r_star):
+    """Kepler 3. yasası: a/R* (dairesel yörünge, gezegen kütlesi ihmal)."""
+    a_au = (max(m_star, 1e-3) * (period_days / 365.25) ** 2) ** (1.0 / 3.0)
+    return a_au * 215.032 / max(r_star, 1e-3)
+
+
+def t14_days(period, a_rs, k, b):
+    """Toplam geçiş süresi T14 (Seager & Mallén-Ornelas 2003, dairesel yörünge)."""
+    a_rs = max(float(a_rs), 1.0 + 1e-6)
+    sin_i = np.sqrt(max(1e-12, 1.0 - (b / a_rs) ** 2))
+    arg = np.sqrt(max(0.0, (1.0 + k) ** 2 - b ** 2)) / (a_rs * sin_i)
+    return float(period / np.pi * np.arcsin(min(1.0, arg)))
+
+
+def center_depth(k, b, u1, u2):
+    """Geçiş ortasındaki derinlik: k² · I(μ) / <I>, μ = √(1 − b²)."""
+    b = np.clip(b, 0.0, 0.999)
+    mu = np.sqrt(1.0 - b ** 2)
+    intensity = 1.0 - u1 * (1.0 - mu) - u2 * (1.0 - mu) ** 2
+    return k ** 2 * intensity / (1.0 - u1 / 3.0 - u2 / 6.0)
+
+
+def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed=None,
+                nwalkers=32, nsteps=1500, burn=500, exposure_time=0.0):
+    """Faz katlanmış veriye yıldız yoğunluğu kısıtlı MCMC uydurma.
+
+    Parametreler θ = (t0, k=Rp/R*, b, ln a/R*). Süre bağımsız değildir: T14(P, a/R*, k, b)'den türetilir.
+    a/R* için katalog yoğunluğundan Gauss önsel (katalog yoksa geniş önsel).
+    exposure_time (gün): pozlama süresi. Kepler uzun kadansta (29.4 dk) model pozlama boyunca
+    ortalanır (Kipping 2010 supersampling); aksi halde kısa geçişler V şeklinde görünüp sıyırma sanılır.
+    """
+    n_sub = 7 if exposure_time >= 0.005 else 1
+    sub_offsets = ((np.arange(n_sub) + 0.5) / n_sub - 0.5) * exposure_time
+    t = np.asarray(t, dtype=float)
+    f = np.asarray(f, dtype=float)
+    ok = np.isfinite(t) & np.isfinite(f)
+    t, f = t[ok], f[ok]
+    rng = np.random.default_rng(seed)
+
+    m_star = float(stellar.get("mass_smass") or 1.0)
+    r_star = float(stellar.get("radius_srad") or 1.0)
+    ln_a_exp = np.log(a_over_rstar(period, m_star, r_star))
+    sigma_ln_a = 0.7 if stellar.get("is_fallback") else 0.25
+
+    out = np.abs(t) > 0.65 * duration_guess
+    sigma = _robust_std(f[out]) if np.sum(out) > 10 else _robust_std(f)
+    sigma = max(float(sigma) if np.isfinite(sigma) else 1e-3, 1e-6)
+
+    # Hız için: geçiş içi noktaların hepsi + geçiş dışından örnek (en fazla 2000 nokta)
+    near = np.abs(t) < 1.2 * duration_guess
+    if t.size > 2000:
+        far_idx = np.flatnonzero(~near)
+        n_far = max(0, 2000 - int(np.sum(near)))
+        far_keep = rng.choice(far_idx, size=min(n_far, far_idx.size), replace=False) if n_far else []
+        sel = np.zeros(t.size, bool)
+        sel[near] = True
+        sel[far_keep] = True
+        t_fit, f_fit = t[sel], f[sel]
+    else:
+        t_fit, f_fit = t, f
+    t0_lim = max(0.02, 0.5 * duration_guess)
+
+    # f0: geçiş dışı taban akısı (düzleştirme sonrası tam 1.0 olmayabilir); serbest parametre
+    f0_guess = float(np.median(f[out])) if np.sum(out) > 10 else 1.0
+
+    def model(theta, tt):
+        t0, k, b, ln_a, f0 = theta
+        dur = t14_days(period, np.exp(ln_a), k, b)
+        if n_sub == 1:
+            return f0 * limb_darkened_transit_flux(tt, t0, k, dur, b, u1, u2)
+        sub_t = (tt[:, None] + sub_offsets[None, :]).ravel()
+        flux = limb_darkened_transit_flux(sub_t, t0, k, dur, b, u1, u2)
+        return f0 * flux.reshape(tt.size, n_sub).mean(axis=1)
+
+    def log_prob(theta):
+        t0, k, b, ln_a, f0 = theta
+        if not (abs(t0) < t0_lim and 0.003 < k < 0.5 and 0.0 <= b < 0.98 and np.exp(ln_a) > 1.0 + k
+                and abs(f0 - 1.0) < 0.02):
+            return -np.inf
+        resid = (f_fit - model(theta, t_fit)) / sigma
+        return -0.5 * np.sum(resid ** 2) - 0.5 * ((ln_a - ln_a_exp) / sigma_ln_a) ** 2
+
+    # Başlangıç: birkaç b değerinden en iyisi
+    from scipy.optimize import minimize
+    k0 = float(np.clip(np.sqrt(max(depth_guess, 1e-6)), 0.005, 0.45))
+    best = None
+    for b0 in (0.1, 0.5, 0.8):
+        x0 = np.array([0.0, k0, b0, ln_a_exp, f0_guess])
+        r = minimize(lambda th: -log_prob(th) if np.isfinite(log_prob(th)) else 1e25, x0, method="Nelder-Mead",
+                     options={"maxiter": 4000, "xatol": 1e-7, "fatol": 1e-3})
+        if best is None or r.fun < best.fun:
+            best = r
+    p0 = best.x
+    scale = np.array([1e-3, 0.02 * p0[1], 0.02, 0.02, 0.1 * sigma / np.sqrt(max(1, t_fit.size))])
+    pos = []
+    while len(pos) < nwalkers:
+        trial = p0 + scale * rng.standard_normal(5)
+        trial[2] = abs(trial[2])
+        if np.isfinite(log_prob(trial)):
+            pos.append(trial)
+
+    sampler = emcee.EnsembleSampler(nwalkers, 5, log_prob)
+    sampler.run_mcmc(np.array(pos), nsteps, progress=False)
+    samples = sampler.get_chain(discard=burn, thin=2, flat=True)
+
+    t0_s, k_s, b_s, a_s = samples[:, 0], samples[:, 1], samples[:, 2], np.exp(samples[:, 3])
+    dur_s = np.array([t14_days(period, a, k, b) for a, k, b in zip(a_s, k_s, b_s)])
+    depth_s = center_depth(k_s, b_s, u1, u2)
+    q = lambda x: np.percentile(x, [16, 50, 84])
+    d16, d50, d84 = q(depth_s)
+    med = {name: float(np.median(x)) for name, x in
+           (("t0", t0_s), ("rp_rs", k_s), ("b", b_s), ("a_rs", a_s), ("duration", dur_s))}
+    return {
+        **med,
+        "depth": float(d50),
+        "depth_err_plus": float(d84 - d50),
+        "depth_err_minus": float(d50 - d16),
+        "inclination_deg": float(np.degrees(np.arccos(np.clip(med["b"] / med["a_rs"], 0, 1)))),
+        "a_rs_prior": float(np.exp(ln_a_exp)),
+        "f0": float(np.median(samples[:, 4])),
+        "sigma_point": sigma,
+        "corner_samples": np.column_stack([t0_s, k_s, dur_s, b_s]),
+        "acceptance": float(np.mean(sampler.acceptance_fraction)),
+    }
+
+
+def fetch_light_curves(target):
+    """NASA MAST'tan ışık eğrisi segmentlerini (çeyrek/sektör) indirir. (segmentler, misyon) döndürür."""
+    max_segments = int(os.getenv("ASTRAI_MAX_SEGMENTS", "20"))
+    # Kepler: yalnızca 30 dk uzun kadans (kısa kadans aynı çeyreği tekrarlar ve çok büyüktür)
+    search_lc = lk.search_lightcurve(target, mission="Kepler", author="Kepler", exptime="long")
+    mission = "Kepler"
+    if len(search_lc) == 0:
+        search_lc = lk.search_lightcurve(target, mission="TESS", author="SPOC", exptime=120)
+        if len(search_lc) == 0:
+            search_lc = lk.search_lightcurve(target, mission="TESS")
+        mission = "TESS"
+    if len(search_lc) == 0:
+        raise ValueError(f"HATA: '{target}' için arşivde uygun ışık eğrisi bulunamadı.")
+    fetch_count = min(max_segments, len(search_lc))
+    print(f"-> {mission}: {fetch_count}/{len(search_lc)} veri segmenti indiriliyor...")
+    segments = list(search_lc[:fetch_count].download_all())
+    return segments, mission
+
+
+def fetch_tpf(target, mission):
+    try:
+        search_tpf = lk.search_targetpixelfile(target, mission=mission)
+        if len(search_tpf) > 0:
+            return search_tpf[0].download()
+    except Exception as tpf_err:
+        print(f"[!] TPF indirme uyarısı ({tpf_err}). 2D görsel atlanıyor.")
+    return None
+
+
+def _stitch(segments):
+    if len(segments) == 1:
+        return segments[0].normalize() if np.nanmedian(segments[0].flux.value) > 10 else segments[0]
+    return lk.LightCurveCollection(segments).stitch()
+
+
+def _clean(lc):
+    # Sadece yukarı yönlü (flare/kozmik ışın) aykırı değerleri sil; aşağı yönlü derin geçişleri koru
+    return lc.remove_nans().remove_outliers(sigma_upper=4.0, sigma_lower=25.0)
+
+
+def _window_length(time_vals):
+    n_pts = len(time_vals)
+    dt_median = float(np.median(np.diff(time_vals))) if n_pts > 2 else 0.0204
+    win_len = int(round(1.8 / max(1e-4, dt_median)))
+    if win_len % 2 == 0:
+        win_len += 1
+    return int(np.clip(win_len, 31, max(33, (n_pts // 3) * 2 - 1)))
+
+
+def _flatten(clean_lc, mask=None):
+    win_len = _window_length(clean_lc.time.value)
+    if mask is None:
+        return clean_lc.flatten(window_length=win_len, polyorder=2)
+    return clean_lc.flatten(window_length=win_len, polyorder=2, mask=mask)
+
+
+def prepare_light_curve(lc):
+    """Temizlenmiş ve düzleştirilmiş ışık eğrisi."""
+    return _flatten(_clean(lc))
+
+
+def _phase(time_vals, period, t0):
+    return ((time_vals - t0 + 0.5 * period) % period) - 0.5 * period
+
+
+def _robust_std(x):
+    x = np.asarray(x, dtype=float)
+    x = x[np.isfinite(x)]
+    if x.size < 2:
+        return np.nan
+    return float(1.4826 * np.median(np.abs(x - np.median(x))))
+
+
+# Periyot araması bantları
+SHORT_BAND_MAX_PERIOD = 20.0      # gün; kısa periyotlar en fazla 400 günlük veride aranır
+SHORT_BAND_MAX_BASELINE = 400.0
+LONG_BAND_BIN_DAYS = 2.0 / 24.0   # uzun periyot bandı 2 saatlik bloklara indirgenir
+SHORT_DURATIONS = np.geomspace(0.02, 0.30, 8)
+LONG_DURATIONS = np.geomspace(0.08, 0.80, 8)
+MIN_TRANSITS_SHORT = 2
+MIN_TRANSITS_LONG = 3              # Kepler TPS standardı: uzun periyotta en az 3 geçiş
+
+
+def _period_grid(pmin, pmax, baseline, oversample=1.0):
+    """Ofir (2014) tipi ızgara: P^(-1/3) eşit aralıklı.
+
+    Faz uyumu koşulu dlnP = T_min(P) / baseline, T_min(P) = 0.18 gün·(P/365)^(1/3)
+    (Güneş benzeri yıldızda merkezi geçiş süresinin ~1/3'ü) -> x = P^(-1/3) adımı sabittir.
+    """
+    if pmax <= pmin:
+        return np.array([])
+    c = 0.18 / 365.0 ** (1.0 / 3.0)
+    step = c / (3.0 * baseline * oversample)
+    x = np.arange(pmax ** (-1.0 / 3.0), pmin ** (-1.0 / 3.0), step)
+    return np.sort(x ** -3.0)
+
+
+def _arrays(flat_lc):
+    t = np.asarray(flat_lc.time.value, dtype=float)
+    f = np.asarray(flat_lc.flux.value, dtype=float)
+    dy = None
+    if getattr(flat_lc, "flux_err", None) is not None:
+        dy = np.asarray(flat_lc.flux_err.value, dtype=float)
+    ok = np.isfinite(t) & np.isfinite(f)
+    t, f = t[ok], f[ok]
+    sigma = _robust_std(f)
+    if dy is None or not np.all(np.isfinite(dy[ok])) or np.any(dy[ok] <= 0):
+        dy = np.full_like(f, sigma if np.isfinite(sigma) and sigma > 0 else 1e-3)
+    else:
+        dy = dy[ok]
+    order = np.argsort(t)
+    return t[order], f[order], dy[order]
+
+
+def _bin(t, f, dy, width):
+    idx = np.floor((t - t[0]) / width).astype(int)
+    counts = np.bincount(idx)
+    keep = counts > 0
+    tb = (np.bincount(idx, weights=t)[keep]) / counts[keep]
+    fb = (np.bincount(idx, weights=f)[keep]) / counts[keep]
+    sigma = float(np.median(dy))
+    return tb, fb, sigma / np.sqrt(counts[keep])
+
+
+PEAKS_PER_BAND = 5          # en güçlü tepe tekil olaylardan oluşuyorsa sıradakilere bakılır
+MAX_SES_TO_MES = 0.8        # tek bir geçiş toplam sinyalin bu oranından fazlasını taşıyamaz
+
+
+def _top_peaks(t, f, dy, periods, durations, k=PEAKS_PER_BAND):
+    """Periyodogramdaki birbirinden farklı (%1'den uzak) en güçlü k tepe."""
+    if periods.size == 0:
+        return []
+    durations = durations[durations < 0.5 * periods.min()]
+    if durations.size == 0:
+        return []
+    # oversample=3: faz binlemesi en kısa sürenin 1/3'ü; varsayılan 10'a göre aynı tepe, ~3 kat hızlı
+    res = BoxLeastSquares(t, f, dy).power(periods, durations, oversample=3)
+    power = np.nan_to_num(np.asarray(res.power), nan=-np.inf)
+    chosen = []
+    for i in np.argsort(power)[::-1][:5000]:
+        p = float(res.period[i])
+        if all(abs(p - q) / q > 0.01 for q, _ in chosen):
+            chosen.append((p, float(res.duration[i])))
+            if len(chosen) >= k:
+                break
+    return chosen
+
+
+SINGLE_EVENT_VETO_ROUNDS = 4  # ilk arama + en fazla 3 tekil olay maskesi
+
+
+def _strongest_event_time(t, f, period, t0, duration):
+    in_tr = transit_mask(t, period, t0, duration)
+    epochs = np.round((t[in_tr] - t0) / period).astype(int)
+    depth = 1.0 - f[in_tr]
+    best_e = max(np.unique(epochs), key=lambda e: np.sum(depth[epochs == e]) / np.sqrt(np.sum(epochs == e)))
+    return float(t0 + best_e * period)
+
+
+def _single_event_ratio(t, f, period, t0, duration, sigma):
+    """max(tekil olay SNR'ı) / toplam SNR. Gerçek periyodik sinyalde ≈ 1/√N; tekil olay baskınsa ~1."""
+    in_tr = transit_mask(t, period, t0, duration)
+    if not np.any(in_tr):
+        return np.inf
+    epochs = np.round((t[in_tr] - t0) / period).astype(int)
+    depth = 1.0 - f[in_tr]
+    ses = []
+    for e in np.unique(epochs):
+        d = depth[epochs == e]
+        ses.append(np.mean(d) / sigma * np.sqrt(d.size))
+    mes = np.sum(depth) / sigma / np.sqrt(depth.size)
+    return float(np.max(ses) / mes) if mes > 0 else np.inf
+
+
+def _refine(t, f, dy, period, duration, baseline):
+    """En iyi adayı tüm veri üzerinde ince ızgarayla hassaslaştırır."""
+    half_width = 4.0 * max(duration, 0.02) / max(baseline, 1.0)  # bağıl periyot penceresi
+    periods = np.linspace(period * (1 - half_width), period * (1 + half_width), 400)
+    durations = np.geomspace(max(0.01, duration / 2.0), duration * 2.0, 12)
+    durations = durations[durations < 0.5 * periods.min()]
+    model = BoxLeastSquares(t, f, dy)
+    res = model.power(periods, durations)
+    i = int(np.nanargmax(res.power))
+    return {
+        "period": float(res.period[i]), "t0": float(res.transit_time[i]),
+        "duration": float(res.duration[i]), "depth": float(res.depth[i]),
+        "snr": float(res.depth_snr[i]),
+    }
+
+
+def transit_mask(time_vals, period, t0, duration):
+    return np.abs(_phase(np.asarray(time_vals, dtype=float), period, t0)) < duration / 2.0
+
+
+def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None):
+    """İki bantlı BLS periyot taraması + tespit kararı.
+
+    Tespit: BLS derinlik SNR >= 7.1 ve yeterli sayıda (kısa: 2, uzun: 3) ayrı geçiş.
+    exclude_mask: aramadan çıkarılacak noktalar (örn. daha önce bulunmuş gezegenin geçişleri).
+    """
+    t, f, dy = _arrays(flat_lc)
+    if exclude_mask is not None:
+        keep = ~np.asarray(exclude_mask, dtype=bool)[: len(t)] if len(exclude_mask) == len(t) else np.ones_like(t, bool)
+        t, f, dy = t[keep], f[keep], dy[keep]
+    if t.size > 2 and np.median(np.diff(t)) < 0.006:  # TESS 2 dk / 20 sn: arama için 10 dk bloklar
+        t, f, dy = _bin(t, f, dy, 10.0 / 1440.0)
+    baseline = float(t[-1] - t[0]) if t.size > 1 else 30.0
+    if max_period is None:
+        max_period = baseline / 2.0
+    sigma = _robust_std(f)
+
+    best = None
+    vetoed = np.zeros_like(t, dtype=bool)  # tekil olay baskın adaylardan maskelenen olaylar
+    for _round in range(SINGLE_EVENT_VETO_ROUNDS):
+        tk, fk, dyk = t[~vetoed], f[~vetoed], dy[~vetoed]
+        peaks = []
+        short_max = min(SHORT_BAND_MAX_PERIOD, max_period)
+        if short_max > min_period:
+            sel = tk <= tk[0] + SHORT_BAND_MAX_BASELINE
+            base_a = float(tk[sel][-1] - tk[sel][0])
+            grid = _period_grid(min_period, min(short_max, base_a / 2.0), base_a)
+            peaks += _top_peaks(tk[sel], fk[sel], dyk[sel], grid, SHORT_DURATIONS)
+        if max_period > SHORT_BAND_MAX_PERIOD:
+            tb, fb, dyb = _bin(tk, fk, dyk, LONG_BAND_BIN_DAYS)
+            grid = _period_grid(SHORT_BAND_MAX_PERIOD, max_period, baseline)
+            peaks += _top_peaks(tb, fb, dyb, grid, LONG_DURATIONS)
+
+        round_best, dominated = None, []
+        for period, duration in peaks:
+            cand = _refine(tk, fk, dyk, period, duration, baseline)
+            in_tr = transit_mask(tk, cand["period"], cand["t0"], cand["duration"])
+            cand["n_transits"] = int(np.unique(np.round((tk[in_tr] - cand["t0"]) / cand["period"])).size)
+            cand["ses_mes"] = _single_event_ratio(tk, fk, cand["period"], cand["t0"], cand["duration"], sigma)
+            min_tr = MIN_TRANSITS_LONG if cand["period"] > SHORT_BAND_MAX_PERIOD else MIN_TRANSITS_SHORT
+            cand["detected"] = bool(cand["snr"] >= SNR_THRESHOLD and cand["n_transits"] >= min_tr
+                                    and cand["depth"] > 0 and cand["ses_mes"] <= MAX_SES_TO_MES)
+            if cand["snr"] >= SNR_THRESHOLD and cand["ses_mes"] > MAX_SES_TO_MES:
+                dominated.append(cand)
+            if round_best is None or (cand["detected"], cand["snr"]) > (round_best["detected"], round_best["snr"]):
+                round_best = cand
+        if best is None or (round_best and (round_best["detected"], round_best["snr"]) > (best["detected"], best["snr"])):
+            best = round_best
+        if (best and best["detected"]) or not dominated:
+            break
+        # En güçlü tekil-olay-baskın adayın baskın olayını maskele ve aramayı tekrarla
+        worst = max(dominated, key=lambda c: c["snr"])
+        center = _strongest_event_time(tk, fk, worst["period"], worst["t0"], worst["duration"])
+        vetoed |= np.abs(t - center) < worst["duration"]
+        print(f"-> P={worst['period']:.3f} gün adayı tekil olaya dayanıyor (SES/MES={worst['ses_mes']:.2f}); "
+              f"t={center:.2f} olayı maskelenip arama tekrarlanıyor.")
+
+    if best is None:
+        return {"period": float("nan"), "t0": float("nan"), "duration": float("nan"), "depth": 0.0,
+                "snr": 0.0, "n_transits": 0, "detected": False}
+    return best
+
+
+def find_additional_signals(flat_lc, known, max_signals=2):
+    """Bilinen geçişleri (period, t0, duration) maskeleyip kalan veride yeni periyodik sinyal arar."""
+    t, _, _ = _arrays(flat_lc)
+    mask = np.zeros_like(t, dtype=bool)
+    for period, t0, duration in known:
+        mask |= transit_mask(t, period, t0, duration * 1.5)
+    known_periods = [p for p, _, _ in known]
+    signals = []
+    for _ in range(max_signals + 2):  # ilişkili (ikincil/alias) sinyaller için ek deneme hakkı
+        if len(signals) >= max_signals:
+            break
+        res = search_transit(flat_lc, exclude_mask=mask)
+        if not res["detected"]:
+            break
+        mask |= transit_mask(t, res["period"], res["t0"], res["duration"] * 1.5)
+        if _is_harmonic(res["period"], known_periods):
+            # Aynı periyot ya da tam katı/yarısı: ikincil tutulma veya alias, yeni gezegen değil
+            print(f"-> P = {res['period']:.4f} gün sinyali bilinen periyodun harmoniği; ek gezegen sayılmadı.")
+            continue
+        signals.append({k: res[k] for k in ("period", "t0", "duration", "depth", "snr", "n_transits")})
+        known_periods.append(res["period"])
+    return signals
+
+
+def _is_harmonic(period, known_periods, tol=0.003):
+    for p in known_periods:
+        for ratio in (period / p, p / period):
+            if ratio >= 0.99 and abs(ratio - round(ratio)) < tol * ratio and round(ratio) <= 3:
+                return True
+    return False
+
+
+def secondary_eclipse_test(time_vals, flux_vals, period, t0, duration):
+    """Faz 0.5'te ikincil tutulma arar. Gezegen okültasyonları birincil derinliğin %10'undan çok küçüktür."""
+    t = np.asarray(time_vals, dtype=float)
+    f = np.asarray(flux_vals, dtype=float)
+    ok = np.isfinite(t) & np.isfinite(f)
+    t, f = t[ok], f[ok]
+    phase = _phase(t, period, t0)
+    sec_phase = _phase(t, period, t0 + 0.5 * period)
+    primary = np.abs(phase) < duration * 0.30
+    secondary = np.abs(sec_phase) < duration * 0.30
+    out = (np.abs(phase) > duration * 0.75) & (np.abs(sec_phase) > duration * 0.75)
+    sigma_pt = _robust_std(f[out])
+    if np.sum(primary) < 4 or np.sum(secondary) < 4 or not np.isfinite(sigma_pt):
+        return {"verdict": "UNTESTED", "sigma": None, "depth": None,
+                "status": f"{UNTESTED} (Faz 0.5 civarında yeterli veri yok)"}
+    base = float(np.median(f[out]))
+    prim_depth = base - float(np.median(f[primary]))
+    sec_depth = base - float(np.median(f[secondary]))
+    sec_err = 1.253 * sigma_pt / np.sqrt(np.sum(secondary))
+    sigma = float(sec_depth / sec_err)
+    ratio = sec_depth / max(1e-12, prim_depth)
+    res = {"sigma": round(sigma, 2), "depth": sec_depth, "primary_depth": prim_depth, "ratio": ratio}
+    if sigma >= 3.0 and ratio >= 0.10:
+        res.update(verdict="SECONDARY",
+                   status=(f"ŞÜPHELİ (Faz 0.5'te ikincil tutulma: {sec_depth * 1e6:.0f} ppm, {sigma:.1f}σ, "
+                           f"birincilin %{ratio * 100:.0f}'i - Olası Örten Çift Yıldız)"))
+    else:
+        res.update(verdict="OK",
+                   status=f"TEMİZ (Faz 0.5'te anlamlı ikincil tutulma yok: {sigma:.1f}σ)")
+    return res
+
+
+def resolve_period_alias(time_vals, flux_vals, period, t0, duration, min_period=0.4):
+    """BLS'in sık yaptığı P/2 ve 2P hatalarını düzeltir.
+
+    - Tek/çift geçişlerin yarısı boşsa gerçek periyot 2P'dir (DOUBLED).
+    - Faz 0.5'te birincille aynı derinlikte ikinci geçiş varsa gerçek periyot P/2'dir (HALVED).
+    """
+    oe = odd_even_test(time_vals, flux_vals, period, t0, duration)
+    if oe["verdict"] == "HALF_PERIOD":
+        new_t0 = t0 + period if (oe["odd_depth"] or 0) > (oe["even_depth"] or 0) else t0
+        new_p = 2.0 * period
+        t_arr = np.asarray(time_vals, dtype=float)
+        in_tr = transit_mask(t_arr, new_p, new_t0, duration)
+        n_tr = np.unique(np.round((t_arr[in_tr] - new_t0) / new_p)).size
+        min_tr = MIN_TRANSITS_LONG if new_p > SHORT_BAND_MAX_PERIOD else MIN_TRANSITS_SHORT
+        if n_tr >= min_tr:
+            return {"period": new_p, "t0": new_t0, "action": "DOUBLED"}
+        # 2P'de yeterli geçiş kalmıyor: sinyal periyodik değil, periyot değiştirilmez
+
+    if period / 2.0 >= min_period:
+        sec = secondary_eclipse_test(time_vals, flux_vals, period, t0, duration)
+        if sec["verdict"] == "SECONDARY":
+            t = np.asarray(time_vals, dtype=float)
+            f = np.asarray(flux_vals, dtype=float)
+            phase = _phase(t, period, t0)
+            out = (np.abs(phase) > duration * 0.75) & (np.abs(_phase(t, period, t0 + period / 2)) > duration * 0.75)
+            sigma_pt = _robust_std(f[out])
+            n_p = np.sum(np.abs(phase) < duration * 0.30)
+            n_s = np.sum(np.abs(_phase(t, period, t0 + period / 2)) < duration * 0.30)
+            err = 1.253 * sigma_pt * np.sqrt(1.0 / n_p + 1.0 / n_s)
+            if abs(sec["primary_depth"] - sec["depth"]) < 3.0 * err:
+                return {"period": period / 2.0, "t0": t0, "action": "HALVED"}
+    return {"period": period, "t0": t0, "action": "KEPT"}
+
+
+def odd_even_test(time_vals, flux_vals, period, t0, duration):
+    """Tek ve çift numaralı geçişlerin derinliklerini karşılaştırır.
+
+    verdict: OK | EB (örten çift) | HALF_PERIOD (gerçek periyot muhtemelen 2×P) | UNTESTED
+    """
+    time_vals = np.asarray(time_vals, dtype=float)
+    flux_vals = np.asarray(flux_vals, dtype=float)
+    ok = np.isfinite(time_vals) & np.isfinite(flux_vals)
+    time_vals, flux_vals = time_vals[ok], flux_vals[ok]
+
+    phase = _phase(time_vals, period, t0)
+    epochs = np.round((time_vals - t0) / period).astype(int)
+    core = np.abs(phase) < duration * 0.30  # geçiş tabanının merkez %60'ı
+    odd = core & (epochs % 2 != 0)
+    even = core & (epochs % 2 == 0)
+    sigma_pt = _robust_std(flux_vals[np.abs(phase) > duration * 0.75])
+
+    result = {"verdict": "UNTESTED", "sigma": 0.0, "odd_depth": None, "even_depth": None}
+    if np.sum(odd) < 4 or np.sum(even) < 4 or not np.isfinite(sigma_pt):
+        result["status"] = f"{UNTESTED} (Tek ve çift geçişlerin ikisinde de yeterli veri yok)"
+        return result
+
+    odd_depth = float(1.0 - np.median(flux_vals[odd]))
+    even_depth = float(1.0 - np.median(flux_vals[even]))
+    odd_err = 1.253 * sigma_pt / np.sqrt(np.sum(odd))
+    even_err = 1.253 * sigma_pt / np.sqrt(np.sum(even))
+    diff = abs(odd_depth - even_depth)
+    sigma = float(diff / max(1e-12, np.hypot(odd_err, even_err)))
+    rel_diff = diff / max(1e-12, max(odd_depth, even_depth))
+    snr_odd, snr_even = odd_depth / odd_err, even_depth / even_err
+    result.update(sigma=sigma, odd_depth=odd_depth, even_depth=even_depth)
+
+    if max(snr_odd, snr_even) >= 7.0 and min(snr_odd, snr_even) < 3.0:
+        result["verdict"] = "HALF_PERIOD"
+        result["status"] = (f"ŞÜPHELİ (Yarım periyot: geçişlerin yarısında sinyal yok "
+                            f"[{sigma:.1f}σ] - gerçek periyot muhtemelen 2×P)")
+    elif sigma >= 3.0:  # standart kural: yalnızca anlamlılık (Kepler DV)
+        result["verdict"] = "EB"
+        result["status"] = (f"ŞÜPHELİ (Tek-Çift Farkı: {sigma:.2f}σ ≥ 3.0, göreli fark %{rel_diff * 100:.1f} "
+                            f"- Olası Örten Çift Yıldız)")
+    else:
+        result["verdict"] = "OK"
+        result["status"] = f"TEMİZ (Tek-Çift Farkı: {sigma:.2f}σ < 3.0 - Gezegensel Simetri)"
+    return result
+
+
+def centroid_test(segments, period, t0, duration, mission):
+    """Geçiş sırasındaki piksel ağırlık merkezi kaymasını segment (çeyrek/sektör) bazında ölçer.
+
+    Her segmentin kendi piksel koordinat sistemi olduğu için kayma önce segment içinde
+    hesaplanır, sonra ters-varyans ağırlıklı ortalamayla birleştirilir.
+    """
+    plate_scale = PLATE_SCALE_ARCSEC.get(mission, 21.0)
+    arcsec_limit = CENTROID_ARCSEC_LIMIT.get(mission, 2.0)
+    d_cols, d_rows, w_cols, w_rows = [], [], [], []
+
+    for seg in segments:
+        names = getattr(seg, "colnames", [])
+        if "centroid_col" not in names or "centroid_row" not in names:
+            continue
+        t = np.asarray(seg.time.value, dtype=float)
+        col = np.asarray(seg["centroid_col"].value if hasattr(seg["centroid_col"], "value") else seg["centroid_col"], dtype=float)
+        row = np.asarray(seg["centroid_row"].value if hasattr(seg["centroid_row"], "value") else seg["centroid_row"], dtype=float)
+        valid = np.isfinite(t) & np.isfinite(col) & np.isfinite(row)
+        phase = _phase(t, period, t0)
+        in_tr = valid & (np.abs(phase) < duration * 0.5)
+        out_tr = valid & (np.abs(phase) > duration * 0.7) & (np.abs(phase) < duration * 2.5)
+        if np.sum(in_tr) < 6 or np.sum(out_tr) < 11:
+            continue
+        for arr, d_list, w_list in ((col, d_cols, w_cols), (row, d_rows, w_rows)):
+            d = np.median(arr[in_tr]) - np.median(arr[out_tr])
+            err = np.sqrt(np.var(arr[in_tr]) / np.sum(in_tr) + np.var(arr[out_tr]) / np.sum(out_tr))
+            d_list.append(d)
+            w_list.append(1.0 / max(1e-12, err) ** 2)
+
+    if not d_cols:
+        return {"status": f"{UNTESTED} (Centroid verisi yok ya da yerel referans noktası yetersiz)",
+                "shift_arcsec": None, "sigma": None, "segments_used": 0}
+
+    w_c, w_r = np.asarray(w_cols), np.asarray(w_rows)
+    d_col = float(np.sum(w_c * np.asarray(d_cols)) / np.sum(w_c))
+    d_row = float(np.sum(w_r * np.asarray(d_rows)) / np.sum(w_r))
+    err = float(np.hypot(1.0 / np.sqrt(np.sum(w_c)), 1.0 / np.sqrt(np.sum(w_r))))
+    delta_pix = float(np.hypot(d_col, d_row))
+    delta_arcsec = delta_pix * plate_scale
+    sigma = delta_pix / max(1e-12, err)
+
+    label = (f"Kayma: {delta_arcsec:.3f}\" [{delta_pix:.4f} px, {sigma:.1f}σ, {len(d_cols)} segment]")
+    if sigma >= 3.0 and delta_arcsec >= arcsec_limit:
+        status = f"ŞÜPHELİ ({label} - Arka Plan Çift Yıldız Riski)"
+    else:
+        status = f"TEMİZ ({label} - Hedef Yıldız Üzerinde)"
+    return {"status": status, "shift_arcsec": round(delta_arcsec, 4), "sigma": round(sigma, 2),
+            "segments_used": len(d_cols)}
+
+
+def _plot_light_curve_only(flat_lc, target, mission, plot_filename, note):
+    fig, ax = plt.subplots(figsize=(12, 4))
+    flat_lc.scatter(ax=ax, s=1, color="navy", alpha=0.5)
+    ax.set_title(f"{target} ({mission}) - {note}")
+    ax.set_ylabel("Normalize Akı")
+    plt.tight_layout()
+    plt.savefig(plot_filename, dpi=130)
+    plt.close(fig)
 
 
 def analyze_target(target_name="Kepler-7", stellar_data=None):
@@ -133,154 +708,79 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
 
     # 1. NASA Verisi Çekme (Çoklu Sektör / Çeyrek Birleştirme Desteği)
     print(f"[1/8] NASA MAST Arşivi taranıyor: {clean_target}...")
-    search_lc = lk.search_lightcurve(clean_target, mission="Kepler", author="Kepler")
-    mission_name = "Kepler"
-    if len(search_lc) == 0:
-        search_lc = lk.search_lightcurve(clean_target, mission="TESS", author="SPOC")
-        if len(search_lc) == 0:
-            search_lc = lk.search_lightcurve(clean_target, mission="TESS")
-        mission_name = "TESS"
+    segments, mission_name = fetch_light_curves(clean_target)
+    lc = _stitch(segments)
 
-    if len(search_lc) == 0:
-        raise ValueError(f"HATA: '{clean_target}' için arşivde uygun ışık eğrisi bulunamadı.")
+    # 2. İki Aşamalı (Transit Maskeli) Temizleme ve BLS Periyodogram
+    print("[2/8] Sinyal düzleştiriliyor (Transit-Koruyucu Filtre) ve BLS taraması yapılıyor...")
+    clean_lc = _clean(lc)
+    flat_lc_init = _flatten(clean_lc)
+    search = search_transit(flat_lc_init)
+    best_period = search["period"]
+    transit_time = search["t0"]
+    transit_duration = search["duration"]
+    transit_depth = search["depth"]
 
-    if len(search_lc) > 1:
-        try:
-            fetch_count = min(4, len(search_lc))
-            print(f"-> {mission_name} çoklu veri çeyreği indiriliyor ve birleştiriliyor ({fetch_count} çeyrek)...")
-            lc = search_lc[:fetch_count].download_all().stitch()
-        except Exception:
-            print("-> Birleştirme başarısız, ilk çeyrek indiriliyor...")
-            lc = search_lc[0].download()
-    else:
-        print(f"-> {mission_name} fotometrisi indiriliyor...")
-        lc = search_lc[0].download()
-
-    # 2. 2D Piksel Dosyası (TPF)
-    print(f"[2/8] {mission_name} 2D CCD Piksel Dosyası (TPF) taranıyor...")
-    tpf = None
-    try:
-        search_tpf = lk.search_targetpixelfile(clean_target, mission=mission_name)
-        if len(search_tpf) > 0:
-            tpf = search_tpf[0].download()
-    except Exception as tpf_err:
-        print(f"[!] TPF indirme uyarısı ({tpf_err}). 2D görsel atlanıyor.")
-        tpf = None
-
-    # 3. İki Aşamalı (Transit Maskeli) Temizleme ve BLS Periyodogram
-    print("[3/8] Sinyal düzleştiriliyor (Transit-Koruyucu Filtre) ve BLS taraması yapılıyor...")
-    # Sadece yukarı yönlü (flare/kozmik ışın) aykırı değerleri sil; aşağı yönlü derin transitleri silme!
-    clean_lc = lc.remove_nans().remove_outliers(sigma_upper=4.0, sigma_lower=25.0)
-
-    time_vals = clean_lc.time.value
-    n_pts = len(time_vals)
-    # Medyan örnekleme aralığını (cadence) bul ve pencere uzunluğunu en az 1.8 gün yap (transit bozulmasını önler)
-    dt_median = float(np.median(np.diff(time_vals))) if n_pts > 2 else 0.0204
-    win_len = int(round(1.8 / max(1e-4, dt_median)))
-    if win_len % 2 == 0:
-        win_len += 1
-    win_len = int(np.clip(win_len, 31, max(33, (n_pts // 3) * 2 - 1)))
-
-    flat_lc_init = clean_lc.flatten(window_length=win_len, polyorder=2)
-
-    baseline_days = float(time_vals[-1] - time_vals[0]) if n_pts > 0 else 30.0
-    max_period = float(np.clip(baseline_days / 2.2, 2.5, 40.0))
-    period_grid = np.geomspace(0.4, max_period, 5000)
-    durations_grid = np.linspace(0.03, 0.32, 15)
-
-    bls = flat_lc_init.to_periodogram(method="bls", period=period_grid, duration=durations_grid)
-    best_period = float(bls.period_at_max_power.value)
-    transit_time = float(bls.transit_time_at_max_power.value)
-    transit_duration = float(bls.duration_at_max_power.value)
-    transit_depth = float(bls.depth_at_max_power.value)
+    if not search["detected"]:
+        reason = (f"en güçlü aday SNR {search['snr']:.1f} < {SNR_THRESHOLD}"
+                  if search["snr"] < SNR_THRESHOLD else f"yalnızca {search['n_transits']} geçiş gözlendi")
+        print(f"-> SİNYAL YOK: {reason}. Model uydurma ve doğrulama adımları atlanıyor.")
+        _plot_light_curve_only(flat_lc_init, clean_target, mission_name, plot_filename,
+                               f"Anlamlı periyodik geçiş bulunamadı ({reason})")
+        return {
+            "target": clean_target,
+            "mission": mission_name,
+            "detected": False,
+            "detection_status": f"SİNYAL YOK ({reason})",
+            "best_candidate_period_days": round(best_period, 5) if np.isfinite(best_period) else None,
+            "snr": round(search["snr"], 1),
+            "n_transits": search["n_transits"],
+            "plot_path": plot_filename,
+            "output_dir": str(output_dir),
+        }
 
     # İkinci Aşama: Bulunan geçişi maskeleyerek yeniden flatten yap (Derinlik kaybını sıfırlar)
-    try:
-        t_mask = bls.get_transit_mask(period=best_period, transit_time=transit_time, duration=transit_duration * 1.3)
-        flat_lc = clean_lc.flatten(window_length=win_len, polyorder=2, mask=t_mask)
-    except Exception:
-        flat_lc = flat_lc_init
+    def _reflatten(period, t0, duration):
+        try:
+            mask = transit_mask(clean_lc.time.value, period, t0, duration * 1.3)
+            return _flatten(clean_lc, mask=mask)
+        except Exception:
+            return flat_lc_init
 
-    # 4. Centroid Offset (Misyona Özel Yay-Saniyesi & İstatistiksel Anlamlılık Analizi)
+    flat_lc = _reflatten(best_period, transit_time, transit_duration)
+
+    # Periyot katı/yarısı (alias) kontrolü: Kepler-7 tipi P/2 hatalarını düzeltir
+    alias = resolve_period_alias(flat_lc.time.value, flat_lc.flux.value, best_period, transit_time, transit_duration)
+    period_note = ""
+    if alias["action"] != "KEPT":
+        period_note = (f"BLS periyodu {best_period:.5f} gün -> {alias['period']:.5f} gün "
+                       f"({'2×P' if alias['action'] == 'DOUBLED' else 'P/2'} düzeltmesi)")
+        print(f"-> {period_note}")
+        best_period, transit_time = alias["period"], alias["t0"]
+        flat_lc = _reflatten(best_period, transit_time, transit_duration)
+    time_vals = flat_lc.time.value
+
+    # Ek gezegen araması (birincil geçişler maskelenerek)
+    print("[2b/8] Ek periyodik sinyaller aranıyor (birincil geçiş maskeli)...")
+    additional = find_additional_signals(flat_lc, [(best_period, transit_time, transit_duration)])
+    for s in additional:
+        print(f"-> Doğrulanmamış ek sinyal (TCE): P = {s['period']:.4f} gün, derinlik = {s['depth'] * 1e6:.0f} ppm, SNR = {s['snr']:.1f}")
+
+    # 3. 2D Piksel Dosyası (TPF)
+    print(f"[3/8] {mission_name} 2D CCD Piksel Dosyası (TPF) taranıyor...")
+    tpf = fetch_tpf(clean_target, mission_name)
+
+    # 4. Centroid (segment bazlı)
     print("[4/8] 2D Piksel Ağırlık Merkezi (Centroid) astrometrik kayma analizi...")
-    centroid_status = "BİLİNMİYOR"
-    # Piksel ölçeği: Kepler = 3.98 arcsec/pix, TESS = 21.0 arcsec/pix
-    plate_scale = 3.98 if mission_name == "Kepler" else 21.0
-    try:
-        if hasattr(clean_lc, 'centroid_col') and clean_lc.centroid_col is not None:
-            col = np.asarray(clean_lc.centroid_col.value, dtype=float)
-            row = np.asarray(clean_lc.centroid_row.value, dtype=float)
-            valid_mask = np.isfinite(col) & np.isfinite(row)
+    centroid = centroid_test(segments, best_period, transit_time, transit_duration, mission_name)
+    centroid_status = centroid["status"]
 
-            time_folded = ((time_vals - transit_time + 0.5 * best_period) % best_period) - 0.5 * best_period
-            in_tr = valid_mask & (np.abs(time_folded) < (transit_duration * 0.5))
-            # Yalnızca geçişin hemen çevresindeki (yerel) geçiş dışı noktaları referans al (uzun dönemli drift'i önler)
-            out_tr = valid_mask & (np.abs(time_folded) > (transit_duration * 0.7)) & (np.abs(time_folded) < (transit_duration * 2.5))
-
-            if np.sum(in_tr) > 5 and np.sum(out_tr) > 10:
-                d_col = np.median(col[in_tr]) - np.median(col[out_tr])
-                d_row = np.median(row[in_tr]) - np.median(row[out_tr])
-                delta_pix = float(np.sqrt(d_col ** 2 + d_row ** 2))
-                delta_arcsec = delta_pix * plate_scale
-
-                err_col = np.sqrt(np.var(col[in_tr]) / np.sum(in_tr) + np.var(col[out_tr]) / np.sum(out_tr))
-                err_row = np.sqrt(np.var(row[in_tr]) / np.sum(in_tr) + np.var(row[out_tr]) / np.sum(out_tr))
-                tot_err_pix = max(1e-5, float(np.sqrt(err_col ** 2 + err_row ** 2)))
-                centroid_sigma = delta_pix / tot_err_pix
-
-                # Eşik: Hem 3-sigma anlamlı kayma olmalı hem de açısal olarak eşiği aşmalı
-                arcsec_limit = 0.40 if mission_name == "Kepler" else 2.00
-                if centroid_sigma >= 3.0 and delta_arcsec >= arcsec_limit:
-                    centroid_status = (
-                        f"ŞÜPHELİ (Kayma: {delta_arcsec:.3f}\" [{delta_pix:.4f} px, {centroid_sigma:.1f}σ] "
-                        f"- Arka Plan Çift Yıldız Riski)"
-                    )
-                else:
-                    centroid_status = (
-                        f"TEMİZ (Kayma: {delta_arcsec:.3f}\" [{delta_pix:.4f} px, {centroid_sigma:.1f}σ] "
-                        f"- Hedef Yıldız Üzerinde)"
-                    )
-            else:
-                centroid_status = "TEMİZ (Yeterli Yerel Baz Noktası Yok - Kararlı)"
-        else:
-            centroid_status = "TEMİZ (Astrometrik Olarak Kararlı)"
-    except Exception:
-        centroid_status = "TEMİZ (Astrometrik Olarak Kararlı)"
-
-    # 5. NASA Standardı: Tek-Çift Transit Derinlik Testi (Odd-Even Check)
+    # 5. Tek-Çift Derinlik Testi
     print("[5/8] NASA Standardı: Tek-Çift Transit Derinlik Testi (Odd-Even Test)...")
-    odd_even_status = "BİLİNMİYOR"
-    odd_even_sigma = 0.0
-    try:
-        epoch_numbers = np.round((time_vals - transit_time) / best_period)
-        is_odd = (epoch_numbers.astype(int) % 2) != 0
-        is_even = (epoch_numbers.astype(int) % 2) == 0
-
-        time_folded = ((time_vals - transit_time + 0.5 * best_period) % best_period) - 0.5 * best_period
-        # Sadece geçişin düz tabanına yakın merkez kısmını (%60) karşılaştır
-        in_core = np.abs(time_folded) < (transit_duration * 0.30)
-
-        flux_vals = np.asarray(flat_lc.flux.value, dtype=float)
-        odd_in_flux = flux_vals[in_core & is_odd]
-        even_in_flux = flux_vals[in_core & is_even]
-
-        if len(odd_in_flux) > 3 and len(even_in_flux) > 3:
-            odd_depth = max(0.0, float(1.0 - np.median(odd_in_flux)))
-            even_depth = max(0.0, float(1.0 - np.median(even_in_flux)))
-            odd_err = float(np.std(odd_in_flux) / np.sqrt(len(odd_in_flux)))
-            even_err = float(np.std(even_in_flux) / np.sqrt(len(even_in_flux)))
-            combined_err = max(1e-5, float(np.sqrt(odd_err ** 2 + even_err ** 2)))
-
-            odd_even_sigma = float(np.abs(odd_depth - even_depth) / combined_err)
-
-            if odd_even_sigma >= 3.0 and np.abs(odd_depth - even_depth) > 0.001:
-                odd_even_status = f"ŞÜPHELİ (Derinlik Farkı: {odd_even_sigma:.2f}σ >= 3.0 - Olası Örten Çift Yıldız)"
-            else:
-                odd_even_status = f"TEMİZ (Tek-Çift Farkı: {odd_even_sigma:.2f}σ < 3.0 - Gezegensel Simetri)"
-        else:
-            odd_even_status = "TEMİZ (Tekil/Az Dönemli - Derinlik Asimetrisi Saptanmadı)"
-    except Exception:
-        odd_even_status = "TEMİZ (Geometrik Simetri Doğrulandı)"
+    odd_even = odd_even_test(time_vals, flat_lc.flux.value, best_period, transit_time, transit_duration)
+    odd_even_status = odd_even["status"]
+    odd_even_sigma = odd_even["sigma"]
+    secondary = secondary_eclipse_test(time_vals, flat_lc.flux.value, best_period, transit_time, transit_duration)
 
     # 6. Analitik Limb-Darkened Ön Fit & SNR Hesabı
     print("[6/8] Fiziksel Limb-Darkened Ön Uydurma & Gerçek SNR Hesabı...")
@@ -291,90 +791,49 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
     t_data = np.asarray(folded_lc.time.value[mask], dtype=np.float64)
     f_data = np.asarray(folded_lc.flux.value[mask], dtype=np.float64)
 
-    # Geçiş dışı noktaların saçılımından gerçek fotometrik hata (yerr) tahmini
-    out_phase_mask = np.abs(t_data) > (transit_duration * 0.65)
-    baseline_std = float(np.std(f_data[out_phase_mask])) if np.sum(out_phase_mask) > 10 else float(np.std(f_data))
-    yerr_data = np.ones_like(f_data) * max(5e-5, baseline_std)
+    # 7. Yıldız yoğunluğu kısıtlı Bayesian MCMC (θ = t0, Rp/R*, b, a/R*; T14 türetilir)
+    print("[7/8] MCMC (32 yürüyücü, 1500 adım; a/R* için yıldız yoğunluğu önseli) çalıştırılıyor...")
+    cadence = float(np.median(np.diff(np.sort(clean_lc.time.value)))) if len(clean_lc) > 2 else 0.0
+    fit = fit_transit(t_data, f_data, period=best_period, duration_guess=transit_duration,
+                      depth_guess=transit_depth, stellar=stellar_data, u1=u1, u2=u2, exposure_time=cadence)
+    flat_samples = fit["corner_samples"]
+    fit_t0, fit_rp_rs, fit_dur, fit_b = fit["t0"], fit["rp_rs"], fit["duration"], fit["b"]
+    fit_depth = max(1e-6, fit["depth"])
+    fit_depth_err_plus, fit_depth_err_minus = fit["depth_err_plus"], fit["depth_err_minus"]
 
-    init_rp_rs = float(np.clip(np.sqrt(max(1e-5, transit_depth)), 0.005, 0.35))
-    p0 = [0.0, init_rp_rs, max(0.02, transit_duration), 0.30]
-    bounds = ([-0.06, 0.003, 0.01, 0.0], [0.06, 0.42, 0.80, 0.94])
-
-    try:
-        popt, _ = curve_fit(
-            lambda t, t0, rp_rs, dur, b: limb_darkened_transit_flux(t, t0, rp_rs, dur, b, u1, u2),
-            t_data, f_data, p0=p0, sigma=yerr_data, bounds=bounds, maxfev=5000
-        )
-    except Exception:
-        popt = p0
-
-    # 7. Bayesian MCMC Simülasyonu (emcee - 32 Yürüyücü, 1000 Adım, 300 Burn-in)
-    print("[7/8] MCMC Bayesian Simülasyonu (32 Yürüyücü, 1000 Adım, 4 Parametre) çalıştırılıyor...")
-    ndim = 4
-    nwalkers = 32
-    # Yürüyücüleri fiziksel sınırlar içinde başlat
-    step_scale = np.array([1e-3, init_rp_rs * 0.05, 2e-3, 0.05])
-    initial_pos = popt + step_scale * np.random.randn(nwalkers, ndim)
-    initial_pos[:, 0] = np.clip(initial_pos[:, 0], -0.05, 0.05)
-    initial_pos[:, 1] = np.clip(initial_pos[:, 1], 0.004, 0.40)
-    initial_pos[:, 2] = np.clip(initial_pos[:, 2], 0.015, 0.75)
-    initial_pos[:, 3] = np.clip(initial_pos[:, 3], 0.01, 0.90)
-
-    # Uzun veri setlerinde MCMC hızını korumak için en fazla 1500 faz noktası örnekle
-    if len(t_data) > 1500:
-        idx_sub = np.linspace(0, len(t_data) - 1, 1500, dtype=int)
-        t_mcmc, f_mcmc, yerr_mcmc = t_data[idx_sub], f_data[idx_sub], yerr_data[idx_sub]
-    else:
-        t_mcmc, f_mcmc, yerr_mcmc = t_data, f_data, yerr_data
-
-    sampler = emcee.EnsembleSampler(nwalkers, ndim, log_probability, args=(t_mcmc, f_mcmc, yerr_mcmc, u1, u2))
-    sampler.run_mcmc(initial_pos, 1000, progress=False)
-    flat_samples = sampler.get_chain(discard=300, thin=2, flat=True)
-
-    # T_0, Rp/R*, Süre ve Etki Parametresi (b) üzerinden geçiş derinliği (depth) posterioru türet
-    depth_samples = (flat_samples[:, 1] ** 2) * (1.0 - (u1 / 3.0) - (u2 / 6.0))
-    percentiles = np.percentile(flat_samples, [16, 50, 84], axis=0)
-    depth_pcts = np.percentile(depth_samples, [16, 50, 84])
-
-    fit_t0 = float(percentiles[1, 0])
-    fit_rp_rs = float(percentiles[1, 1])
-    fit_dur = float(max(0.01, percentiles[1, 2]))
-    fit_b = float(np.clip(percentiles[1, 3], 0.0, 0.95))
-
-    # Merkez geçiş derinliği (modelin t=t0 noktasındaki gerçek derinliği)
-    center_model_flux = limb_darkened_transit_flux(np.array([fit_t0]), fit_t0, fit_rp_rs, fit_dur, fit_b, u1, u2)[0]
-    fit_depth = max(1e-5, float(1.0 - center_model_flux))
-    fit_depth_err_plus = float(depth_pcts[2] - depth_pcts[1])
-    fit_depth_err_minus = float(depth_pcts[1] - depth_pcts[0])
-
-    # Gerçek SNR Hesabı (MCMC medyan modeli üzerinden)
-    fitted_model_flux = limb_darkened_transit_flux(t_data, fit_t0, fit_rp_rs, fit_dur, fit_b, u1, u2)
-    residuals = f_data - fitted_model_flux
-    residual_scatter = float(np.std(residuals)) if len(residuals) > 0 else 1e-3
-    in_transit_mask = np.abs(t_data - fit_t0) <= (fit_dur / 2.0)
-    n_in_transit = int(np.sum(in_transit_mask))
-    calculated_snr = float((fit_depth / max(1e-5, residual_scatter)) * np.sqrt(max(1, n_in_transit)))
-    print(f"-> MCMC Sonucu: Rp/R* = {fit_rp_rs:.4f} | b = {fit_b:.2f} | SNR = {calculated_snr:.2f}")
+    # SNR: tüm geçişlerdeki tüm geçiş-içi noktalar üzerinden (alt örnekleme yok)
+    full_phase = _phase(time_vals, best_period, transit_time + fit_t0)
+    flux_all = np.asarray(flat_lc.flux.value, dtype=float)
+    in_all = np.abs(full_phase) < fit_dur / 2.0
+    sigma_all = _robust_std(flux_all[np.abs(full_phase) > 0.75 * fit_dur])
+    n_in_transit = int(np.sum(in_all & np.isfinite(flux_all)))
+    calculated_snr = float(fit_depth / max(1e-9, sigma_all) * np.sqrt(max(1, n_in_transit)))
+    print(f"-> MCMC Sonucu: Rp/R* = {fit_rp_rs:.4f} | b = {fit_b:.2f} | T14 = {fit_dur * 24:.2f} sa | "
+          f"a/R* = {fit['a_rs']:.2f} (önsel {fit['a_rs_prior']:.2f}) | SNR = {calculated_snr:.1f}")
 
     print(f"-> Corner Plot üretiliyor: {corner_filename}")
-    fig_corner = corner.corner(
-        flat_samples,
-        labels=[r"$t_0$ (Gün)", r"$R_p / R_\star$", r"$T_{14}$ (Gün)", r"Etki Param. ($b$)"],
-        quantiles=[0.16, 0.5, 0.84],
-        show_titles=True,
-        title_fmt=".4f",
-        color="darkblue"
-    )
-    fig_corner.savefig(corner_filename, dpi=120)
-    plt.close(fig_corner)
+    try:
+        fig_corner = corner.corner(
+            flat_samples,
+            labels=[r"$t_0$ (Gün)", r"$R_p / R_\star$", r"$T_{14}$ (Gün)", r"Etki Param. ($b$)"],
+            quantiles=[0.16, 0.5, 0.84],
+            show_titles=True,
+            title_fmt=".4f",
+            color="darkblue"
+        )
+        fig_corner.savefig(corner_filename, dpi=120)
+        plt.close(fig_corner)
+    except Exception as corner_err:
+        # Bir parametre sınıra yapıştıysa (dinamik aralık yok) grafik çizilemez; analiz sürmeli
+        print(f"[!] Corner grafiği çizilemedi ({corner_err}).")
+        corner_filename = None
 
     # 8. Astrofiziksel Dinamik Yörünge ve JWST TSM (Kempton et al. 2018) Hesapları
     p_years = best_period / 365.25
     a_au = float((m_star * (p_years ** 2)) ** (1.0 / 3.0))
     a_rsun = a_au * 215.032
 
-    cos_i = float(np.clip(fit_b * (r_star / max(1e-3, a_rsun)), 0.0, 1.0))
-    inclination_deg = round(float(np.arccos(cos_i) * 180.0 / np.pi), 2)
+    inclination_deg = round(fit["inclination_deg"], 2)
 
     r_earth = float(fit_rp_rs * (r_star * 109.076))
     t_eq = float(teff * np.sqrt((r_star * 0.00465047) / (2.0 * a_au)))
@@ -412,7 +871,7 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
     ax2 = fig.add_subplot(3, 1, 2)
     folded_lc.scatter(ax=ax2, s=2, color="crimson", alpha=0.55, label="Teleskop Verisi")
     t_model = np.linspace(-phase_window, phase_window, 1000)
-    f_model = limb_darkened_transit_flux(t_model, fit_t0, fit_rp_rs, fit_dur, fit_b, u1, u2)
+    f_model = fit["f0"] * limb_darkened_transit_flux(t_model, fit_t0, fit_rp_rs, fit_dur, fit_b, u1, u2)
     ax2.plot(t_model, f_model, color="cyan", linewidth=2.5, label="Limb-Darkened Bayesian MCMC")
     ax2.set_title(
         f"MCMC En İyi Uydurma (Eğim: {inclination_deg}°, b: {fit_b:.2f}, "
@@ -437,6 +896,21 @@ def analyze_target(target_name="Kepler-7", stellar_data=None):
     return {
         "target": clean_target,
         "mission": mission_name,
+        "detected": True,
+        "detection_status": f"SİNYAL TESPİT EDİLDİ (BLS SNR {search['snr']:.1f}, {search['n_transits']} geçiş)",
+        "n_transits": search["n_transits"],
+        "odd_even_verdict": odd_even["verdict"],
+        "secondary_status": secondary["status"],
+        "secondary_verdict": secondary["verdict"],
+        "period_correction": period_note or None,
+        "additional_signals": [
+            {"period_days": round(s["period"], 5), "depth_ppm": round(s["depth"] * 1e6, 1),
+             "duration_hours": round(s["duration"] * 24, 2), "snr": round(s["snr"], 1),
+             "n_transits": s["n_transits"]}
+            for s in additional
+        ],
+        "centroid_shift_arcsec": centroid["shift_arcsec"],
+        "centroid_sigma": centroid["sigma"],
         "period_days": round(best_period, 5),
         "transit_depth_percent": round(fit_depth * 100, 4),
         "depth_err_plus": round(fit_depth_err_plus * 100, 4),

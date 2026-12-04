@@ -102,7 +102,34 @@ docker compose up --build -d
 | Değişken | Açıklama |
 | :--- | :--- |
 | `GEMINI_API_KEY` | Google AI Studio üzerinden alınan geçerli Gemini API anahtarı. |
+| `GEMINI_MODELS` | İsteğe bağlı, virgülle ayrılmış model sırası. Boşsa `astro_agent.DEFAULT_MODELS`. 404 veren modeller oturum boyunca atlanır. |
+| `ASTRAI_MAX_SEGMENTS` | İndirilecek en fazla Kepler çeyreği / TESS sektörü (varsayılan: 20). |
+| `ASTRAI_AFFILIATION` | PDF/LaTeX raporlarına yazılacak kurum. Boşsa kurum yazılmaz. |
 | `GRADIO_SHARE` | `true` verilirse genel bağlantı tüneli açar (varsayılan: `false`). |
+
+---
+
+## 🧭 Karar Mantığı
+
+Nihai statüyü dil modeli değil `vetting.py` belirler; Gemini kurulu yalnızca bu kararı açıklar.
+
+| Statü | Koşul |
+| :--- | :--- |
+| `SİNYAL YOK` | BLS derinlik SNR < 7.1 veya yetersiz geçiş sayısı (kısa periyot ≥2, >20 gün ≥3) |
+| `SAHTE POZİTİF` | Tek-çift derinlik farkı (≥3σ ve ≥%10) veya faz 0.5'te ikincil tutulma (≥3σ ve birincilin ≥%10'u) |
+| `SAHTE POZİTİF ŞÜPHESİ` | Anlamlı centroid kayması veya yarıçap > 30 R⊕ |
+| `ADAY` | Bir test yapılamadı, SNR < 10 ya da ML gezegen olasılığı < %50 |
+| `KUVVETLİ ADAY` | Tüm testler temiz, SNR ≥ 10, ML gezegen lehine |
+| `BİLİNEN GEZEGEN` | Periyot NASA kataloğundaki bir gezegenle %0.5 içinde eşleşiyor |
+
+Sistem hiçbir sinyali tek başına "onaylanmış gezegen" ilan etmez; onay bağımsız gözlem gerektirir.
+
+## 🧪 Testler
+
+```bash
+python -m pytest                      # çevrimdışı birim + sentetik veri testleri
+python -m pytest -m live              # gerçek NASA/MAST verisiyle (ağ gerekir, yavaş)
+```
 
 ---
 
@@ -114,7 +141,9 @@ AstrAI/
 ├── astro_agent.py          # 3 Ajanlı Gemini bilim kurulu münazara motoru
 ├── catalog_engine.py       # NASA TAP API ve ESA Gaia yıldız parametre sorgulayıcısı
 ├── transit_analyzer.py     # BLS, 2D Centroid, Odd-Even testi, MCMC simülasyonu
-├── ml_validator.py         # XGBoost model doğrulaması ve SHAP XAI analizörü
+├── ml_validator.py         # XGBoost gezegen olasılığı ve SHAP XAI analizörü
+├── vetting.py              # Kural tabanlı nihai statü (SİNYAL YOK … BİLİNEN GEZEGEN)
+├── tests/                  # pytest test paketi (sentetik + canlı)
 ├── visualizer.py           # İnteraktif Plotly ve 3D WebGL yörünge simülatörü
 ├── train_classifier.py     # Model eğitim ve doğrulama betiği (9.5k+ KOI)
 ├── paper_generator.py      # AAS LaTeX ve ReportLab PDF makale üreticisi

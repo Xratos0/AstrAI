@@ -1,0 +1,27 @@
+from pathlib import Path
+
+from paper_generator import generate_pdf_report
+
+TRANSIT = {"period_days": 3.5225, "transit_depth_percent": 0.9, "depth_err_plus": 0.01, "depth_err_minus": 0.01,
+           "transit_duration_hours": 3.2, "inclination_deg": 84.0, "impact_param_b": 0.7, "snr": 300.0,
+           "semi_major_axis_au": 0.048, "scale_height_km": 500.0, "atm_signal_ppm": 120.0}
+STAR = {"teff_k": 6213.0, "radius_srad": 1.486, "mass_smass": 1.213, "logg": 4.17}
+ML = {"decision": "GEZEGEN LEHİNE (ML)", "planet_prob": 93.0, "estimated_radius_earth": 15.9, "estimated_teq_k": 1700.0}
+VERDICT = {"status": "BİLİNEN GEZEGEN", "reasons": ["Periyot NASA kataloğundaki Kepler-8 b ile eşleşiyor"]}
+
+
+def test_report_states_rule_based_verdict_and_no_invented_affiliation(tmp_path, monkeypatch):
+    monkeypatch.delenv("ASTRAI_AFFILIATION", raising=False)
+    generate_pdf_report("Kepler-8", TRANSIT, STAR, ML, str(tmp_path), verdict=VERDICT)
+    tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
+    assert "BİLİNEN GEZEGEN" in tex or "Known planet" in tex
+    assert "Ege University" not in tex
+    assert "Validation" not in tex.split("\\begin{abstract}")[0]
+    assert Path(tmp_path, "AstrAI_Research_Note.pdf").exists()
+
+
+def test_affiliation_comes_from_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("ASTRAI_AFFILIATION", "Örnek Üniversitesi")
+    generate_pdf_report("Kepler-8", TRANSIT, STAR, ML, str(tmp_path), verdict=VERDICT)
+    tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
+    assert "Örnek Üniversitesi" in tex

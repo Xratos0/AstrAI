@@ -1,11 +1,12 @@
 import os
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 if sys.platform == "win32":
     try:
@@ -17,26 +18,44 @@ if sys.platform == "win32":
 current_dir = Path(__file__).resolve().parent
 load_dotenv(dotenv_path=current_dir / ".env")
 
-# Gerçek ve aktif Google GenAI model havuzu (Hata durumunda sırayla devreye girer)
-FALLBACK_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-2.0-flash",
-    "gemini-1.5-flash"
+# Varsayılan model havuzu (sırayla denenir). .env içinde GEMINI_MODELS=a,b,c ile değiştirilebilir.
+# 2026-12-04 itibarıyla API'de erişilebilir olduğu doğrulandı (client.models.list()).
+DEFAULT_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.5-flash",
 ]
+
+# 404 veren (kaldırılmış) modeller bu süreç boyunca bir daha denenmez.
+_DEAD_MODELS = set()
+_dead_lock = threading.Lock()
+
+
+def get_model_pool():
+    env = os.getenv("GEMINI_MODELS", "")
+    models = [m.strip() for m in env.split(",") if m.strip()]
+    return models or list(DEFAULT_MODELS)
+
+
+def reset_dead_models():
+    with _dead_lock:
+        _DEAD_MODELS.clear()
 
 
 def get_client():
     current_key = os.getenv("GEMINI_API_KEY")
     if not current_key:
         raise ValueError("GEMINI_API_KEY bulunamadı! Lütfen .env dosyanıza ekleyin.")
-    return genai.Client(api_key=current_key)
+    return genai.Client(api_key=current_key, http_options=types.HttpOptions(timeout=180_000))
 
 
 def _call_llm_with_fallback(client, system_instruction, user_prompt, temperature=0.2):
     """Yedek model havuzunu kullanarak hata toleranslı LLM çağrısı yapar."""
     last_err = None
-    for model_name in FALLBACK_MODELS:
+    for model_name in get_model_pool():
+        if model_name in _DEAD_MODELS:
+            continue
         try:
             response = client.models.generate_content(
                 model=model_name,
@@ -48,6 +67,15 @@ def _call_llm_with_fallback(client, system_instruction, user_prompt, temperature
             )
             if response and response.text:
                 return response.text.strip(), model_name
+        except errors.ClientError as e:
+            last_err = e
+            if e.code == 404:
+                with _dead_lock:
+                    _DEAD_MODELS.add(model_name)
+                print(f"[!] {model_name} artık mevcut değil (404). Havuzdan çıkarıldı.")
+                continue
+            print(f"[!] Model uyarısı ({model_name}): {e}. Yedek modele geçiliyor...")
+            time.sleep(0.8)
         except Exception as e:
             last_err = e
             print(f"[!] Model uyarısı ({model_name}): {e}. Yedek modele geçiliyor...")
@@ -55,15 +83,20 @@ def _call_llm_with_fallback(client, system_instruction, user_prompt, temperature
     raise RuntimeError(f"Tüm model havuzu başarısız oldu. Son hata: {last_err}")
 
 
-def generate_astrophysics_report(transit_data, ml_results=None, stellar_data=None):
+def generate_astrophysics_report(transit_data, ml_results=None, stellar_data=None, verdict=None):
     """
-    Gerçek Çoklu Ajan (Multi-Agent) Mimarisinde 3 Uzman Ajanı Çalıştırır:
-    - Ajan 1 (Teorisyen) ve Ajan 2 (Şüpheci) paralel (aynı anda) çalışır ve birbirinden bağımsız argüman üretir.
-    - Ajan 3 (Baş Hakem) her iki uzmanın çıktılarını ve ML/SHAP kanıtlarını sentezleyerek nihai kararı verir.
+    3 uzman ajanlı açıklama raporu:
+    - Ajan 1 (Teorisyen) ve Ajan 2 (Şüpheci) paralel çalışır ve bağımsız argüman üretir.
+    - Ajan 3 (Baş Hakem) iki raporu sentezler ve kural tabanlı sistem kararını AÇIKLAR.
+    Nihai statüyü vetting.decide belirler; dil modeli bu statüyü değiştiremez.
     """
     client = get_client()
     stellar_data = stellar_data or {}
     ml_results = ml_results or {}
+    if verdict is None:
+        from vetting import decide
+        verdict = decide(transit_data, ml_results)
+    verdict_reasons = "\n".join(f"  • {r}" for r in verdict.get("reasons", [])) or "  • (gerekçe yok)"
 
     target = transit_data.get("target", "Bilinmeyen Hedef")
     mission = transit_data.get("mission", "Kepler/TESS")
@@ -109,8 +142,11 @@ def generate_astrophysics_report(transit_data, ml_results=None, stellar_data=Non
 - Sinyal-Gürültü Oranı (SNR): {snr}
 - 2D CCD Centroid (Astrometrik Kayma): {centroid}
 - NASA Tek-Çift Transit Derinlik Testi (Odd-Even): {odd_even} (Fark: {odd_even_sig} sigma)
+- İkincil Tutulma Testi (Faz 0.5): {transit_data.get("secondary_status", "N/A")}
+- Periyot Düzeltmesi: {transit_data.get("period_correction") or "Yok"}
+- Ek Periyodik Sinyaller (doğrulanmamış TCE; sahte pozitif testleri bunlara uygulanmadı, gezegen olarak sunma): {transit_data.get("additional_signals") or "Yok"}
 - JWST Atmosferik Ölçek Yüksekliği (H): {scale_h} km | Transmisyon Sinyali: {atm_ppm} ppm ({jwst})
-- XGBoost Sınıflandırıcı Kararı: {ml_dec} (%{ml_prob} Onay Olasılığı)
+- XGBoost Sınıflandırıcı: {ml_dec} (gezegen olasılığı %{ml_prob}; bu bir onay değil, olasılıktır)
 - SHAP XAI Pozitif Katkılar: {top_pos}
 - SHAP XAI Negatif / Zorlayıcı Unsurlar: {top_neg}
 """
@@ -152,25 +188,34 @@ def generate_astrophysics_report(transit_data, ml_results=None, stellar_data=Non
 
     sys_referee = (
         "Sen AstrAI Bilim Kurulu'nun 3. Ajanısın: BAŞ HAKEM (The Chief Referee). "
-        "Görevin, Teorisyen ve Şüpheci ajanların argümanlarını, astrometrik testleri ve XGBoost/SHAP bulgularını "
-        "sentezleyerek hakemli dergi (AAS / MNRAS) standardında nihai kararı vermektir. "
-        "Sadece kendi bölümünü ('### ⚖️ AJAN 3: BAŞ HAKEM KONSENSÜSÜ & NİHAİ KARAR (THE REFEREE)' başlığıyla) yaz."
+        "Nihai statü, sahte pozitif testleri ve ML sonucundan KURAL TABANLI olarak sistem tarafından belirlenmiştir; "
+        "senin görevin bu kararı değiştirmek değil, iki uzmanın argümanlarıyla birlikte gerekçelendirmek ve "
+        "uzmanların karara uymayan iddialarını açıkça belirtmektir. Statüyü asla değiştirme, 'onaylanmış gezegen' "
+        "ifadesini kullanma (onay bağımsız gözlem gerektirir) ve verilmeyen literatür bilgisi uydurma. "
+        "Sadece kendi bölümünü ('### ⚖️ AJAN 3: BAŞ HAKEM SENTEZİ (THE REFEREE)' başlığıyla) yaz."
     )
     prompt_referee = (
         f"{data_dossier}\n\n"
+        f"--- SİSTEMİN KURAL TABANLI KARARI (DEĞİŞTİRİLEMEZ) ---\n"
+        f"STATÜ: {verdict['status']}\nGerekçeler:\n{verdict_reasons}\n\n"
         f"--- TEORİSYEN RAPORU ---\n{theo_text}\n\n"
         f"--- ŞÜPHECİ DENETÇİ RAPORU ---\n{skep_text}\n\n"
-        "İki uzmanın argümanlarını sentezle:\n"
-        "1. Hangi uzmanın kanıtları istatistiksel ve fiziksel olarak daha ağır basıyor?\n"
-        "2. NİHAİ STATÜ: [ONAYLANMIŞ ÖTEGEZEGEN / KUVVETLİ ADAY / SAHTE POZİTİF / GÜRÜLTÜ]\n"
-        "3. Doğrulama için spesifik Gelecek Gözlem Stratejisi (HARPS/ESPRESSO Radyal Hız kütle ölçümü, JWST NIRSpec/NIRISS, Yüksek Çözünürlüklü Speckle/AO görüntüleme vb.)."
+        "Görevlerin:\n"
+        "1. Sistem kararını, iki uzmanın hangi argümanlarının desteklediğini göstererek açıkla.\n"
+        "2. Uzmanlardan biri karara aykırı bir sonuca vardıysa bunu ve nedenini (hangi veri) belirt.\n"
+        "3. Bu statüyü bir sonraki adıma taşıyacak spesifik gözlem stratejisini öner "
+        "(Radyal Hız kütle ölçümü, Yüksek Çözünürlüklü Speckle/AO görüntüleme, JWST vb.)."
     )
 
-    print("[+] Ajan 3 (Baş Hakem) konsensüs kararını oluşturuyor...")
+    print("[+] Ajan 3 (Baş Hakem) sistem kararını gerekçelendiriyor...")
     ref_text, ref_model = _call_llm_with_fallback(client, sys_referee, prompt_referee, 0.15)
     print(f"[✓] 3 Ajanlı Bilim Kurulu Raporu tamamlandı (Aktif Model: {ref_model}).")
 
-    return f"{theo_text}\n\n---\n\n{skep_text}\n\n---\n\n{ref_text}"
+    header = (f"## 🧭 SİSTEM KARARI (KURAL TABANLI): {verdict['status']}\n\n"
+              f"{verdict_reasons}\n\n"
+              "_Statü, sahte pozitif testleri ve ML sonucundan kurallarla belirlenir. Aşağıdaki ajan metinleri "
+              "dil modeli tarafından yazılmış açıklamalardır; statüyü değiştirmez._\n\n---\n\n")
+    return f"{header}{theo_text}\n\n---\n\n{skep_text}\n\n---\n\n{ref_text}"
 
 
 if __name__ == "__main__":
@@ -193,7 +238,7 @@ if __name__ == "__main__":
         "jwst_status": "ZAYIF (Zorlu Hedef)"
     }
     ml_res = {
-        "decision": "ONAYLI ÖTEGEZEGEN (CONFIRMED)",
+        "decision": "GEZEGEN LEHİNE (ML)",
         "planet_prob": 94.2,
         "estimated_radius_earth": 1.47,
         "estimated_teq_k": 2130.0,

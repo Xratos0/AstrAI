@@ -22,13 +22,10 @@ if not api_key:
 
 client = genai.Client(api_key=api_key)
 
-# Sırayla denenecek en kararlı güncel modeller
-candidate_models = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-3.7-flash",
-    "gemini-3.5-flash"
-]
+# Rapor motoruyla aynı model havuzu (tek kaynak: astro_agent.get_model_pool, .env GEMINI_MODELS)
+from astro_agent import get_model_pool
+
+candidate_models = get_model_pool()
 
 print("=" * 60)
 print("AstrAI Otomatik Model Doğrulama Başlatılıyor...")
