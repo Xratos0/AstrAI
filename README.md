@@ -173,6 +173,30 @@ python -m benchmark.metrics --results benchmark/results/dev.jsonl
 python -m benchmark.report  --results benchmark/results/dev.jsonl --out benchmark/rapor
 ```
 
+## 🤖 Neden XGBoost? (ölçülmüş karşılaştırma)
+
+ML sınıflandırıcısı için XGBoost varsayılmadı, ölçüldü (`python -m benchmark.model_compare`). Aynı 9 fiziksel
+öznitelik (SNR yok), KOI kataloğunda 7352 kesin sınıflı sinyal, yıldız-gruplu 5 katlı çapraz doğrulama (aynı yıldızın
+sinyalleri hem eğitimde hem testte olamaz). Ek sınav: ölçüt setinin 235 KOI'si eğitimden tamamen dışlanıp ayrı test
+edildi (katalog öznitelikleriyle).
+
+| Model | Çapraz doğrulama ROC-AUC | Ortalama kesinlik | Ölçüt KOI'leri AUC (n=235) | Süre |
+|---|---|---|---|---|
+| **XGBoost (kullanılan)** | **0.965 ± 0.007** | 0.929 | 0.898 | 4 sn |
+| HistGradientBoosting (LightGBM tipi) | 0.964 ± 0.006 | 0.927 | 0.900 | 14 sn |
+| Sinir ağı (MLP, log öznitelikler) | 0.963 ± 0.006 | 0.925 | 0.925 | 8 sn |
+| Random Forest | 0.961 ± 0.007 | 0.924 | 0.886 | 12 sn |
+| Lojistik regresyon (log öznitelikler) | 0.783 ± 0.008 | 0.569 | 0.788 | 2 sn |
+
+- Ağaç tabanlı modeller ve sinir ağı istatistiksel olarak berabere (farklar katlar arası saçılmanın içinde);
+  XGBoost en yüksek ve en hızlı olduğu için korundu. MLP'nin 235 KOI'deki küçük üstünlüğü tek bir küçük kümede ve
+  hata payına yakın.
+- Lojistik regresyonun çok geride kalması problemin doğrusal olmadığını gösterir.
+- Asıl sınır model değil girdi: aynı yıldızlarda katalog öznitelikleriyle AUC ≈ 0.90 iken AstrAI'nin kendi
+  ölçümleriyle beslendiğinde 0.85. Daha büyük kazanç model değiştirmekten değil ölçüm kalitesinden (özellikle yıldız
+  yarıçapı) ya da ışık eğrisinin kendisine bakan modellerden (AstroNet / ExoMiner türü) beklenir. ML zaten nihai
+  kararı vermez; kararı kural tabanlı `vetting.py` verir.
+
 ## 🧪 Testler
 
 ```bash
