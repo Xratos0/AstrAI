@@ -772,11 +772,29 @@ def odd_even_test(time_vals, flux_vals, period, t0, duration):
     even_depth = float(1.0 - np.median(flux_vals[even]))
     odd_err = 1.253 * sigma_pt / np.sqrt(np.sum(odd))
     even_err = 1.253 * sigma_pt / np.sqrt(np.sum(even))
+
+    # Geçiş başına derinlik saçılmasından ampirik hata tabanı (leke/TTV/kırmızı gürültü)
+    def _epoch_depths(mask):
+        out = []
+        for e in np.unique(epochs[mask]):
+            m = mask & (epochs == e)
+            if np.sum(m) >= 3:
+                out.append(1.0 - float(np.median(flux_vals[m])))
+        return np.asarray(out)
+
+    d_odd, d_even = _epoch_depths(odd), _epoch_depths(even)
+    s_odd, s_even, error_model = odd_err, even_err, "white"
+    if d_odd.size >= 3 and d_even.size >= 3:
+        s_odd = max(odd_err, float(np.std(d_odd, ddof=1) / np.sqrt(d_odd.size)))
+        s_even = max(even_err, float(np.std(d_even, ddof=1) / np.sqrt(d_even.size)))
+        error_model = "per_transit"
+
     diff = abs(odd_depth - even_depth)
-    sigma = float(diff / max(1e-12, np.hypot(odd_err, even_err)))
+    sigma = float(diff / max(1e-12, np.hypot(s_odd, s_even)))
     rel_diff = diff / max(1e-12, max(odd_depth, even_depth))
-    snr_odd, snr_even = odd_depth / odd_err, even_depth / even_err
-    result.update(sigma=sigma, odd_depth=odd_depth, even_depth=even_depth)
+    snr_odd, snr_even = odd_depth / odd_err, even_depth / even_err  # HALF_PERIOD: beyaz hata
+    result.update(sigma=sigma, odd_depth=odd_depth, even_depth=even_depth, error_model=error_model,
+                  n_odd_epochs=int(d_odd.size), n_even_epochs=int(d_even.size))
 
     if max(snr_odd, snr_even) >= 7.0 and min(snr_odd, snr_even) < 3.0:
         result["verdict"] = "HALF_PERIOD"

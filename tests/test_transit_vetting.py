@@ -70,6 +70,28 @@ def test_odd_even_untestable_with_single_transit():
     assert res["status"].startswith("TEST EDİLEMEDİ")
 
 
+def test_odd_even_planet_with_transit_to_transit_scatter_is_ok():
+    # Yüksek SNR + geçişten geçişe %8 derinlik saçılması: yalnızca beyaz gürültü hatası EB derdi
+    res = _odd_even(make_lc(3.0, 0.010, 3.0, noise=1e-4, epoch_depth_jitter=0.08, seed=2), 3.0)
+    assert res["error_model"] == "per_transit"
+    assert res["n_odd_epochs"] >= 3 and res["n_even_epochs"] >= 3
+    assert res["verdict"] == "OK"
+    assert res["sigma"] < 3.0
+
+
+def test_odd_even_real_eb_stays_eb_with_per_transit_error():
+    res = _odd_even(make_lc(2.0, 0.020, 3.0, odd_depth=0.008, seed=3), 2.0)
+    assert res["verdict"] == "EB"
+    assert res["error_model"] == "per_transit"
+
+
+def test_odd_even_falls_back_to_white_error_with_few_epochs():
+    # baseline 8 gün, P=2 -> yalnızca ~2 tek / ~2-3 çift epok
+    res = _odd_even(make_lc(2.0, 0.010, 3.0, baseline=7.0), 2.0)
+    assert res["error_model"] == "white"
+    assert res["n_odd_epochs"] < 3 or res["n_even_epochs"] < 3
+
+
 def test_odd_even_detects_half_period_alias():
     # Gerçek periyot 4 gün; 2 güne katlanınca tek geçişler boş kalır
     res = _odd_even(make_lc(4.0, 0.01, 3.0), 2.0)

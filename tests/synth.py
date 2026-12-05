@@ -6,11 +6,13 @@ CADENCE_DAYS = 29.4 / 1440.0  # Kepler uzun kadans
 
 
 def make_lc(period, depth, dur_hours, baseline=360.0, noise=1e-4, odd_depth=None,
-            secondary_depth=0.0, seed=0, t0=1.3):
+            secondary_depth=0.0, seed=0, t0=1.3, epoch_depth_jitter=0.0):
     """Trapez geçişli ışık eğrisi.
 
     odd_depth: tek numaralı geçişlerin derinliği (örten çift benzetimi).
     secondary_depth: faz 0.5'teki ikincil tutulma derinliği.
+    epoch_depth_jitter: her geçişin derinliği ×(1 + j·U(-1,1)); geçişten geçişe saçılma
+        (leke/TTV/kırmızı gürültü benzetimi). Ayrı bir üreteç kullanır, gürültü dizisini değiştirmez.
     """
     rng = np.random.default_rng(seed)
     t = np.arange(0.0, baseline, CADENCE_DAYS)
@@ -26,6 +28,10 @@ def make_lc(period, depth, dur_hours, baseline=360.0, noise=1e-4, odd_depth=None
     d = np.full_like(t, depth)
     if odd_depth is not None:
         d[epochs % 2 != 0] = odd_depth
+    if epoch_depth_jitter:
+        jrng = np.random.default_rng(seed + 10_000)
+        scale = 1.0 + epoch_depth_jitter * jrng.uniform(-1.0, 1.0, epochs.max() - epochs.min() + 1)
+        d = d * scale[epochs - epochs.min()]
     flux = 1.0 - dip(0.0, d)
     if secondary_depth:
         flux -= dip(0.5 * period, np.full_like(t, secondary_depth))
