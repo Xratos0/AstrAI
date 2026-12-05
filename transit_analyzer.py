@@ -105,6 +105,10 @@ SNR_THRESHOLD = 7.1  # Kepler/TESS standart tespit eşiği
 PLATE_SCALE_ARCSEC = {"Kepler": 3.98, "TESS": 21.0}
 CENTROID_ARCSEC_LIMIT = {"Kepler": 0.40, "TESS": 2.00}
 UNTESTED = "TEST EDİLEMEDİ"
+# Yapısal karar kayıtları (vetting.vetting_checks) eşikleri buradan okur; elle kopyalanmaz.
+ODD_EVEN_SIGMA_LIMIT = 3.0       # tek-çift derinlik farkı anlamlılığı (Kepler DV standart kuralı)
+SECONDARY_SIGMA_LIMIT = 3.0      # faz 0.5 ikincil tutulma anlamlılığı
+SECONDARY_RATIO_LIMIT = 0.10     # ikincil/birincil derinlik oranı alt sınırı
 
 
 def a_over_rstar(period_days, m_star, r_star):
@@ -790,7 +794,7 @@ def secondary_eclipse_test(time_vals, flux_vals, period, t0, duration):
     sigma = float(sec_depth / sec_err)
     ratio = sec_depth / max(1e-12, prim_depth)
     res = {"sigma": round(sigma, 2), "depth": sec_depth, "primary_depth": prim_depth, "ratio": ratio}
-    if sigma >= 3.0 and ratio >= 0.10:
+    if sigma >= SECONDARY_SIGMA_LIMIT and ratio >= SECONDARY_RATIO_LIMIT:
         res.update(verdict="SECONDARY",
                    status=(f"ŞÜPHELİ (Faz 0.5'te ikincil tutulma: {sec_depth * 1e6:.0f} ppm, {sigma:.1f}σ, "
                            f"birincilin %{ratio * 100:.0f}'i - Olası Örten Çift Yıldız)"))
@@ -888,7 +892,7 @@ def odd_even_test(time_vals, flux_vals, period, t0, duration):
         result["verdict"] = "HALF_PERIOD"
         result["status"] = (f"ŞÜPHELİ (Yarım periyot: geçişlerin yarısında sinyal yok "
                             f"[{sigma:.1f}σ] - gerçek periyot muhtemelen 2×P)")
-    elif sigma >= 3.0:  # standart kural: yalnızca anlamlılık (Kepler DV)
+    elif sigma >= ODD_EVEN_SIGMA_LIMIT:  # standart kural: yalnızca anlamlılık (Kepler DV)
         result["verdict"] = "EB"
         result["status"] = (f"ŞÜPHELİ (Tek-Çift Farkı: {sigma:.2f}σ ≥ 3.0, göreli fark %{rel_diff * 100:.1f} "
                             f"- Olası Örten Çift Yıldız)")
