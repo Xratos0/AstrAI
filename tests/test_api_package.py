@@ -79,7 +79,7 @@ def test_no_paths_or_turkish_reasons():
 
 def test_downsample_keeps_transits_full_res():
     t, f = _lc()
-    t_bin, f_bin, t_tr, f_tr = downsample_series(t, f, P, T0, DUR_H / 24 * 0 + 0.1)
+    t_bin, f_bin, t_tr, f_tr = downsample_series(t, f, P, T0, 0.1)
     assert len(t_bin) <= 4000 and len(t_bin) == len(f_bin)
     ph = np.abs(((t - T0 + P / 2) % P) - P / 2)
     expected = t[(ph < 0.15) & np.isfinite(f)]
@@ -126,3 +126,30 @@ def test_transit_times_and_rounding():
     back = json.loads(to_json(pkg))
     assert all(round(x, 5) == x for x in back["lightcurve"]["t"])
     assert all(round(x, 6) == x for x in back["lightcurve"]["f"])
+
+
+def test_period_correction_info_passthrough():
+    tr = _transit()
+    tr["period_correction_info"] = {"from_days": 1.5, "to_days": 3.0, "action": "doubled"}
+    pkg = build_package(tr, STELLAR, ML, None, META)
+    assert pkg["detection"]["period_correction"] == {"from_days": 1.5, "to_days": 3.0, "action": "doubled"}
+    assert build_package(_transit(), STELLAR, ML, None, META)["detection"]["period_correction"] is None
+
+
+def test_kepler_like_worst_case_size_and_binned_folded():
+    rng = np.random.default_rng(0)
+    t = np.sort(rng.uniform(0.0, 1460.0, 65000))
+    f = 1.0 + rng.normal(0.0, 3e-4, t.size)
+    p, t0, dur = 0.84, 0.3, 0.075
+    ph = ((t - t0 + p / 2) % p) - p / 2
+    w = np.abs(ph) < 0.5
+    tr = _transit()
+    tr.update(lc_t=t, lc_f=f, period_days=p, t0=t0, transit_duration_hours=dur * 24,
+              transit_duration_days=dur, folded_t=ph[w], folded_f=f[w],
+              model_t=np.linspace(-0.5, 0.5, 1000), model_f=np.ones(1000))
+    pkg = build_package(tr, STELLAR, ML, None, META)
+    s = to_json(pkg)
+    assert pkg["folded"]["binned"] is True and len(pkg["folded"]["t"]) <= 3000
+    assert len(pkg["lightcurve"]["transit_t"]) <= 20000
+    assert len(s.encode()) < 1_500_000
+    assert build_package(_transit(), STELLAR, ML, None, META)["folded"]["binned"] is False

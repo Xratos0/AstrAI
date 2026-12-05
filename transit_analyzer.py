@@ -1264,6 +1264,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
             "mission": mission_name,
             "detected": False,
             "detection_status": f"SİNYAL YOK ({reason})",
+            "period_correction_info": None,
             "best_candidate_period_days": round(best_period, 5) if np.isfinite(best_period) else None,
             "snr": round(search["snr"], 1),
             "n_transits": search["n_transits"],
@@ -1286,7 +1287,10 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     # Periyot katı/yarısı (alias) kontrolü: Kepler-7 tipi P/2 hatalarını düzeltir
     alias = resolve_period_alias(flat_lc.time.value, flat_lc.flux.value, best_period, transit_time, transit_duration)
     period_note = ""
+    period_info = None
     if alias["action"] != "KEPT":
+        period_info = {"from_days": float(best_period), "to_days": float(alias["period"]),
+                       "action": "doubled" if alias["action"] == "DOUBLED" else "halved"}
         period_note = (f"BLS periyodu {best_period:.5f} gün -> {alias['period']:.5f} gün "
                        f"({'2×P' if alias['action'] == 'DOUBLED' else 'P/2'} düzeltmesi)")
         print(f"-> {period_note}")
@@ -1459,6 +1463,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         "secondary_status": secondary["status"],
         "secondary_verdict": secondary["verdict"],
         "period_correction": period_note or None,
+        "period_correction_info": period_info,
         "additional_signals": [
             {"period_days": round(s["period"], 5), "depth_ppm": round(s["depth"] * 1e6, 1),
              "duration_hours": round(s["duration"] * 24, 2), "snr": round(s["snr"], 1),

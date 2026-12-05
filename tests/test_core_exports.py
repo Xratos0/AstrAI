@@ -40,6 +40,10 @@ def test_analyze_exports_full_series_and_errors(res):
     assert res["transit_duration_days"] == pytest.approx(res["transit_duration_hours"] / 24, rel=1e-3)
 
 
+def test_period_correction_info_key(res):
+    assert "period_correction_info" in res and res["period_correction_info"] is None
+
+
 def test_existing_keys_unchanged(res):
     assert set(ESKI_ANAHTARLAR) <= set(res.keys())
 

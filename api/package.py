@@ -115,6 +115,31 @@ def downsample_series(t, f, period, t0, duration, max_points=4000):
     return t_bin.tolist(), f_bin.tolist(), t_tr.tolist(), f_tr.tolist()
 
 
+_FOLDED_FULL_MAX = 8000
+_FOLDED_BINS = 3000
+
+
+def _bin_folded(t, f):
+    """Katlanmış seri <= 8000 noktaysa tam çözünürlük; değilse 3000 eşit faz kutusunda (ort. t, medyan f)."""
+    t = np.asarray(t, dtype=float)
+    f = np.asarray(f, dtype=float)
+    ok = np.isfinite(t) & np.isfinite(f)
+    t, f = t[ok], f[ok]
+    order = np.argsort(t, kind="stable")
+    t, f = t[order], f[order]
+    if len(t) <= _FOLDED_FULL_MAX:
+        return t.tolist(), f.tolist(), False
+    edges = np.linspace(t[0], t[-1], _FOLDED_BINS + 1)
+    b = np.minimum(np.searchsorted(edges, t, side="right") - 1, _FOLDED_BINS - 1)
+    counts = np.bincount(b, minlength=_FOLDED_BINS)
+    sums = np.bincount(b, weights=t, minlength=_FOLDED_BINS)
+    starts = np.concatenate(([0], np.cumsum(counts)))
+    keep = np.flatnonzero(counts)
+    t_b = sums[keep] / counts[keep]
+    f_b = [float(np.median(f[starts[i]:starts[i + 1]])) for i in keep]
+    return t_b.tolist(), f_b, True
+
+
 def _transit_times(lc_t, period, t0):
     p, t0v = _num(period), _num(t0)
     t = np.asarray(lc_t, dtype=float) if lc_t is not None else np.array([])
@@ -144,14 +169,12 @@ def _star(stellar):
             "is_fallback": bool(stellar.get("is_fallback"))}
 
 
-def _period_correction(note):
-    """Türkçe `period_correction` notunu dilden bağımsız yapıya çevirir (yoksa None)."""
-    if not note:
+def _period_correction(info):
+    """analyze_segments'in yapısal `period_correction_info` kaydı (yoksa None)."""
+    if not info:
         return None
-    nums = re.findall(r"(\d+(?:\.\d+)?)\s*gün", str(note))
-    action = "doubled" if "2×P" in str(note) else ("halved" if "P/2" in str(note) else None)
-    return {"from_days": _num(nums[0]) if len(nums) > 0 else None,
-            "to_days": _num(nums[1]) if len(nums) > 1 else None, "action": action}
+    return {"from_days": _num(info.get("from_days")), "to_days": _num(info.get("to_days")),
+            "action": info.get("action")}
 
 
 def _additional(signals):
@@ -185,8 +208,9 @@ def build_package(transit, stellar, ml, llm, meta, files=None):
 
     folded = None
     if detected and transit.get("folded_t") is not None and transit.get("folded_f") is not None:
-        folded = {"t": _clean(transit.get("folded_t")), "f": _clean(transit.get("folded_f")),
-                  "model_t": _clean(transit.get("model_t")), "model_f": _clean(transit.get("model_f"))}
+        ft, ff, binned = _bin_folded(transit.get("folded_t"), transit.get("folded_f"))
+        folded = {"t": ft, "f": ff, "model_t": _clean(transit.get("model_t")),
+                  "model_f": _clean(transit.get("model_f")), "binned": binned}
 
     ml_block = None
     if ml:
@@ -204,7 +228,7 @@ def build_package(transit, stellar, ml, llm, meta, files=None):
         "verdict": _clean(verdict),
         "detection": {"detected": detected, "snr": _num(transit.get("snr")),
                       "n_transits": _int(transit.get("n_transits")),
-                      "period_correction": _period_correction(transit.get("period_correction"))},
+                      "period_correction": _period_correction(transit.get("period_correction_info"))},
         "params": {
             "period_days": period, "t0": t0,
             "depth_ppm": {"value": _scaled(depth_pct, 1e4),
