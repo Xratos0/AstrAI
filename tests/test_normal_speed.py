@@ -275,3 +275,16 @@ def test_parallel_downloads_with_lightkurve_stdout_suppression_do_not_fail(monke
             segs, _ = ta.fetch_light_curves("X", download_dir="D")
             assert len(segs) == 8
             assert [r.calls for r in rows] == [1] * 8, "yarış nedeniyle yeniden indirme yapıldı"
+
+
+def test_tess_normal_mode_has_no_difference_image_provider(monkeypatch, tmp_path):
+    """Fark görüntüsü eşikleri yalnız Kepler için kalibre; TESS ışık eğrisi centroid'inde kalır."""
+    monkeypatch.chdir(tmp_path)
+    lc = make_lc(3.0, 0.01, 3.0)
+    monkeypatch.setattr(ta, "fetch_light_curves", lambda target: ([lc], "TESS"))
+    monkeypatch.setattr(ta, "fetch_tpf", lambda target, mission: None)
+    cube_calls = []
+    monkeypatch.setattr(ta, "load_tpf_cubes", lambda *a, **k: cube_calls.append(a) or [])
+    res = ta.analyze_target("SYN-HJ", stellar_data=dict(SUN))
+    assert res["detected"] and res["centroid_method"] == "light_curve"
+    assert cube_calls == []

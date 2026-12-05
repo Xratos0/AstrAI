@@ -1,5 +1,7 @@
 # AstrAI Kör Test Raporu (ayrılmış test yarısı, 100 hedef)
 
+Test yarısı tek koşu; kod 313fdca; 2026-12-05
+
 ## Ne ölçüldü
 
 Kör değerlendirme: sistem, her hedefi katalogla eşleştirmeden yalnızca ışık eğrisinden
@@ -24,8 +26,8 @@ Yıldız parametreleri Güneş değerlerine düşen (TIC bulunamadı) hedef say�
 | Gezegene yanlış SAHTE POZİTİF oranı | %6.7 [%1.6, %13.3] |
 | Gezegene SAHTE POZİTİF ŞÜPHESİ oranı | %1.7 [%0.0, %5.4] |
 | Sahte pozitiflerde SİNYAL YOK oranı | %12.5 [%2.8, %23.7] |
-| ML AUC (fiziksel) | 0.848 |
-| ML AUC (eski) | 0.901 |
+| ML AUC (fiziksel; yalnız tespit edilen hedefler, n=91) | 0.848 |
+| ML AUC (eski; yalnız tespit edilen hedefler, n=91) | 0.901 |
 | Medyan çalışma süresi (sn) | 115.2 |
 
 Köşeli parantezler %95 güven aralığıdır (hedefler yerine koyularak 2000 kez yeniden örneklenmiş bootstrap).
@@ -33,6 +35,16 @@ Köşeli parantezler %95 güven aralığıdır (hedefler yerine koyularak 2000 k
 Sahte pozitif yakalama (tür bazında): ss: %92.0, co: %57.9, nt: %77.8, ec: %66.7
 
 Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış FP <= %10): karşılandı.
+
+## Karşılaştırma
+
+| Metrik | Dev tur 0 | Dev tur 2 | Bu rapor |
+|---|---|---|---|
+| Tespit oranı (CONFIRMED) | %88.3 | %88.3 | %93.3 |
+| Periyot eşleşme oranı | %94.3 | %94.3 | %92.9 |
+| Sahte pozitif yakalama oranı | %40.0 | %60.0 | %75.0 |
+| Gezegene yanlış SAHTE POZİTİF oranı | %8.3 | %8.3 | %6.7 |
+| Gezegene SAHTE POZİTİF ŞÜPHESİ oranı | %0.0 | %0.0 | %1.7 |
 
 ## Grafikler
 
@@ -42,14 +54,14 @@ Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış
 
 ![Karışıklık matrisi](confusion.png)
 
-![ROC](roc.png)
+![ROC (yalnız tespit edilen hedefler, n=91)](roc.png)
 
 ## Hatalar
 
 ### Yanlış periyot (CONFIRMED)
 
-- `K02210.02`: periyot wrong (bulunan 2.8889 g, katalog 210.63 g)
-- `K02248.01`: periyot wrong (bulunan 0.76196 g, katalog 2.8181 g)
+- `K02210.02`: periyot wrong (bulunan 2.8889 g, katalog 210.63 g); aynı yıldızın başka KOI'sine kilitlendi (P=2.8889 g)
+- `K02248.01`: periyot wrong (bulunan 0.76196 g, katalog 2.8181 g); aynı yıldızın başka KOI'sine kilitlendi (P=0.76196 g)
 - `K04441.01`: periyot double (bulunan 0.68368 g, katalog 0.34184 g)
 - `K05706.01`: periyot wrong (bulunan 328.75 g, katalog 425.48 g)
 
@@ -85,4 +97,7 @@ Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış
 - Hedef kümesi küçüktür; oranların güven aralıkları geniştir.
 - Yarıçap hatası yalnızca periyodu doğru bulunan hedefler üzerinden hesaplanır.
 - Hata veren hedefler tespit edilmemiş sayılır ve yukarıda ayrıca listelenir.
+- Hedef, yıldız başına CANDIDATE KOI'ler elendikten sonra seçildi; bu yüzden hedef her zaman yıldızın en güçlü
+  sinyali değildir (yanlış periyot kimi zaman aynı yıldızın başka KOI'sidir; yukarıda belirtilir).
+- ML AUC ve ROC yalnız tespit edilen hedefler üzerindendir (tespit edilemeyenlerin ML puanı yoktur).
 - Bu bir araştırma aracının ölçümüdür; sonuçlar gezegen kesinleştirmesi değildir.

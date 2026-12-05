@@ -161,7 +161,14 @@ def generate_pdf_report(target_name, transit_data, stellar_data, ml_results, out
         stellar_intro = ("The host star parameters below are assumed solar values used because no catalog "
                          "entry was available; they are not measurements.")
     else:
-        stellar_intro = "The host star parameters retrieved from the NASA Exoplanet Archive composite catalog are"
+        source = str(stellar_data.get("source", ""))
+        if "TESS Input Catalog" in source or "TIC" in source:
+            catalog_txt = "the TESS Input Catalog (TIC)"
+        elif "NASA Exoplanet Archive" in source:
+            catalog_txt = "the NASA Exoplanet Archive composite catalog"
+        else:
+            catalog_txt = "a stellar catalog"
+        stellar_intro = f"The host star parameters retrieved from {catalog_txt} are"
     star_parts = [mtex(r"T_{\mathrm{eff}}", teff, ".0f", unit_tex=r"\,\mathrm{K}"),
                   mtex(r"R_\star", r_star, ".3f", unit_tex=r"\,R_\odot"),
                   mtex(r"M_\star", m_star, ".3f", unit_tex=r"\,M_\odot"),

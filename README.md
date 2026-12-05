@@ -41,7 +41,7 @@ flowchart TD
 3. **📊 Bayesian MCMC & Posterior Dağılımları:**
    * `emcee` kütüphanesi ile Markov Chain Monte Carlo simülasyonu çalıştırır; geçiş derinliği, süresi ve zamanı için posterior güven aralıklarını (%16, %50, %84) ve köşe (Corner) grafiklerini üretir.
 4. **🧠 Açıklanabilir Yapay Zeka (SHAP XAI):**
-   * Özel eğitilmiş XGBoost modeli (KOI test kümesinde %96.8 ROC-AUC, kör ölçütte 0.85) sadece skor üretmez; SHAP analiz grafiği ile modelin karar verirken hangi fiziksel özniteliğe ne kadar ağırlık verdiğini açıklar.
+   * Özel eğitilmiş XGBoost modeli (KOI test kümesinde %96.8 ROC-AUC, kör ölçütte 0.85; SNR'li eski model 0.90) sadece skor üretmez; SHAP analiz grafiği ile modelin karar verirken hangi fiziksel özniteliğe ne kadar ağırlık verdiğini açıklar.
 5. **🏛️ 3 Ajanlı Bilim Kurulu Münazarası (Multi-Agent Panel):**
    * **Ajan 1 (Astrofizik Teorisyeni):** Yörünge mekaniği, $T_{eq}$, yaşanabilirlik ve JWST transmisyon spektroskopisi analizi yapar.
    * **Ajan 2 (Şüpheci Denetçi):** Centroid kaymasını, tek-çift derinlik asimetrisini ve enstrümantal artefaktları denetler.
@@ -140,7 +140,7 @@ Analiz kördür: katalog periyodu ya da bilinen gezegen bilgisi kullanılmaz, y�
 | Sahte pozitif yakalama | %40.0 | %60.0 | **%75.0** [61–87] |
 | Gezegene yanlış "SAHTE POZİTİF" | %8.3 | %8.3 | **%6.7** [2–13] |
 | Gezegene "SAHTE POZİTİF ŞÜPHESİ" | %0.0 | %0.0 | **%1.7** [0–5] |
-| Derinlik / süre / yarıçap hatası (medyan) | −0.4% / +1.2% / +3.8% | aynı | **−0.4% / +0.9% / +3.0%** |
+| Derinlik / süre / yarıçap hatası (medyan) | −0.4% / +1.2% / +3.8% | −0.1% / +1.3% / +3.5% | **−0.4% / +0.9% / +3.0%** |
 
 Durma kuralı (periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10) **test kümesinde karşılandı**; dev'de
 FP yakalama %60'ta kaldı. Köşeli parantezler %95 bootstrap güven aralığıdır: 40 FP'lik bir kümede FP yakalama
@@ -150,13 +150,22 @@ Geliştirme sırasında yapılanlar (ayrıntı: [`benchmark/dev_log.md`](benchma
 - **Fark görüntüsü centroid testi** (Kepler DV yöntemi): ışık eğrisi centroid'i kalabalık alanlarda ayırt edici
   değildi ve hiç tetiklenmiyordu.
 - **KOI kataloğunda bağımsız doğrulanmış şüphe kuralları**: Kepler yörünge yılı bandı, a/R* < 1.5, yarıçap > 25 R⊕
-  (bölgedeki sinyallerin ≥ %98'i FP; kaybedilen onaylı gezegen ≤ %0.4).
+  (bölgedeki sinyallerin ≥ %98'i FP; kaybedilen onaylı gezegen ≤ %0.4). a/R* için katalogun `koi_dor` sütunu
+  kullanıldı: `koi_dor < 1.5` bölgesinde 455 KOI'nin 454'ü FP, 1'i onaylı (%99.8 FP; kayıp 1/2597 = %0.04);
+  `< 2.0`'de 742 FP, 6 onaylı. `koi_dor` NASA'nın uydurmasıdır, bizim yoğunluk önselli MCMC tahmincimiz değildir;
+  bu eşiği doğrular, tahmincimizi değil.
 - Paralel çalıştırıcı ve indirme düzeltmeleri: bir tur ~3 saatten ~45 dakikaya.
 
 Bilinen zayıflıklar: Kepler-22 b dahil uzun periyotlu bazı gezegenler kaçırılıyor; yüksek SNR'li bazı gezegenlerde
 tek-çift/ikincil testi yanlış alarm veriyor; FP'lerin %12.5'i hiç tespit edilmiyor; fiziksel ML modelinin ölçüt
-AUC'si 0.85 (KOI test kümesindeki 0.97'nin altında — kendi ölçtüğümüz parametrelerle beslendiği için).
+AUC'si 0.85 (KOI test kümesindeki 0.97'nin altında — kendi ölçtüğümüz parametrelerle beslendiği için). SNR'li eski
+model kör kümelerde fiziksel modelden iyi çıktı (test AUC 0.90 / 0.85; dev 0.863 / 0.836): SNR Kepler hattının kendi
+çıktısıdır, bağımsız bir fiziksel öznitelik değildir, bu yüzden üretim modelinde yok. `catalog_engine._apply_tic`
+kısmi TIC isabetinde eksik alanlar Güneş değerinde kalıp TIC etiketi taşıyabilir (bilinen, düzeltilmedi).
+`--workers N` ile indirme sırasında geçici disk tepe kullanımı yaklaşık N × 60–80 MB'tır.
 Rapor, grafikler ve tek tek adlandırılmış hatalar: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md).
+Yeniden üretilebilirlik için raporun dayandığı ham sonuçlar (test koşusu ve dev tur 2) `benchmark/rapor/data/`
+altında saklanır (`test.jsonl`, `dev_r2.jsonl`; `benchmark/results/` git dışıdır).
 
 ```bash
 python -m benchmark.runner --split dev --out benchmark/results/dev.jsonl --workers 4

@@ -150,7 +150,7 @@ def generate_astrophysics_report(transit_data, ml_results=None, stellar_data=Non
 - NASA Tek-Çift Transit Derinlik Testi (Odd-Even): {odd_even} (Fark: {fmt_measure(odd_even_sig, ".2f", " sigma")})
 - İkincil Tutulma Testi (Faz 0.5): {transit_data.get("secondary_status", "N/A")}
 - Periyot Düzeltmesi: {transit_data.get("period_correction") or "Yok"}
-- Ek Periyodik Sinyaller (doğrulanmamış TCE; sahte pozitif testleri bunlara uygulanmadı, gezegen olarak sunma): {transit_data.get("additional_signals") or "Yok"}
+- Ek Periyodik Sinyaller (doğrulanmamış TCE; tek-çift ve ikincil tutulma testleri uygulandı, centroid testi uygulanmadı; gezegen olarak sunma): {transit_data.get("additional_signals") or "Yok"}
 - JWST Atmosferik Ölçek Yüksekliği (H): {fmt_measure(scale_h, ".1f", " km")} | Transmisyon Sinyali: {fmt_measure(atm_ppm, ".1f", " ppm")} ({jwst})
 - XGBoost Sınıflandırıcı: {ml_dec} (gezegen olasılığı {fmt_measure(ml_prob, ".1f", " %")}; bu bir onay değil, olasılıktır)
 - SHAP XAI Pozitif Katkılar: {top_pos}

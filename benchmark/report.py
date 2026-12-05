@@ -162,12 +162,23 @@ def _plot_roc(df, path):
         ax.legend(fontsize=8, loc="lower right")
     else:
         _note(ax, "ROC hesaplanamadı:\nher iki sınıftan da tespit edilmiş örnek yok")
-    ax.set_title("ML sınıflandırıcı ROC")
+    ax.set_title(f"ML sınıflandırıcı ROC\n(yalnız tespit edilen hedefler, n={len(d0)})", fontsize=10)
     _save(fig, path)
 
 
 def _bullets(title, items):
     return "### " + title + chr(10) * 2 + chr(10).join(items) if items else ""
+
+
+def _other_koi_period(found, raw):
+    """Bulunan periyot yıldızın başka bir KOI periyoduyla eşleşiyorsa o periyodu döner."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    for s in raw.split(";"):
+        s = s.strip()
+        if s and period_match(found, float(s)) == "match":
+            return float(s)
+    return None
 
 
 def _error_lines(df) -> list[str]:
@@ -178,8 +189,12 @@ def _error_lines(df) -> list[str]:
     wrong, planet_fp, none_pm = [], [], []
     for r in _confirmed_detected(df).itertuples():
         if r.pm_cls in ("wrong", "double", "half"):
-            wrong.append(f"- `{r.kepoi_name}`: periyot {r.pm_cls} (bulunan {r.period_days:.5g} g, "
-                         f"katalog {r.koi_period:.5g} g)")
+            line = (f"- `{r.kepoi_name}`: periyot {r.pm_cls} (bulunan {r.period_days:.5g} g, "
+                    f"katalog {r.koi_period:.5g} g)")
+            other = _other_koi_period(r.period_days, getattr(r, "other_koi_periods", None))
+            if other is not None:
+                line += f"; aynı yıldızın başka KOI'sine kilitlendi (P={other:.5g} g)"
+            wrong.append(line)
         elif r.pm_cls == "none":
             none_pm.append(f"- `{r.kepoi_name}`: tespit var ama periyot bulunamadı")
     for r in df[conf & noerr & (df["status"] == "SAHTE POZİTİF")].itertuples():
@@ -219,7 +234,29 @@ def _pct_ci(m, ci, key):
     return f"{base} [{_pct(iv[0])}, {_pct(iv[1])}]"
 
 
-def _render(m: dict, df: pd.DataFrame, title: str, ci: dict | None = None) -> str:
+COMPARE_ROWS = (
+    ("Tespit oranı (CONFIRMED)", "detection_rate_confirmed"),
+    ("Periyot eşleşme oranı", "period_match_rate"),
+    ("Sahte pozitif yakalama oranı", "fp_caught_rate"),
+    ("Gezegene yanlış SAHTE POZİTİF oranı", "planet_false_fp_rate"),
+    ("Gezegene SAHTE POZİTİF ŞÜPHESİ oranı", "planet_suspect_rate"),
+)
+
+
+def _compare_block(m: dict, compare, targets: pd.DataFrame, main_label: str) -> str:
+    """Diğer sonuç dosyaları (aynı hedef tablosuyla puanlanmış) + ana sonuç son sütun."""
+    if not compare:
+        return ""
+    cols = [(label, score(res, targets)) for label, res in compare] + [(main_label, m)]
+    head = "| Metrik | " + " | ".join(label for label, _ in cols) + " |"
+    sep = "|---|" + "---|" * len(cols)
+    body = [f"| {name} | " + " | ".join(_pct(mm[key]) for _, mm in cols) + " |" for name, key in COMPARE_ROWS]
+    return "\n## Karşılaştırma\n\n" + "\n".join([head, sep, *body]) + "\n"
+
+
+def _render(m: dict, df: pd.DataFrame, title: str, ci: dict | None = None, provenance: str | None = None,
+            compare_block: str = "") -> str:
+    det_note = f"yalnız tespit edilen hedefler, n={int(df['detected'].sum())}"
     rows = [
         ("Hedef sayısı", str(m["n"])),
         ("Hata veren hedef", str(m["n_error"])),
@@ -233,8 +270,8 @@ def _render(m: dict, df: pd.DataFrame, title: str, ci: dict | None = None) -> st
         ("Gezegene yanlış SAHTE POZİTİF oranı", _pct_ci(m, ci, "planet_false_fp_rate")),
         ("Gezegene SAHTE POZİTİF ŞÜPHESİ oranı", _pct_ci(m, ci, "planet_suspect_rate")),
         ("Sahte pozitiflerde SİNYAL YOK oranı", _pct_ci(m, ci, "fp_no_signal_rate")),
-        ("ML AUC (fiziksel)", _num(m["ml_auc_physical"])),
-        ("ML AUC (eski)", _num(m["ml_auc_legacy"])),
+        (f"ML AUC (fiziksel; {det_note})", _num(m["ml_auc_physical"])),
+        (f"ML AUC (eski; {det_note})", _num(m["ml_auc_legacy"])),
         ("Medyan çalışma süresi (sn)", _num(m["median_runtime_s"], "{:.1f}")),
     ]
     table = "| Metrik | Değer |\n|---|---|\n" + "\n".join(f"| {a} | {b} |" for a, b in rows)
@@ -252,8 +289,9 @@ def _render(m: dict, df: pd.DataFrame, title: str, ci: dict | None = None) -> st
                f"{n_fb} / {m['n']}.")
     ci_note = ("\nKöşeli parantezler %95 güven aralığıdır (hedefler yerine koyularak 2000 kez yeniden "
                "örneklenmiş bootstrap).\n" if ci else "")
+    prov = f"\n{provenance}\n" if provenance else ""
     return f"""# {title}
-
+{prov}
 ## Ne ölçüldü
 
 Kör değerlendirme: sistem, her hedefi katalogla eşleştirmeden yalnızca ışık eğrisinden
@@ -269,7 +307,7 @@ karşılaştırılır. Sistem hiçbir gezegeni kesinleştirmez; çıktısı aday
 Sahte pozitif yakalama (tür bazında): {type_line or DASH}
 
 Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış FP <= %10): {rule}.
-
+{compare_block}
 ## Grafikler
 
 ![Periyot doğruluğu](period_accuracy.png)
@@ -278,7 +316,7 @@ Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış
 
 ![Karışıklık matrisi](confusion.png)
 
-![ROC](roc.png)
+![ROC ({det_note})](roc.png)
 
 ## Hatalar
 
@@ -290,12 +328,16 @@ Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış
 - Hedef kümesi küçüktür; oranların güven aralıkları geniştir.
 - Yarıçap hatası yalnızca periyodu doğru bulunan hedefler üzerinden hesaplanır.
 - Hata veren hedefler tespit edilmemiş sayılır ve yukarıda ayrıca listelenir.
+- Hedef, yıldız başına CANDIDATE KOI'ler elendikten sonra seçildi; bu yüzden hedef her zaman yıldızın en güçlü
+  sinyali değildir (yanlış periyot kimi zaman aynı yıldızın başka KOI'sidir; yukarıda belirtilir).
+- ML AUC ve ROC yalnız tespit edilen hedefler üzerindendir (tespit edilemeyenlerin ML puanı yoktur).
 - Bu bir araştırma aracının ölçümüdür; sonuçlar gezegen kesinleştirmesi değildir.
 """
 
 
 def write_report(metrics: dict, results: pd.DataFrame, targets: pd.DataFrame,
-                 out_dir: Path, title: str, ci: dict | None = None) -> Path:
+                 out_dir: Path, title: str, ci: dict | None = None, provenance: str | None = None,
+                 compare: list | None = None, main_label: str = "Bu rapor") -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     df = _merge(results, targets)
@@ -304,7 +346,8 @@ def write_report(metrics: dict, results: pd.DataFrame, targets: pd.DataFrame,
     _plot_confusion(df, out_dir / "confusion.png")
     _plot_roc(df, out_dir / "roc.png")
     path = out_dir / "rapor.md"
-    path.write_text(_render(metrics, df, title, ci), encoding="utf-8")
+    path.write_text(_render(metrics, df, title, ci, provenance, _compare_block(metrics, compare, targets, main_label)),
+                    encoding="utf-8")
     return path
 
 
@@ -314,9 +357,19 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="benchmark/rapor")
     ap.add_argument("--targets", default="benchmark/targets.csv")
     ap.add_argument("--title", default="AstrAI Benchmark Raporu")
+    ap.add_argument("--provenance", default=None, help="başlığın altına yazılan kaynak/koşu notu")
+    ap.add_argument("--compare", action="append", default=[], metavar="ETİKET=YOL",
+                    help="karşılaştırma tablosu için başka bir JSONL (tekrarlanabilir)")
     a = ap.parse_args(argv)
     res, tg = _load_results(a.results), pd.read_csv(a.targets)
-    p = write_report(score(res, tg), res, tg, Path(a.out), a.title, ci=bootstrap_ci(res, tg))
+    compare = []
+    for spec in a.compare:
+        label, sep, path = spec.partition("=")
+        if not sep or not label or not path:
+            ap.error(f"--compare ETİKET=YOL biçiminde olmalı: {spec!r}")
+        compare.append((label, _load_results(path)))
+    p = write_report(score(res, tg), res, tg, Path(a.out), a.title, ci=bootstrap_ci(res, tg),
+                     provenance=a.provenance, compare=compare)
     print(f"yazildi: {p}")
     return 0
 

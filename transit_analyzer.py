@@ -248,7 +248,7 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
         "depth": float(d50),
         "depth_err_plus": float(d84 - d50),
         "depth_err_minus": float(d50 - d16),
-        "inclination_deg": float(np.degrees(np.arccos(np.clip(med["b"] / med["a_rs"], 0, 1)))),
+        "inclination_deg": float(i50),  # hata çubuklarının merkezi (arccos(medyan b / medyan a) değil)
         "b_err_plus": float(b84 - b50),
         "b_err_minus": float(b50 - b16),
         "inclination_err_plus": float(i84 - i50),
@@ -1080,7 +1080,8 @@ def analyze_target(target_name="Kepler-7", stellar_data=None, fast=False):
     # TPF tembel: yalnızca sinyal bulunup grafik çizileceğinde indirilir (sinyalsiz hedefte boşa indirme yok)
     loader = None if fast else (lambda: fetch_tpf(clean_target, mission_name))
     # Fark görüntüsü centroid testi: piksel küpleri yalnızca sinyal bulunursa indirilir; hızlı modda yok
-    provider = None if fast else (
+    # Eşikler yalnız Kepler için kalibre (benchmark); TESS ışık eğrisi centroid'inde kalır
+    provider = None if (fast or mission_name != "Kepler") else (
         lambda P, t0, d: difference_image_test(load_tpf_cubes(clean_target, mission_name), P, t0, d, mission_name))
     return analyze_segments(segments, mission_name, clean_target, stellar_data, fast=fast,
                             output_dir=Path("observations") / clean_target, tpf_loader=loader,

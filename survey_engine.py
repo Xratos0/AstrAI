@@ -46,7 +46,7 @@ def _scan_single_target(raw_target):
         secondary = secondary_eclipse_test(t, f, period, t0, dur)
         centroid = centroid_test(segments, period, t0, dur, mission)
         transit_data = {
-            "detected": True, "period_days": round(period, 5), "snr": round(search["snr"], 1),
+            "detected": True, "mission": mission, "period_days": round(period, 5), "snr": round(search["snr"], 1),
             "transit_depth_percent": round(search["depth"] * 100.0, 4),
             "rp_rs_ratio": float(np.sqrt(max(search["depth"], 0.0))),
             "transit_duration_hours": round(dur * 24.0, 2),

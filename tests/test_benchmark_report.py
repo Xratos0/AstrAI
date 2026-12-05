@@ -74,3 +74,78 @@ def test_report_shows_confidence_intervals_when_given(tmp_path):
     line = next(l for l in text.splitlines() if l.startswith("| Sahte pozitif yakalama oranı"))
     assert "[%25.0, %75.0]" in line
     assert "%95 güven aralığı" in text
+
+
+def test_report_prints_provenance_under_title(tmp_path):
+    t, r = _targets(), _results()
+    text = report.write_report(metrics.score(r, t), r, t, tmp_path, "Başlık",
+                               provenance="Tek koşu; kod abc123").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert lines[0] == "# Başlık"
+    assert "Tek koşu; kod abc123" in "\n".join(lines[1:4])
+
+
+def test_report_comparison_table_with_main_as_last_column(tmp_path):
+    t, r = _targets(), _results()
+    other = r.copy()
+    other.loc[other.kepid == 4, "status"] = "ADAY"  # FP yakalama düşer
+    text = report.write_report(metrics.score(r, t), r, t, tmp_path, "Karşılaştırma",
+                               compare=[("Dev tur 0", other)], main_label="Bu rapor").read_text(encoding="utf-8")
+    head = next(l for l in text.splitlines() if l.startswith("| Metrik | Dev tur 0"))
+    assert head.rstrip().endswith("| Bu rapor |")
+    for label in ("Tespit oranı", "Periyot eşleşme", "Sahte pozitif yakalama", "Gezegene yanlış SAHTE POZİTİF",
+                  "ŞÜPHESİ"):
+        assert any(label in l and l.count("|") == 4 for l in text.splitlines())
+    fp_line = next(l for l in text.splitlines() if l.startswith("| Sahte pozitif yakalama") and l.count("|") == 4)
+    cells = [c.strip() for c in fp_line.strip("|").split("|")]
+    assert cells[1] != cells[2]
+
+
+def test_report_without_compare_has_no_comparison_table(tmp_path):
+    t, r = _targets(), _results()
+    text = report.write_report(metrics.score(r, t), r, t, tmp_path, "X").read_text(encoding="utf-8")
+    assert "Dev tur" not in text and "Karşılaştırma" not in text
+
+
+def test_auc_rows_and_roc_are_captioned_as_detected_only(tmp_path):
+    t, r = _targets(), _results()
+    text = report.write_report(metrics.score(r, t), r, t, tmp_path, "X").read_text(encoding="utf-8")
+    n_det = int(report._merge(r, t)["detected"].sum())
+    assert f"yalnız tespit edilen hedefler, n={n_det}" in next(l for l in text.splitlines() if l.startswith("| ML AUC (fiziksel"))
+    assert f"yalnız tespit edilen hedefler, n={n_det}" in next(l for l in text.splitlines() if l.startswith("![ROC"))
+
+
+def test_wrong_period_that_is_other_koi_of_same_star_is_named(tmp_path):
+    t, r = _targets(), _results()
+    t.loc[t.kepid == 2, "other_koi_periods"] = "7.7;30.0"  # K2.01 bulunan 7.7 g: aynı yıldızın başka KOI'si
+    text = report.write_report(metrics.score(r, t), r, t, tmp_path, "X").read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if l.startswith("- `K2.01`"))
+    assert "başka KOI" in line and "7.7" in line
+    # başka KOI olmayan yanlış periyot sade kalır
+    t2 = _targets()
+    text2 = report.write_report(metrics.score(r, t2), r, t2, tmp_path, "X").read_text(encoding="utf-8")
+    assert "başka KOI" not in next(l for l in text2.splitlines() if l.startswith("- `K2.01`"))
+
+
+def test_limitations_mention_per_star_target_choice(tmp_path):
+    t, r = _targets(), _results()
+    text = report.write_report(metrics.score(r, t), r, t, tmp_path, "X").read_text(encoding="utf-8")
+    assert "CANDIDATE" in text.split("## Sınırlamalar")[1]
+
+
+def test_cli_accepts_provenance_and_repeatable_compare(tmp_path):
+    import json
+    t, r = _targets(), _results()
+    tp = tmp_path / "t.csv"
+    t.to_csv(tp, index=False)
+    paths = []
+    for name in ("a", "b", "main"):
+        p = tmp_path / f"{name}.jsonl"
+        p.write_text("\n".join(json.dumps(x, default=str) for x in r.to_dict("records")), encoding="utf-8")
+        paths.append(p)
+    out = tmp_path / "out"
+    rc = report.main(["--results", str(paths[2]), "--targets", str(tp), "--out", str(out), "--title", "T",
+                      "--provenance", "P-yazısı", "--compare", f"Tur A={paths[0]}", "--compare", f"Tur B={paths[1]}"])
+    assert rc == 0
+    text = (out / "rapor.md").read_text(encoding="utf-8")
+    assert "P-yazısı" in text and "| Metrik | Tur A | Tur B |" in text

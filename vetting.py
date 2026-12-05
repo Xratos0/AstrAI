@@ -7,7 +7,9 @@ istatistiksel doğrulama gibi bağımsız gözlemler gerektirir.
 
 SNR_STRONG = 10.0
 # Aşağıdaki üç eşik ölçüt yıldızları hariç KOI kataloğunda (2597 onaylı / 4755 FP) bağımsız doğrulandı:
-# bölgedeki sinyallerin ≥ %98'i FP, kaybedilen onaylı gezegen ≤ %0.4 (a/R* için fiziksel gerekçe).
+# bölgedeki sinyallerin ≥ %98'i FP, kaybedilen onaylı gezegen ≤ %0.4. a/R* için katalog `koi_dor` ile:
+# < 1.5 bölgesinde 455 KOI = 454 FP + 1 onaylı (%99.8 FP; kayıp 1/2597 = %0.04); < 2.0'de 742 FP + 6 onaylı.
+# Uyarı: `koi_dor` NASA'nın uydurmasıdır, bizim yoğunluk önselli MCMC tahmincimiz değil; eşiği doğrular, tahmincimizi değil.
 MAX_PLANET_RADIUS_EARTH = 25.0   # ~2.2 R_Jüpiter; en şişkin sıcak Jüpiterler (~2 R_J) bunun altında
 KEPLER_YEAR_BAND = (330.0, 400.0)  # Kepler'in Güneş yörüngesi 372.5 g: yıllık sistematikler (sıcaklık, odak)
 MIN_A_RS = 1.5                   # a/R* < 1.5: yörünge yıldız yüzeyini sıyırır, gezegen gelgitle parçalanır

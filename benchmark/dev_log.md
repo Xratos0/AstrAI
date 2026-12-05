@@ -189,9 +189,9 @@ Teşhisler:
   K02356.01 (+%119), K04371.01 (+%83), K02145.01 (+%48), K03791.01 (+%40). Hiçbiri `star_is_fallback`.
 - Teşhis (hipotez): derinlik ve Rp/R* iyi (medyan %0.5, 0/50 > %30) iken rp_earth bozuk olduğundan fark büyük
   olasılıkla kullandığımız yıldız yarıçapı ile katalog yarıçapı arasındadır, fotometriden değil. Yıldız yarıçapları
-  henüz karşılaştırılmadı. SNR ile ilişki yok (K04371: 19.6, K03791: 228). b_abs_err medyanı 0.23 (b katalogdan sapar).
-  yüksek (K03791: 228) hedefler karışık, SNR ile ilgisi yok. Ayrıca b_abs_err medyanı 0.23: etki parametresi b
-  katalogdan ~0.23 farklı, bu da süre/derinlik hatalarında ikincil katkı olabilir.
+  henüz karşılaştırılmadı. SNR ile ilişki yok: düşük (K04371: 19.6) ve yüksek (K03791: 228) SNR'li hedefler
+  karışık. Ayrıca b_abs_err medyanı 0.23: etki parametresi b katalogdan ~0.23 farklı, bu da süre/derinlik
+  hatalarında ikincil katkı olabilir.
 
 **F. impact_b_err.** Tespit edilen 86 satırda impact_b_err sıfır veya eksik olan 0 satır (periyot eşleşen 50
 gezegende de 0). Yani hata çubukları üretiliyor (MCMC çalışıyor); b için dejenere bir "0" sorunu yok.
@@ -271,7 +271,12 @@ kataloğunda (2597 onaylı / 4755 FP) sınandı:
 |---|---|---|
 | 330 < P < 400 g (yalnız Kepler) | 0.98 (228/232) | 0.2 % (4/2597) |
 | Yarıçap > 25 R⊕ (önce 30) | 0.99 (1756/1767) | 0.4 % (11/2597) |
-| Uydurulan a/R* < 1.5 | katalogda a/R* yok; fiziksel gerekçe: gezegen gelgitle parçalanır, en kısa periyotlu gezegenlerde a/R* ≈ 2–3 | — |
+| a/R* < 1.5 (katalog `koi_dor`) | 0.998 (454/455) | 0.04 % (1/2597) |
+
+a/R* kuralı için kanıt: kümülatif tabloda `koi_dor` (a/R*) sütunu var (ölçüt yıldızları hariç 7094 KOI'de dolu).
+`koi_dor < 1.5` bölgesi 455 KOI = 454 FP + 1 onaylı; `koi_dor < 2.0` bölgesi 748 KOI = 742 FP + 6 onaylı. Fiziksel gerekçe:
+gezegen gelgitle parçalanır, en kısa periyotlu gezegenlerde a/R* ≈ 2–3. Uyarı: `koi_dor` NASA'nın kendi uydurmasıdır,
+bizim yoğunluk önselli MCMC tahmincimiz değildir; bu sayı eşiği doğrular, tahmincimizi değil.
 
 Üçü de SAHTE POZİTİF ŞÜPHESİ üretir (tam SAHTE POZİTİF değil). Yalnızca karar kuralları değiştiği için tur 2,
 tur 1'in ölçümlerine `python -m benchmark.rescore` ile uygulanarak birebir puanlandı (tutarlılık testi:
@@ -299,7 +304,9 @@ Kepler-22 b dahil 7); gezegenlere tek-çift/ikincil yanlış alarmı (5) için g
 Tespit (onaylı) 0.933, periyot 0.929, FP yakalama **0.750** (ss 0.92, co 0.58, nt 0.78, ec 0.67), gezegene
 yanlış SAHTE POZİTİF 0.067, gezegene ŞÜPHE 0.017 (K01439.01: P = 394.6 g, Kepler yörünge yılı bandı — katalogda
 öngörülen %0.2'lik kaybın örneği), stop_rule_met **true**. Dev ile test FP yakalaması arasındaki fark (0.60 / 0.75)
-40'ar FP'lik örneklemde ~±0.07 belirsizlik içinde büyük ölçüde örneklem farkıdır. Rapor: `benchmark/rapor/rapor.md`.
+40'ar FP'lik örneklemde ~±0.07 belirsizlik içinde büyük ölçüde örneklem farkıdır. Rapor: `benchmark/rapor/rapor.md`; ham sonuçlar `benchmark/rapor/data/test.jsonl` ve `dev_r2.jsonl` (commit'li kopya).
 
 Disk denetimi (2026-12-05): benchmark/cache 87 MB, benchmark/results < 1 MB, ~/.cache/lightkurve 488 MB
-(uygulamanın ve canlı testlerin paylaşılan lightkurve önbelleği) — toplam < 1 GB.
+(uygulamanın ve canlı testlerin paylaşılan lightkurve önbelleği) — toplam < 1 GB. Kontrolcünün çevrimdışı prototip betiklerinden kalan geçici artıklar (245 MB) 2026-12-05'te
+bulunup silindi; dal kodu artık dosya bırakmaz. Canlı test takımı (0fc8b3f sonrası): 5 geçti, 1 xfail
+(Kepler-22, beklenen), 9 dk 12 sn.

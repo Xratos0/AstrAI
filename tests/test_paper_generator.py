@@ -54,3 +54,19 @@ def test_paper_flags_assumed_stellar_parameters(tmp_path):
     generate_pdf_report("X", TRANSIT, star, ML, str(tmp_path), verdict=VERDICT)
     tex = Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
     assert "assumed" in tex.lower()
+
+
+def _tex_for(tmp_path, star):
+    generate_pdf_report("Kepler-8", TRANSIT, star, ML, str(tmp_path), verdict=VERDICT)
+    return Path(tmp_path, "AstrAI_Research_Note.tex").read_text(encoding="utf-8")
+
+
+def test_stellar_intro_names_tic_when_parameters_came_from_tic(tmp_path):
+    tex = _tex_for(tmp_path, {**STAR, "source": "TESS Input Catalog (TIC 123)"})
+    assert "TESS Input Catalog" in tex
+    assert "composite catalog" not in tex
+
+
+def test_stellar_intro_names_exoplanet_archive_for_pscomppars(tmp_path):
+    tex = _tex_for(tmp_path, {**STAR, "source": "NASA Exoplanet Archive (Kepler-8)"})
+    assert "NASA Exoplanet Archive composite catalog" in tex

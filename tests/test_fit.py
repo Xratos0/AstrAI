@@ -112,3 +112,31 @@ def test_fit_is_fast_when_folded_transit_contains_tens_of_thousands_of_points():
     assert elapsed < 90, f"uydurma çok yavaş: {elapsed:.0f} s"
     assert fit["rp_rs"] == pytest.approx(0.1, rel=0.05)
     assert 0 < fit["depth_err_plus"] < 0.1 * fit["depth"]
+
+
+def test_inclination_central_value_is_posterior_median_so_interval_brackets_it(monkeypatch):
+    """inclination_deg, hata çubuklarının merkezi olan i50 olmalı (arccos(medyan b / medyan a) değil)."""
+    rng = np.random.default_rng(3)
+    n = 400
+    b_s = rng.uniform(0.0, 0.95, n)
+    a_s = 4.0 + 12.0 * b_s ** 2  # b ile a ilişkili: medyan(b)/medyan(a) != medyan(b/a)
+    chain = np.column_stack([rng.normal(0, 1e-4, n), np.full(n, 0.1), b_s, np.log(a_s), np.zeros(n)])
+    i50 = float(np.percentile(np.degrees(np.arccos(np.clip(b_s / a_s, 0, 1))), 50))
+    old = float(np.degrees(np.arccos(np.median(b_s) / np.median(a_s))))
+    assert abs(i50 - old) > 0.05  # test gerçekten ayırt edici
+
+    class FakeSampler:
+        def __init__(self, *a, **k):
+            self.acceptance_fraction = np.array([0.3])
+
+        def run_mcmc(self, *a, **k):
+            pass
+
+        def get_chain(self, **k):
+            return chain
+
+    monkeypatch.setattr(ta.emcee, "EnsembleSampler", FakeSampler)
+    t, f, dur, u1, u2 = _physical_case()
+    fit = ta.fit_transit(t, f, period=3.0, duration_guess=dur * 1.6, depth_guess=0.012,
+                         stellar=SUN, u1=u1, u2=u2, seed=1)
+    assert fit["inclination_deg"] == pytest.approx(i50)
