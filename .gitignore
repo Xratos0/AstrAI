@@ -6,6 +6,8 @@ __pycache__/
 observations/
 *.pdf
 *.tex
+!demo/**/*.pdf
+!demo/**/*.tex
 .pytest_cache/
 benchmark/results/
 benchmark/cache/
