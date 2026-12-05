@@ -1,0 +1,214 @@
+# AstrAI: Autonomous Multi-Agent Exoplanet Transit Analysis Lab
+
+🇹🇷 Türkçe: [README.md](README.md) · Technical write-up: [docs/benchmark-writeup.md](docs/benchmark-writeup.md)
+
+[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![ML](https://img.shields.io/badge/ML-XGBoost%2096.8%25%20AUC%20(KOI)-brightgreen.svg)](https://xgboost.readthedocs.io/)
+[![Benchmark](https://img.shields.io/badge/Blind%20test-93%25%20period%20%7C%2073%25%20FP%20caught-informational.svg)](benchmark/rapor/rapor.md)
+[![XAI](https://img.shields.io/badge/XAI-SHAP%20Explainability-blueviolet.svg)](https://shap.readthedocs.io/)
+[![Reasoning](https://img.shields.io/badge/Reasoning-Gemini%20Multi--Agent-orange.svg)](https://ai.google.dev/)
+[![Data](https://img.shields.io/badge/Data-NASA%20MAST%20%26%20ESA%20Gaia-red.svg)](https://mast.stsci.edu/)
+
+AstrAI is an end-to-end pipeline for exoplanet transit analysis. It takes photometric time series from NASA's Kepler and TESS missions, finds periodic transits with Box Least Squares (BLS), runs false-positive tests, fits the transit with Bayesian MCMC, scores the signal with an XGBoost classifier (with SHAP explanations), and lets a three-agent Gemini panel explain the result.
+
+Two design choices matter more than the feature list:
+
+- **The verdict is rule-based.** The final status comes from [`vetting.py`](vetting.py), not from a language model. Gemini only explains the decision after it has been made.
+- **It is measured.** A 200-target blind benchmark with a held-out test half tells you how often the pipeline is right and where it fails (see [Benchmark results](#-benchmark-results-blind-test)).
+
+AstrAI outputs *candidates* and *suspected false positives*. It never declares a planet "confirmed" or "validated"; that requires independent observations.
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart TD
+    A[Target, e.g. Kepler-7] --> B[Catalog Engine: NASA TAP & ESA Gaia]
+    B --> C[Transit Analyzer: Lightkurve & BLS periodogram]
+    C --> D1[Difference-image centroid test]
+    C --> D2[Odd-even transit depth test]
+    C --> E[Bayesian MCMC: emcee & corner plots]
+    E --> F[JWST feasibility & atmospheric scale height]
+    C & B --> G[ML validator: XGBoost & SHAP]
+    C & D1 & D2 & E & G --> R[Rule-based vetting: vetting.py]
+    R --> H[Astro Agent: 3-agent Gemini panel explains the verdict]
+    C & E --> V[Visualizer: Plotly light curve & 3D orbit]
+    H & G & E --> I[Paper generator: AAS LaTeX & ReportLab PDF]
+    I & V --> J[Gradio dashboard & downloadable reports]
+```
+
+---
+
+## 🚀 Capabilities
+
+1. **Autonomous NASA photometry.** Queries MAST for Kepler and TESS data, stitches multiple quarters or sectors, filters outliers, and runs a BLS period search.
+2. **False-positive vetting.**
+   - *Difference-image centroid test* (the method used by the Kepler Data Validation pipeline): compares in-transit and out-of-transit pixel images from target pixel files and flags signals whose source is offset from the target.
+   - *Odd-even test:* compares odd and even transit depths to catch eclipsing binaries, with an error floor based on the scatter of per-transit depths.
+   - *Secondary eclipse test* at phase 0.5.
+   - *Physical plausibility rules* (Kepler orbital-year period band, a/R\* < 1.5, radius > 25 R⊕), each validated on the KOI catalog (see below).
+3. **Bayesian MCMC.** `emcee` posteriors for depth, duration, impact parameter and mid-time (16/50/84 percentiles) and corner plots.
+4. **Explainable ML.** An XGBoost classifier trained on the KOI catalog with SHAP plots showing which physical features drove the score. The production model uses physical features only (no SNR); see [Why XGBoost?](#-why-xgboost-a-measured-comparison).
+5. **Three-agent panel.** An astrophysics theorist (orbit, equilibrium temperature, JWST transmission spectroscopy), a skeptical auditor (centroid, odd-even, instrumental artifacts), and a chief referee who synthesises both with the ML output. They explain; they do not decide.
+6. **Interactive visuals.** Zoomable two-panel Plotly light curve with residuals, and a WebGL 3D orbit viewer driven by the measured inclination and semi-major axis.
+7. **Report generation.** AAS-format LaTeX (Overleaf-compatible) and a PDF research note.
+
+---
+
+## 💻 Installation and usage
+
+### 1. Local environment
+
+```bash
+git clone <repository-url>
+cd AstrAI
+
+python -m venv .venv
+# Windows:
+.venv\Scripts\activate
+# Linux/macOS:
+source .venv/bin/activate
+
+pip install -r requirements.txt
+
+cp .env.example .env
+# edit .env and set GEMINI_API_KEY
+
+python test_connection.py     # connectivity / model health check
+python app.py                 # starts the Gradio UI
+```
+
+### 2. Docker and Docker Compose
+
+```bash
+cp .env.example .env          # then add your API key
+docker compose up --build -d
+# open http://localhost:7860
+```
+
+---
+
+## ⚙️ Environment variables (`.env`)
+
+| Variable | Description |
+| :--- | :--- |
+| `GEMINI_API_KEY` | A valid Gemini API key from Google AI Studio. |
+| `GEMINI_MODELS` | Optional comma-separated model order. If empty, `astro_agent.DEFAULT_MODELS` is used. Models that return 404 are skipped for the rest of the session. |
+| `ASTRAI_MAX_SEGMENTS` | Maximum number of Kepler quarters / TESS sectors to download (default: 20). |
+| `ASTRAI_AFFILIATION` | Affiliation printed on PDF/LaTeX reports. If empty, none is printed. |
+| `GRADIO_SHARE` | `true` opens a public tunnel link (default: `false`). |
+
+---
+
+## 🧭 Decision logic
+
+`vetting.py` assigns the final status. Status strings are in Turkish in the code and output; English glosses are given here.
+
+| Status | Condition |
+| :--- | :--- |
+| `SİNYAL YOK` (no signal) | BLS depth SNR < 7.1, or too few transits (at least 2 for short periods, at least 3 above 20 days) |
+| `SAHTE POZİTİF` (false positive) | Odd-even depth difference (>= 3 sigma), or a secondary eclipse at phase 0.5 (>= 3 sigma and >= 10% of the primary) |
+| `SAHTE POZİTİF ŞÜPHESİ` (suspected false positive) | Difference-image offset (> 1.5" and z > 5), radius > 25 R⊕, Kepler orbital-year band (330–400 d), or fitted a/R\* < 1.5 |
+| `ADAY` (candidate) | A test could not be run, SNR < 10, or ML planet probability < 50% |
+| `KUVVETLİ ADAY` (strong candidate) | All tests clean, SNR >= 10, ML favors a planet |
+| `BİLİNEN GEZEGEN` (known planet) | Period matches a planet in the NASA archive within 0.5% |
+
+No signal is ever declared a "confirmed planet" on its own; confirmation needs independent observations.
+
+---
+
+## 📊 Benchmark results (blind test)
+
+To measure how accurate the system is, I built a benchmark of 200 Kepler targets (`benchmark/`): 120 confirmed planets and 80 false positives, covering four false-positive types from the KOI catalog flags (`ss` stellar eclipse, `co` centroid offset, `nt` not transit-like, `ec` ephemeris match). The set is split in two: **dev** (100 targets) is used only for development and threshold selection; **test** (100 targets) is used at the end.
+
+The analysis is blind: no catalog period or known-planet lookup is used, stellar parameters come from TIC (not from the confirmed-planet table, which would leak the answer), and all benchmark stars are excluded from ML training. Light curves are downloaded, measured, and deleted; persistent disk use stays under 100 MB.
+
+| Metric | Dev round 0 (baseline) | Dev round 3 (final) | Test, first look (before A2) | **Test, second look (current code)** |
+|---|---|---|---|---|
+| Confirmed-planet detection | 88.3% | 88.3% | 93.3% [86–98] | **93.3%** [86–99] |
+| Period accuracy (among detected confirmed) | 94.3% | 94.3% | 92.9% [85–98] | **92.9%** [86–98] |
+| False-positive catch rate | 40.0% | 55.0% | 75.0% [61–87] | **72.5%** [58–86] |
+| Planets wrongly labelled `SAHTE POZİTİF` | 8.3% | 1.7% | 6.7% [2–13] | **5.0%** [0–11] |
+| Planets labelled `SAHTE POZİTİF ŞÜPHESİ` | 0.0% | 0.0% | 1.7% [0–5] | **1.7%** [0–5] |
+| Median error: depth / duration / radius | −0.4% / +1.2% / +3.8% | −0.3% / +1.4% / +3.8% | −0.4% / +0.9% / +3.0% | **−0.6% / +0.8% / +1.9%** |
+
+Brackets are 95% bootstrap confidence intervals. The stopping rule fixed in advance (period >= 90%, FP catch >= 70%, planets wrongly flagged FP <= 10%) was met on the test half at both looks; on dev, FP catch stayed at 55–60%. With only 40 false positives per half, the FP catch rate could plausibly be anywhere from 58% to 86%, so much of the dev/test gap is sampling noise.
+
+**The test half was used twice.** The first look was a single run after thresholds were chosen on dev (code 313fdca). After a final review and the A2 change (a per-transit error floor in the odd-even test, developed on dev only), the test half was re-run with the current code (1b5b4d5). The second look is therefore not a fully independent measurement. Both result files are in `benchmark/rapor/data/`.
+
+What changed during development (details in [`benchmark/dev_log.md`](benchmark/dev_log.md), story in [`docs/benchmark-writeup.md`](docs/benchmark-writeup.md)):
+
+- **Difference-image centroid test** (Kepler DV method). The light-curve centroid columns were not discriminating in crowded fields and never fired.
+- **Suspect rules validated on the KOI catalog**, independently of the benchmark: Kepler orbital-year band, a/R\* < 1.5, radius > 25 R⊕ (>= 98% of signals in each region are false positives; at most 0.4% of confirmed planets lost). For a/R\* the catalog's `koi_dor` column was used: 454 of 455 KOIs with `koi_dor < 1.5` are false positives, 1 is confirmed. `koi_dor` is NASA's own fit, not this project's MCMC estimate, so it validates the threshold, not the estimator.
+- **Parallel runner and download fixes:** a round dropped from about 3 hours to about 45 minutes.
+
+**Known weaknesses.** Some long-period planets, Kepler-22 b included, are missed. A few high-SNR planets trigger false alarms in the odd-even or secondary tests. 12.5% of false positives are never detected at all. The physical ML model reaches AUC 0.85 on the benchmark (versus 0.97 on the held-out KOI test split), because it is fed this pipeline's own, noisier measurements. The older model that includes SNR scored better on the blind sets (test AUC 0.90 vs 0.85; dev 0.863 vs 0.836), but SNR is an output of the Kepler pipeline rather than an independent physical feature, so the production model leaves it out. `catalog_engine._apply_tic` can leave unmatched fields at solar values while carrying a TIC label on a partial TIC hit (known, not fixed). With `--workers N`, peak temporary disk use during downloads is about N × 60–80 MB.
+
+Full report, plots, and named failures: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md). Raw results for reproducibility are in `benchmark/rapor/data/`: `test_v2.jsonl` (test, second look; the main result), `test.jsonl` (test, first look), `dev_r3.jsonl` and `dev_r2.jsonl`.
+
+```bash
+python -m benchmark.runner --split dev --out benchmark/results/dev.jsonl --workers 4
+python -m benchmark.metrics --results benchmark/results/dev.jsonl
+python -m benchmark.report  --results benchmark/results/dev.jsonl --out benchmark/rapor
+```
+
+---
+
+## 🤖 Why XGBoost? (a measured comparison)
+
+XGBoost was not assumed; it was compared (`python -m benchmark.model_compare`). Same 9 physical features (no SNR), 7,352 KOI-catalog signals with definite labels, 5-fold cross-validation grouped by star (signals of the same star never appear in both train and test). Extra check: 235 KOIs from the benchmark set were fully excluded from training and tested separately, using catalog features.
+
+| Model | CV ROC-AUC | Average precision | Benchmark KOIs AUC (n=235) | Time |
+|---|---|---|---|---|
+| **XGBoost (used)** | **0.965 ± 0.007** | 0.929 | 0.898 | 4 s |
+| HistGradientBoosting (LightGBM-style) | 0.964 ± 0.006 | 0.927 | 0.900 | 14 s |
+| Neural network (MLP, log features) | 0.963 ± 0.006 | 0.925 | 0.925 | 8 s |
+| Random Forest | 0.961 ± 0.007 | 0.924 | 0.886 | 12 s |
+| Logistic regression (log features) | 0.783 ± 0.008 | 0.569 | 0.788 | 2 s |
+
+- The tree ensembles and the neural network are statistically tied (differences are within fold-to-fold scatter). XGBoost was kept because it scored highest on cross-validation and was the fastest of the four near-tied models. The MLP's edge on the 235-KOI check is a single small set and close to its error margin.
+- Logistic regression falling far behind shows the problem is non-linear.
+- The real limit is the input, not the model: with catalog features the same stars give AUC about 0.90, but 0.85 when fed this pipeline's own measurements. Larger gains should come from better measurements (especially stellar radius) or from models that read the light curve itself (the AstroNet / ExoMiner family), not from swapping classifiers. In any case, the ML score does not make the final call; rule-based `vetting.py` does.
+
+---
+
+## 🧪 Tests
+
+```bash
+python -m pytest                      # offline unit + synthetic-data tests
+python -m pytest -m live              # real NASA/MAST data (needs network, slow)
+```
+
+---
+
+## 📁 Directory layout
+
+```
+AstrAI/
+├── app.py                  # Gradio UI and orchestration
+├── astro_agent.py          # 3-agent Gemini panel
+├── catalog_engine.py       # NASA TAP and ESA Gaia stellar-parameter queries
+├── transit_analyzer.py     # BLS, difference-image centroid, odd-even test, MCMC
+├── ml_validator.py         # XGBoost planet probability and SHAP analysis
+├── vetting.py              # Rule-based final status (SİNYAL YOK ... BİLİNEN GEZEGEN)
+├── tests/                  # pytest suite (synthetic + live)
+├── benchmark/              # blind benchmark: targets, runner, metrics, report, results
+├── docs/                   # benchmark write-up, design specs and plans
+├── visualizer.py           # Plotly light curves and 3D WebGL orbit viewer
+├── train_classifier.py     # Model training and validation script (9.5k+ KOIs)
+├── paper_generator.py      # AAS LaTeX and ReportLab PDF generator
+├── survey_engine.py        # Multi-target autonomous blind survey
+├── test_connection.py      # API and model health check
+├── requirements.txt        # Python dependencies
+├── Dockerfile              # Container definition
+├── docker-compose.yml      # Container service orchestration
+└── observations/           # Generated papers, plots, reports (git-ignored)
+```
+
+---
+
+## 📜 License
+
+Released under the [MIT License](LICENSE). Free for scientific and educational use.

@@ -1,5 +1,7 @@
 # 🪐 AstrAI: Autonomous Multi-Agent Exoplanet Validation & Characterization Laboratory
 
+🇬🇧 English: [README.en.md](README.en.md) · Technical write-up: [docs/benchmark-writeup.md](docs/benchmark-writeup.md)
+
 [![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![ML](https://img.shields.io/badge/ML-XGBoost%2096.8%25%20AUC%20(KOI)-brightgreen.svg)](https://xgboost.readthedocs.io/)
