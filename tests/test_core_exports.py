@@ -37,7 +37,7 @@ def test_analyze_exports_full_series_and_errors(res):
     assert _iki_pozitif(res["duration_hours_err"])
     assert res["secondary_sigma"] is None or isinstance(res["secondary_sigma"], float)
     assert res["secondary_depth_ppm"] is None or isinstance(res["secondary_depth_ppm"], float)
-    assert res["transit_duration_days"] == pytest.approx(res["transit_duration_hours"] / 24, rel=1e-3)
+    assert res["transit_duration_days"] == pytest.approx(res["transit_duration_hours"] / 24, abs=0.005 / 24 + 1e-9)  # saat 2 ondalığa yuvarlı
 
 
 def test_period_correction_info_key(res):
