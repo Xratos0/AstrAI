@@ -1,6 +1,6 @@
 # AstrAI web arayüzü — tasarım
 
-Tarih: 2026-12-05. Durum: kullanıcıyla yaklaşım (B) üzerinde anlaşıldı; uygulama **yeni bir oturumda** başlayacak.
+Tarih: 2026-12-05. Durum: yaklaşım (B) ve açık soruların cevapları kullanıcıyla kararlaştırıldı; uygulama planı yazılıyor.
 Repo: `C:\Users\bugra\Desktop\Tum Projeler\AstrAI`, dal `fix/astrai-dogrulama-duzeltmeleri` (yerel; push yok).
 
 ## Niyet ve neden
@@ -162,16 +162,19 @@ becerileriyle inşa sırasında verilir ve ekran görüntüsüyle doğrulanır.
   `analyze_segments` dizi dışa aktarımı canlı yolda, anahtarsız yedek yol). Portföy için 1. aşama tek başına yeterli
   olmalı.
 
-## Açık sorular (yeni oturumda kullanıcıya sorulacak; cevap ne inşa edildiğini değiştirir)
+## Açık soruların cevapları (kullanıcı, 2026-12-05, yeni oturum)
 
-1. **Demo paketlerini kim, ne zaman üretecek?** `scripts/build_demo.py` MAST indirmesi, hedef başına 1–3 dk analiz
-   ve Gemini kotası gerektiriyor. Kullanıcı kendi anahtarıyla bir kez çalıştırırsa demo paketleri dil modeli
-   açıklamasını içerir; çalıştırmazsa (ya da anahtarsız üretilirse) demoda o bölüm hiç görünmez. (İnşa eden betiği
-   hazırlar; çalıştırma anını kullanıcıyla planlar.)
-2. **Arayüz dili:** Claude'un önerisi İngilizce varsayılan + Türkçe seçeneği (portföy uluslararası okunacak; README
-   iki dilli). Alternatif: yalnız İngilizce ya da yalnız Türkçe.
-3. **Toplu tarama** arayüzde olsun mu, yoksa portföy için gereksiz mi?
-4. **Demo hedef listesi** yukarıdaki öneriyle uygun mu?
+1. **Demo paketleri:** Claude `scripts/build_demo.py`'yi hazırlayıp çalıştırır; kullanıcının `.env`'deki Gemini
+   anahtarı kullanılır (hedef başına bir çağrı). Demo paketleri dil modeli açıklamasını içerir.
+2. **Arayüz dili:** İngilizce varsayılan + Türkçe seçeneği.
+3. **Toplu tarama:** 1. aşamada yok; canlı modla birlikte 2. aşamada düşünülür.
+4. **Demo hedefleri:** önerilen liste onaylandı (Kepler-10, Kepler-7, Kepler-22 b, KOI-754, K08030.01, bir ADAY).
+   Analizde beklenmedik sonuç veren olursa benzeriyle değiştirilir ve kullanıcıya söylenir.
+   **Plan sırasında yapılan değişiklik:** K08030.01 (KIC 10730250) güncel kodda (dev tur 5) fark görüntüsüyle
+   yakalanmıyor (ofset 0.50″, z = 0.64) ve ADAY çıkıyor. Bu yüzden komşu kaynak örneği olarak **KOI-1811.01
+   (KIC 3966262)** alınır (dev tur 5: fark görüntüsü ofseti 4.3″, z = 35, SAHTE POZİTİF ŞÜPHESİ). K08030.01 ise
+   listede **ADAY örneği** olarak kalır (katalogda sahte pozitif, sistem ADAY diyor: sınırı dürüstçe gösterir).
+   Normal modda onaylı gezegenler BİLİNEN GEZEGEN olacağı için ADAY örneği onaylı bir gezegen olamaz.
 
 ## İnşa edene bırakılanlar
 
