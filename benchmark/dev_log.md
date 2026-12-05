@@ -342,3 +342,33 @@ A2 ve son inceleme düzeltmelerinden sonra test yarısı kullanıcı kararıyla 
 stop_rule_met true. Değişen statüler: K03683.01 (onaylı) SAHTE POZİTİF → KUVVETLİ ADAY; K08051.01 (FP) SAHTE POZİTİF →
 ADAY; 4 FP SAHTE POZİTİF → ŞÜPHESİ (yakalanmış sayılır); 2 onaylı ADAY → KUVVETLİ ADAY. Test yarısı iki kez
 kullanıldığı için bu ikinci bakış bağımsız bir ölçüm değildir; ilk bakış `benchmark/rapor/data/test.jsonl`'de korunuyor.
+
+## Tur 4: fiziksel geçiş süresi sınırı (Kepler-22 b) (`dev_r4.jsonl`, commit 3482ec2)
+
+**Teşhis (önbellekten adım adım arama).** Kepler-22 b'nin 4 geçişi (~430 ppm, 7.6 sa) veride temiz. Ama t ≈ 571–575,
+1581, 622, 1136, 1310–1324 civarında 1–3 gün süren, 300–1200 ppm derinliğinde tekil sistematikler BLS'i ele
+geçiriyordu (P = 503–735 g, süre 26–38 sa adaylar); tekil olay vetosu 4 turda yalnızca birer olay maskeledi ve 4. turda
+P = 18.1 g adayının "en güçlü olayı" olarak **gerçek** bir geçişi (t = 423.6) maskeledi.
+
+**Değişiklik.** Yıldız parametresi varken (Güneş varsayımı değilse) `max_event_duration` = 1.5 × aranan en uzun
+periyottaki merkezi geçiş süresi (Kepler-22: 23.2 sa). `long_event_mask`: saatlik bloklarda her merkez × kutu süresi
+için düşüş anlamlılığı; en anlamlıdan başlayarak çakışmayan olaylar seçilir; en iyi uyan kutusu sınırdan uzun olan
+olay aramadan çıkarılır. Gerçek geçişe en iyi kendi süresindeki kutu uyar (Kepler-22'nin 4 geçişi: 6–8 sa → korunur).
+Sentetik testler: sınır olmadan yanlış P = 649.6 g, sınırla 290 g; dev yıldızda 30+ saatlik gerçek geçiş maskelenmez.
+
+| Metrik | Tur 3 | Tur 4 |
+|---|---|---|
+| detection_rate_confirmed | 0.883 [0.80, 0.96] | **0.950 [0.89, 1.00]** |
+| period_match_rate | 0.943 | 0.930 |
+| fp_caught_rate | 0.550 | 0.550 |
+| planet_false_fp_rate | 0.017 | 0.017 |
+| planet_suspect_rate | 0.000 | 0.017 |
+| stop_rule_met | false | false |
+
+Değişen statüler: K00087.01 (Kepler-22 b) SİNYAL YOK → ADAY, P = 289.860 (katalog 289.864); K02482.01 → KUVVETLİ ADAY,
+P = 45.090; K04015.01 → KUVVETLİ ADAY, P = 133.302; K07016.01 → SAHTE POZİTİF ŞÜPHESİ, P = 394.77 (katalog 384.85:
+yanlış periyot, Kepler yörünge yılı kuralına takıldı); K05969.01 (FP) SİNYAL YOK → ADAY (yanlış P; FP yakalama oranı
+değişmez çünkü SİNYAL YOK zaten yakalanmış sayılmıyordu). Diğer 95 hedefin statüsü ve periyodu değişmedi.
+Hâlâ kaçan onaylılar: K02525.01 (57.3 g), K04506.01 (5.6 g), K05581.01 (374.9 g).
+Canlı test: Kepler-22 artık BİLİNEN GEZEGEN (xfail kaldırıldı; 1 passed, 3 dk 59 sn). Test yarısı bu değişiklik için
+yeniden çalıştırılmadı (üçüncü bakış olurdu).

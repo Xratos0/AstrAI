@@ -11,10 +11,7 @@ CASES = [
     ("Kepler-10", 0.837491, {"BİLİNEN GEZEGEN"}),
     ("Kepler-8", 3.52254, {"BİLİNEN GEZEGEN"}),
     ("Kepler-7", 4.885525, {"BİLİNEN GEZEGEN"}),          # eskiden P/2 (2.443) bulunuyordu
-    pytest.param("Kepler-22", 289.8638, {"BİLİNEN GEZEGEN"}, marks=pytest.mark.xfail(
-        reason="AÇIK: t=572.7 ve 1580.8'deki 1.6 günlük sistematik düşüşler hassaslaştırmayı ele geçiriyor; "
-               "fiziksel süre sınırı + arama öncesi tekil olay temizliği gerekli (2026-12-04 teşhisi)",
-        strict=False)),
+    ("Kepler-22", 289.8638, {"BİLİNEN GEZEGEN"}),        # 1-3 günlük sistematikler aramadan önce maskeleniyor
     ("KIC 10848459", 1.73695, {"SAHTE POZİTİF", "SAHTE POZİTİF ŞÜPHESİ", "ADAY"}),  # KOI-754.01, bilinen örten çift
 ]
 

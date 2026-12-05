@@ -163,8 +163,12 @@ Geliştirme sırasında yapılanlar (ayrıntı: [`benchmark/dev_log.md`](benchma
   `< 2.0`'de 742 FP, 6 onaylı. `koi_dor` NASA'nın uydurmasıdır, bizim yoğunluk önselli MCMC tahmincimiz değildir;
   bu eşiği doğrular, tahmincimizi değil.
 - Paralel çalıştırıcı ve indirme düzeltmeleri: bir tur ~3 saatten ~45 dakikaya.
+- **Fiziksel geçiş süresi sınırı (Kepler-22 b)**: yıldız parametresi varken, aranan en uzun periyottaki merkezi
+  geçişten (×1.5) uzun tekil düşüşler aramadan önce maskelenir. Dev'de (tur 4, yalnız dev'de ölçüldü) onaylı gezegen
+  tespiti %88.3 → %95.0; Kepler-22 b, K02482.01, K04015.01 ve K07016.01 artık bulunuyor; Kepler-22 canlı testte
+  BİLİNEN GEZEGEN. Test yarısı bu değişiklik için yeniden çalıştırılmadı.
 
-Bilinen zayıflıklar: Kepler-22 b dahil uzun periyotlu bazı gezegenler kaçırılıyor; yüksek SNR'li bazı gezegenlerde
+Bilinen zayıflıklar: dev'de 3 onaylı gezegen hâlâ kaçıyor (K02525.01, K04506.01, K05581.01); yüksek SNR'li bazı gezegenlerde
 tek-çift/ikincil testi yanlış alarm veriyor; FP'lerin %12.5'i hiç tespit edilmiyor; fiziksel ML modelinin ölçüt
 AUC'si 0.85 (KOI test kümesindeki 0.97'nin altında — kendi ölçtüğümüz parametrelerle beslendiği için). SNR'li eski
 model kör kümelerde fiziksel modelden iyi çıktı (test AUC 0.90 / 0.85; dev 0.863 / 0.836): SNR Kepler hattının kendi
