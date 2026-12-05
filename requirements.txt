@@ -16,3 +16,5 @@ reportlab
 joblib
 plotly
 shap
+fastapi
+uvicorn
