@@ -67,7 +67,7 @@ web/                          Next.js uygulaması
 
 ---
 
-### Görev 1: Yapısal karar testleri (`vetting_checks`)
+### Task 1: Yapısal karar testleri (`vetting_checks`)
 
 **Files:**
 - Modify: `vetting.py`
@@ -140,7 +140,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 2: Çekirdekten arayüzün ihtiyaç duyduğu dışa aktarımlar
+### Task 2: Çekirdekten arayüzün ihtiyaç duyduğu dışa aktarımlar
 
 **Files:**
 - Modify: `transit_analyzer.py` (`fit_transit` dönüşü ~246; `analyze_segments` tespit dönüşü ~1429 ve SİNYAL YOK dönüşü ~1241)
@@ -166,7 +166,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 3: Analiz paketi (`api/package.py`)
+### Task 3: Analiz paketi (`api/package.py`)
 
 **Files:**
 - Create: `api/__init__.py`, `api/package.py`
@@ -212,7 +212,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 4: Demo üretim betiği (`scripts/build_demo.py`)
+### Task 4: Demo üretim betiği (`scripts/build_demo.py`)
 
 **Files:**
 - Create: `scripts/build_demo.py`, `demo/index.json` (betik yazar)
@@ -248,7 +248,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 5: Ölçüt özeti (`demo/benchmark.json`)
+### Task 5: Ölçüt özeti (`demo/benchmark.json`)
 
 **Files:**
 - Copy: `benchmark/results/dev_r0.jsonl` → `benchmark/rapor/data/dev_r0.jsonl` (62 KB; tur 0, şu an yalnız git dışında)
@@ -281,7 +281,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 6: FastAPI servisi (`api/main.py`)
+### Task 6: FastAPI servisi (`api/main.py`)
 
 **Files:**
 - Create: `api/main.py`
@@ -309,7 +309,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 7: Next.js iskeleti, tasarım dili, dil desteği, API istemcisi
+### Task 7: Next.js iskeleti, tasarım dili, dil desteği, API istemcisi
 
 **Files:**
 - Create: `web/` (create-next-app: TypeScript, App Router, Tailwind, ESLint, `src/` yok), `web/components.json` (shadcn init), `web/lib/{types,api,format}.ts`, `web/lib/i18n/{index,en,tr}.ts`, `web/app/layout.tsx`, `web/app/(site)/layout.tsx`, `web/components/site-header.tsx`, `web/components/api-unavailable.tsx`, `web/vitest.config.ts`, `web/lib/*.test.ts`
@@ -337,7 +337,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 8: Hedef analizi sayfası — karar, testler, parametreler, yıldız, ML, dil modeli
+### Task 8: Hedef analizi sayfası — karar, testler, parametreler, yıldız, ML, dil modeli
 
 **Files:**
 - Create: `web/app/(site)/analysis/[slug]/page.tsx`, `web/app/(site)/page.tsx` (→ `/analysis/kepler-10`), `web/components/analysis/{target-picker,verdict-header,checks-list,params-table,star-card,ml-panel,llm-section,downloads}.tsx`, `web/lib/check-copy.ts`, testleri `web/components/analysis/*.test.tsx`
@@ -370,7 +370,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 9: Işık eğrisi grafikleri (uPlot)
+### Task 9: Işık eğrisi grafikleri (uPlot)
 
 **Files:**
 - Create: `web/components/charts/{uplot-chart,lightcurve-chart,folded-chart}.tsx`, `web/lib/chart-data.ts`, `web/lib/chart-data.test.ts`
@@ -391,7 +391,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 10: Ölçüt sonuçları ve Nasıl çalışır sayfaları
+### Task 10: Ölçüt sonuçları ve Nasıl çalışır sayfaları
 
 **Files:**
 - Create: `web/app/(site)/benchmark/page.tsx`, `web/components/benchmark/{kpi-grid,rounds-chart,period-accuracy-chart,targets-table,caveats}.tsx`, `web/app/(site)/how-it-works/page.tsx`, `web/components/pipeline-diagram.tsx`, testleri
@@ -414,7 +414,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 11: Demo paketlerini gerçek hatla üret
+### Task 11: Demo paketlerini gerçek hatla üret
 
 **Files:**
 - Create (betik üretir): `demo/<slug>/{package.json,note.pdf,note.tex}` × 6, `demo/index.json`
@@ -430,7 +430,7 @@ def test_tess_kepler_year_not_applicable():
 
 ---
 
-### Görev 12: Uçtan uca doğrulama, README
+### Task 12: Uçtan uca doğrulama, README
 
 **Files:**
 - Modify: `README.md`, `README.en.md` ("Web interface" bölümü + "Run locally" 3 adım + ekran görüntüleri)
