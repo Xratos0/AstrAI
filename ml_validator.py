@@ -125,6 +125,7 @@ def evaluate_exoplanet_signal(transit_data, stellar_data, output_dir=None, model
     shap_plot_path = None
     top_pos_features = []
     top_neg_features = []
+    raw_impacts = []  # arayüz için ham SHAP listesi (model özellik sırasıyla)
 
     try:
         sv = explainer(input_df)
@@ -143,6 +144,8 @@ def evaluate_exoplanet_signal(transit_data, stellar_data, output_dir=None, model
                 "shap": float(s_val)
             })
 
+        raw_impacts = [{"feature": f["feature"], "value": f["value"], "shap": f["shap"]}
+                       for f in feature_impacts]
         feature_impacts.sort(key=lambda x: x["shap"], reverse=True)
         top_pos = [f for f in feature_impacts if f["shap"] > 0][:3]
         top_neg = [f for f in feature_impacts if f["shap"] < 0][-3:]
@@ -186,7 +189,8 @@ def evaluate_exoplanet_signal(transit_data, stellar_data, output_dir=None, model
         "is_stellar_fallback": bool(stellar_data.get("is_fallback", False)),
         "shap_plot_path": shap_plot_path,
         "top_positive_features": top_pos_features,
-        "top_negative_features": top_neg_features
+        "top_negative_features": top_neg_features,
+        "feature_impacts": raw_impacts
     }
 
 

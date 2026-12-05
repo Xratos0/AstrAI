@@ -244,11 +244,20 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
     d16, d50, d84 = q(depth_s)
     inc_s = np.degrees(np.arccos(np.clip(b_s / a_s, 0, 1)))
     b16, b50, b84 = q(b_s)
+    k16, k50, k84 = q(k_s)
+    a16, a50, a84 = q(a_s)
+    u16, u50, u84 = q(dur_s)
     i16, i50, i84 = q(inc_s)
     med = {name: float(np.median(x)) for name, x in
            (("t0", t0_s), ("rp_rs", k_s), ("b", b_s), ("a_rs", a_s), ("duration", dur_s))}
     return {
         **med,
+        "rp_rs_err_plus": float(k84 - k50),
+        "rp_rs_err_minus": float(k50 - k16),
+        "a_rs_err_plus": float(a84 - a50),
+        "a_rs_err_minus": float(a50 - a16),
+        "duration_err_plus": float(u84 - u50),  # gün
+        "duration_err_minus": float(u50 - u16),
         "depth": float(d50),
         "depth_err_plus": float(d84 - d50),
         "depth_err_minus": float(d50 - d16),
@@ -772,6 +781,14 @@ def _is_harmonic(period, known_periods, tol=0.003):
     return False
 
 
+def _finite_series(lc):
+    """Işık eğrisinin sonlu (zaman, akı) çiftlerini float dizileri olarak döndürür."""
+    t = np.asarray(lc.time.value, dtype=float)
+    f = np.asarray(lc.flux.value, dtype=float)
+    ok = np.isfinite(t) & np.isfinite(f)
+    return t[ok], f[ok]
+
+
 def secondary_eclipse_test(time_vals, flux_vals, period, t0, duration):
     """Faz 0.5'te ikincil tutulma arar. Gezegen okültasyonları birincil derinliğin %10'undan çok küçüktür."""
     t = np.asarray(time_vals, dtype=float)
@@ -1250,6 +1267,8 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
             "best_candidate_period_days": round(best_period, 5) if np.isfinite(best_period) else None,
             "snr": round(search["snr"], 1),
             "n_transits": search["n_transits"],
+            "lc_t": _finite_series(flat_lc_init)[0],
+            "lc_f": _finite_series(flat_lc_init)[1],
             "plot_path": plot_filename,
             "output_dir": str(output_dir),
         }
@@ -1454,6 +1473,14 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         "centroid_z": centroid_z,
         "centroid_method": centroid_method,
         "centroid_error": centroid_error,
+        "rp_rs_err": [round(fit["rp_rs_err_minus"], 4), round(fit["rp_rs_err_plus"], 4)],
+        "a_rs_err": [round(fit["a_rs_err_minus"], 3), round(fit["a_rs_err_plus"], 3)],
+        "duration_hours_err": [round(fit["duration_err_minus"] * 24, 2), round(fit["duration_err_plus"] * 24, 2)],
+        "secondary_sigma": secondary.get("sigma"),
+        "secondary_depth_ppm": (float(secondary["depth"]) * 1e6) if secondary.get("depth") is not None else None,
+        "lc_t": _finite_series(flat_lc)[0],
+        "lc_f": _finite_series(flat_lc)[1],
+        "transit_duration_days": float(fit_dur),
         "t0": round(float(transit_time + fit_t0), 5),
         "a_rs": round(float(fit["a_rs"]), 3) if fit.get("a_rs") is not None else None,
         "a_rs_prior": round(float(fit["a_rs_prior"]), 3) if fit.get("a_rs_prior") is not None else None,
