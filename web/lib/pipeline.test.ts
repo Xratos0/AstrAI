@@ -21,7 +21,7 @@ describe("pipeline thresholds", () => {
         diffImageArcsec: 1.5,
         diffImageZ: 5,
       },
-      fit: { walkers: 32, steps: 1500 },
+      fit: { walkers: 32, steps: 1500, fastWalkers: 24, fastSteps: 600 },
       rules: { minARs: 1.5, maxRpEarth: 25, keplerYear: [330, 400], snrStrong: 10, mlProbCap: 50 },
     });
   });
@@ -45,6 +45,11 @@ describe("pipeline thresholds", () => {
     expect(src).toMatch(/^DIFF_IMAGE_Z_LIMIT = 5\.0\b/m);
     expect(src).toMatch(/if offset_arcsec > limit and z > DIFF_IMAGE_Z_LIMIT:/);
     expect(src).toMatch(/nwalkers=32, nsteps=1500,/);
+    expect(src).toMatch(/mcmc_kwargs = dict\(nwalkers=24, nsteps=600, burn=200\) if fast else \{\}/);
+  });
+
+  it("match the benchmark runner (fast mode)", () => {
+    expect(py("benchmark/runner.py")).toMatch(/analyze_segments\(segments, mission, target, stellar, fast=True,/);
   });
 
   it("match vetting.py", () => {

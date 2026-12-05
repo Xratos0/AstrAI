@@ -35,6 +35,8 @@ export function PeriodAccuracyChart({ rows }: { rows: readonly BenchmarkRow[] })
   const build = useMemo<BuildOptions>(() => {
     const finite = (a: readonly (number | null | undefined)[]) => a.filter((v): v is number => v != null && v > 0);
     const xs = finite(data[0]);
+    const xFirst = data[0][0];
+    const xLast = data[0][data[0].length - 1];
     const ys = [...finite(data[1]), ...finite(data[2])];
     const xMin = xs.length ? Math.min(...xs) / 1.5 : 0.5;
     const xMax = xs.length ? Math.max(...xs) * 1.5 : 1000;
@@ -44,7 +46,14 @@ export function PeriodAccuracyChart({ rows }: { rows: readonly BenchmarkRow[] })
 
     return (c: ChartColors) => ({
       scales: {
-        x: { time: false, distr: 3, range: [xMin, xMax] },
+        // A fixed [min, max] array would also override drag-zoom (uPlot re-ranges explicit x limits), so pad
+        // only the full extent and let a zoomed window through unchanged.
+        x: {
+          time: false,
+          distr: 3,
+          range: (_u: uPlot, min: number, max: number) =>
+            min == null || max == null || (min <= xFirst && max >= xLast) ? [xMin, xMax] : [min, max],
+        },
         y: { distr: 3, range: [yMin, yMax] },
       },
       axes: [

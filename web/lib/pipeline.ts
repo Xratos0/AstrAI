@@ -4,7 +4,8 @@
 //                        ODD_EVEN_SIGMA_LIMIT, SECONDARY_*, CENTROID_ARCSEC_LIMIT (+ 3σ literal),
 //                        DIFF_IMAGE_OFFSET_LIMIT, DIFF_IMAGE_Z_LIMIT, fit_transit defaults
 //   vetting.py:          MIN_A_RS, MAX_PLANET_RADIUS_EARTH, KEPLER_YEAR_BAND, SNR_STRONG, ML_PROB_CAP
-// Kepler values; TESS uses wider centroid limits.
+// Kepler values; TESS uses wider centroid limits. The benchmark runner calls analyze_segments(fast=True),
+// whose MCMC is shorter (fastWalkers x fastSteps).
 
 export const PIPELINE = {
   clean: { clipSigmaUpper: 4, windowDays: 1.8 },
@@ -18,6 +19,6 @@ export const PIPELINE = {
     diffImageArcsec: 1.5,
     diffImageZ: 5,
   },
-  fit: { walkers: 32, steps: 1500 },
+  fit: { walkers: 32, steps: 1500, fastWalkers: 24, fastSteps: 600 },
   rules: { minARs: 1.5, maxRpEarth: 25, keplerYear: [330, 400] as [number, number], snrStrong: 10, mlProbCap: 50 },
 };

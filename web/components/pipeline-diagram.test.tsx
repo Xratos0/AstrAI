@@ -34,6 +34,8 @@ describe("PipelineSteps", () => {
       "Secondary eclipse ≥ 3σ and ≥ 10% of the primary depth",
       "Light-curve centroid shift ≥ 0.4″ and ≥ 3σ (Kepler)",
       "Difference-image offset > 1.5″ and > 5σ (Kepler)",
+      "32 walkers × 1500 steps",
+      "Benchmark runs: 24 walkers × 600 steps (fast mode)",
       "a/R* < 1.5",
       "Rp > 25 R⊕",
       "330 d < P < 400 d (Kepler)",

@@ -31,7 +31,10 @@ function thresholds(dict: Dict, step: StepKey): string[] {
         fill(s.checks.lcCentroid, { arcsec: checks.lcCentroidArcsec, sigma: checks.lcCentroidSigma }),
       ];
     case "fit":
-      return [fill(s.fit.chain, { walkers: fit.walkers, steps: fit.steps })];
+      return [
+        fill(s.fit.chain, { walkers: fit.walkers, steps: fit.steps }),
+        fill(s.fit.benchmarkChain, { walkers: fit.fastWalkers, steps: fit.fastSteps }),
+      ];
     case "status":
       return [
         fill(s.status.aRs, { value: rules.minARs }),

@@ -319,7 +319,7 @@ export const en = {
         truth: "KOI catalogue class",
         status: "AstrAI status",
         period: "Period, found / catalogue (d)",
-        match: "Period",
+        match: "Period match",
         rp: "Rp, found / catalogue (R⊕)",
         snr: "SNR",
         centroid: "Centroid method",
@@ -378,6 +378,7 @@ export const en = {
         name: "MCMC fit",
         body: "An MCMC fit (emcee) of a limb-darkened transit model gives depth, radius ratio, impact parameter, a/R* and duration with uncertainties; a/R* is guided by a prior from the star's density.",
         chain: "{walkers} walkers × {steps} steps",
+        benchmarkChain: "Benchmark runs: {walkers} walkers × {steps} steps (fast mode)",
       },
       status: {
         name: "Rule-based status",

@@ -318,7 +318,7 @@ export const tr: Dict = {
         truth: "KOI kataloğu sınıfı",
         status: "AstrAI statüsü",
         period: "Periyot, bulunan / katalog (g)",
-        match: "Periyot",
+        match: "Periyot eşleşmesi",
         rp: "Rp, bulunan / katalog (R⊕)",
         snr: "SNR",
         centroid: "Centroid yöntemi",
@@ -377,6 +377,7 @@ export const tr: Dict = {
         name: "MCMC uydurma",
         body: "Kenar kararmalı bir geçiş modelinin MCMC (emcee) uydurması derinlik, yarıçap oranı, etki parametresi, a/R* ve süreyi hata paylarıyla verir; a/R* yıldız yoğunluğundan gelen bir önselle yönlendirilir.",
         chain: "{walkers} yürüyücü × {steps} adım",
+        benchmarkChain: "Ölçüt koşuları: {walkers} yürüyücü × {steps} adım (hızlı mod)",
       },
       status: {
         name: "Kural tabanlı statü",
