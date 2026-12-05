@@ -310,3 +310,26 @@ Disk denetimi (2026-12-05): benchmark/cache 87 MB, benchmark/results < 1 MB, ~/.
 (uygulamanın ve canlı testlerin paylaşılan lightkurve önbelleği) — toplam < 1 GB. Kontrolcünün çevrimdışı prototip betiklerinden kalan geçici artıklar (245 MB) 2026-12-05'te
 bulunup silindi; dal kodu artık dosya bırakmaz. Canlı test takımı (0fc8b3f sonrası): 5 geçti, 1 xfail
 (Kepler-22, beklenen), 9 dk 12 sn.
+
+## Tur 3 (son inceleme sonrası, A2): tek-çift testinde geçiş başına hata tabanı (`dev_r3.jsonl`, commit 1b5b4d5)
+
+**Teşhis.** Tur 2'de 5 onaylı gezegen SAHTE POZİTİF idi; 4'ü tek-çift testinden (K00139.01, K00302.01, K03398.02,
+K05475.01). Test hatayı yalnız beyaz gürültüden hesaplıyordu; yüksek SNR'de lekeler/TTV/kırmızı gürültü geçişten geçişe
+derinliği oynatır.
+
+**Değişiklik.** Hata = max(beyaz gürültü hatası, epok derinliklerinin standart hatası) (her iki paritede ≥ 3 epok varsa).
+3σ eşiği değişmedi. Bilinen sınır: sentetik denemede (40 tohum) yeni σ'nın RMS'i ~1.4 (beklenen 1) — hata tabanı
+gerçek saçılmayı biraz küçük tahmin ediyor.
+
+| Metrik | Tur 2 | Tur 3 |
+|---|---|---|
+| planet_false_fp_rate | 0.083 [0.017, 0.159] | **0.017 [0.000, 0.055]** |
+| fp_caught_rate | 0.600 [0.444, 0.750] | 0.550 [0.386, 0.711] |
+| fp_caught ss / co / nt / ec | 0.81 / 0.45 / 0.82 / 0.29 | 0.69 / 0.35 / 0.82 / 0.14 |
+| period_match_rate | 0.943 | 0.943 |
+| detection_rate_confirmed | 0.883 | 0.883 |
+| stop_rule_met | false | false |
+
+Değişen statüler: 4 onaylı gezegen SAHTE POZİTİF → aday (yukarıdaki dört). FP tarafında K01041.01 ve K03894.01 kaçtı
+(ADAY/KUVVETLİ ADAY); K03573.01, K04196.01, K06663.01, K07328.01 SAHTE POZİTİF → ŞÜPHESİ (yine yakalanmış sayılır).
+Değerlendirme: gezegenlere yanlış alarm 5 → 1, karşılığında 2 FP kaybı. Güven aralıkları örtüşüyor.
