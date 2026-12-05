@@ -152,7 +152,18 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
 
     # Hız için: geçiş içi noktaların hepsi + geçiş dışından örnek (en fazla 2000 nokta)
     near = np.abs(t) < 1.2 * duration_guess
-    if t.size > 2000:
+    w_fit = None  # nokta başına ağırlık (kutulanmış veride kutudaki nokta sayısı)
+    if np.sum(near) > 5000:
+        # Kısa periyot / uzun geçiş: katlanmış veride on binlerce geçiş-içi nokta. Hepsini fazda ince
+        # kutulara topla (kutu hatası σ/√n); kutu genişliği giriş süresinin ve pozlamanın çok altında
+        width = max(min(duration_guess / 100.0, exposure_time / 4.0 if exposure_time > 0 else 1.0), 2e-4)
+        idx = np.floor((t - t.min()) / width).astype(int)
+        n = np.bincount(idx)
+        keep = n > 0
+        t_fit = (np.bincount(idx, weights=t)[keep] / n[keep])
+        f_fit = (np.bincount(idx, weights=f)[keep] / n[keep])
+        w_fit = n[keep].astype(float)
+    elif t.size > 2000:
         far_idx = np.flatnonzero(~near)
         n_far = max(0, 2000 - int(np.sum(near)))
         far_keep = rng.choice(far_idx, size=min(n_far, far_idx.size), replace=False) if n_far else []
@@ -182,26 +193,36 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
                 and abs(f0 - 1.0) < 0.02):
             return -np.inf
         resid = (f_fit - model(theta, t_fit)) / sigma
-        return -0.5 * np.sum(resid ** 2) - 0.5 * ((ln_a - ln_a_exp) / sigma_ln_a) ** 2
+        chi2 = np.sum(resid ** 2) if w_fit is None else np.sum(w_fit * resid ** 2)
+        return -0.5 * chi2 - 0.5 * ((ln_a - ln_a_exp) / sigma_ln_a) ** 2
 
     # Başlangıç: birkaç b değerinden en iyisi
     from scipy.optimize import minimize
     k0 = float(np.clip(np.sqrt(max(depth_guess, 1e-6)), 0.005, 0.45))
+    # Katalog a/R* yörüngeyi yıldızın içine koyabilir (ör. dev yıldızda kısa periyot); başlangıç
+    # noktası yine de geçerli bölgede olmalı, yoksa optimizasyon ve yürüyücü kurulumu ilerleyemez
+    ln_a_start = max(ln_a_exp, float(np.log(1.5 + k0)))
     best = None
     for b0 in (0.1, 0.5, 0.8):
-        x0 = np.array([0.0, k0, b0, ln_a_exp, f0_guess])
+        x0 = np.array([0.0, k0, b0, ln_a_start, f0_guess])
         r = minimize(lambda th: -log_prob(th) if np.isfinite(log_prob(th)) else 1e25, x0, method="Nelder-Mead",
                      options={"maxiter": 4000, "xatol": 1e-7, "fatol": 1e-3})
         if best is None or r.fun < best.fun:
             best = r
     p0 = best.x
-    scale = np.array([1e-3, 0.02 * p0[1], 0.02, 0.02, 0.1 * sigma / np.sqrt(max(1, t_fit.size))])
+    scale = np.array([1e-3, 0.02 * p0[1], 0.02, 0.02, 0.1 * sigma / np.sqrt(max(1.0, t_fit.size if w_fit is None else float(w_fit.sum())))])
+    if not np.isfinite(log_prob(p0)):
+        raise ValueError("MCMC başlangıç noktası fiziksel sınırların dışında")
     pos = []
-    while len(pos) < nwalkers:
+    for _ in range(500 * nwalkers):  # üst sınır: geçersiz bölgede sonsuz döngüye girmesin
+        if len(pos) >= nwalkers:
+            break
         trial = p0 + scale * rng.standard_normal(5)
         trial[2] = abs(trial[2])
         if np.isfinite(log_prob(trial)):
             pos.append(trial)
+    if len(pos) < nwalkers:
+        raise ValueError(f"MCMC yürüyücüleri başlatılamadı ({len(pos)}/{nwalkers} geçerli nokta)")
 
     sampler = emcee.EnsembleSampler(nwalkers, 5, log_prob)
     sampler.run_mcmc(np.array(pos), nsteps, progress=False)

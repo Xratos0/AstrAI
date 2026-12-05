@@ -82,3 +82,33 @@ def test_fit_reports_b_uncertainty():
     assert fit["b_err_minus"] > 0 and fit["b_err_plus"] > 0
     assert fit["b"] - 3 * fit["b_err_minus"] <= 0.3 <= fit["b"] + 3 * fit["b_err_plus"]
     assert fit["inclination_err_minus"] > 0 and fit["inclination_err_plus"] > 0
+
+
+def test_fit_terminates_when_catalog_orbit_lies_inside_star():
+    """KIC 8179190 vakası: R* = 5.2 R_sun, P = 0.66 g -> katalog a/R* < 1. Uydurma sonsuz döngüye girmemeli."""
+    giant = {"teff_k": 6901.0, "radius_srad": 5.23, "mass_smass": 1.5, "logg": 3.2}
+    assert ta.a_over_rstar(0.66, giant["mass_smass"], giant["radius_srad"]) < 1.0
+    u1, u2 = ta.estimate_limb_darkening(giant["teff_k"])
+    rng = np.random.default_rng(2)
+    t = np.sort(rng.uniform(-0.2, 0.2, 2000))
+    f = ta.limb_darkened_transit_flux(t, 0.0, 0.03, 0.08, 0.3, u1, u2) + rng.normal(0, 2e-4, t.size)
+    fit = ta.fit_transit(t, f, period=0.66, duration_guess=0.08, depth_guess=9e-4, stellar=giant,
+                         u1=u1, u2=u2, seed=1, nwalkers=16, nsteps=200, burn=50)
+    assert np.isfinite(fit["rp_rs"])
+    assert fit["a_rs"] > 1.0
+
+
+def test_fit_is_fast_when_folded_transit_contains_tens_of_thousands_of_points():
+    """Kısa periyot + uzun geçiş: katlanmış veride ~40 bin geçiş-içi nokta. Tam MCMC makul sürede bitmeli."""
+    import time
+    t, f, dur, u1, u2 = _physical_case(noise=1e-3, seed=11)
+    rng = np.random.default_rng(12)
+    t = np.sort(rng.uniform(-0.3, 0.3, 60000))
+    f = ta.limb_darkened_transit_flux(t, 0.0, 0.1, dur, 0.3, u1, u2) + rng.normal(0, 1e-3, t.size)
+    t0 = time.time()
+    fit = ta.fit_transit(t, f, period=3.0, duration_guess=dur * 3, depth_guess=0.012, stellar=SUN,
+                         u1=u1, u2=u2, seed=3, exposure_time=29.4 / 1440.0)
+    elapsed = time.time() - t0
+    assert elapsed < 90, f"uydurma çok yavaş: {elapsed:.0f} s"
+    assert fit["rp_rs"] == pytest.approx(0.1, rel=0.05)
+    assert 0 < fit["depth_err_plus"] < 0.1 * fit["depth"]
