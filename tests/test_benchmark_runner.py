@@ -263,3 +263,21 @@ def test_diffimg_download_failure_not_cached(tmp_path, diffimg, monkeypatch):
     with pytest.raises(RuntimeError):
         prov(2.5, 131.5, 0.08)
     assert not (tmp_path / "KIC100_diffimg_v1.json").exists()
+
+
+def test_parallel_workers_write_each_target_once(tmp_path):
+    import bench_fake
+    out = tmp_path / "r.jsonl"
+    runner.run_benchmark(_csv(tmp_path, n=6), "dev", out, workers=3, target_fn=bench_fake.fake_run_target)
+    rows = _lines(out)
+    assert sorted(r["kepid"] for r in rows) == [100, 101, 102, 103, 104, 105]
+    assert len({r["pid"] for r in rows}) >= 2  # gerçekten ayrı süreçlerde çalıştı
+    assert all(r["cache_dir"] == str(runner.DEV_CACHE_DIR) for r in rows)
+
+
+def test_parallel_resume_skips_done_targets(tmp_path):
+    import bench_fake
+    out = tmp_path / "r.jsonl"
+    out.write_text(json.dumps({"kepid": 100, "error": None}) + "\n", encoding="utf-8")
+    runner.run_benchmark(_csv(tmp_path, n=4), "dev", out, workers=2, target_fn=bench_fake.fake_run_target)
+    assert sorted(r["kepid"] for r in _lines(out)) == [100, 101, 102, 103]

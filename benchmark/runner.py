@@ -192,7 +192,23 @@ def _prune_results(path: Path) -> set:
     return done
 
 
-def run_benchmark(targets_csv: Path, split: str, out_jsonl: Path, limit: int | None = None) -> None:
+def _append_row(out_jsonl: Path, res: dict, n: int, total: int) -> None:
+    line = json.dumps(res, ensure_ascii=False) + "\n"
+    with open(out_jsonl, "a", encoding="utf-8") as f:
+        f.write(line)
+        f.flush()
+        os.fsync(f.fileno())
+    print(f"[{n}/{total}] KIC {res['kepid']} detected={res.get('detected')} "
+          f"status={str(res.get('status')).encode('ascii', 'replace').decode()} "
+          f"err={res.get('error') is not None} {res.get('runtime_s')}s", flush=True)
+
+
+def run_benchmark(targets_csv: Path, split: str, out_jsonl: Path, limit: int | None = None,
+                  workers: int = 1, target_fn=None) -> None:
+    """workers > 1: hedefler ayrı süreçlerde paralel işlenir (MCMC/BLS CPU-bağımlı; lightkurve'ün stdout
+    değiş tokuşu iş parçacığı güvenli değil). Satırlar bitiş sırasıyla, yalnızca ana süreçten yazılır.
+    target_fn: süreçler arası taşınabilir (modül düzeyinde) hedef fonksiyonu; varsayılan run_target."""
+    target_fn = target_fn or run_target
     df = pd.read_csv(targets_csv)
     df = df[df["split"] == split]
     if limit is not None:
@@ -202,18 +218,31 @@ def run_benchmark(targets_csv: Path, split: str, out_jsonl: Path, limit: int | N
     out_jsonl.parent.mkdir(parents=True, exist_ok=True)
     done = _prune_results(out_jsonl)
     total = len(df)
-    for i, (_, row) in enumerate(df.iterrows(), 1):
-        if int(row["kepid"]) in done:
-            continue
-        res = run_target(row, cache_dir)
-        line = json.dumps(res, ensure_ascii=False) + "\n"
-        with open(out_jsonl, "a", encoding="utf-8") as f:
-            f.write(line)
-            f.flush()
-            os.fsync(f.fileno())
-        print(f"[{i}/{total}] KIC {res['kepid']} detected={res['detected']} "
-              f"status={str(res['status']).encode('ascii', 'replace').decode()} "
-              f"err={res['error'] is not None} {res['runtime_s']}s", flush=True)
+    todo = [row for _, row in df.iterrows() if int(row["kepid"]) not in done]
+    n = total - len(todo)
+
+    if workers <= 1:
+        for row in todo:
+            n += 1
+            _append_row(out_jsonl, target_fn(row, cache_dir), n, total)
+        return
+
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        futs = {ex.submit(target_fn, row, cache_dir): row for row in todo}
+        try:
+            for fut in as_completed(futs):
+                row = futs[fut]
+                try:
+                    res = fut.result()
+                except Exception as e:  # işçi süreç çöktü: hata satırı yaz, sonraki çalıştırmada yeniden denenir
+                    res = {"kepid": int(row["kepid"]), "kepoi_name": row.get("kepoi_name"), "detected": None,
+                           "status": None, "runtime_s": None, "error": f"işçi süreç hatası: {e!r}"}
+                n += 1
+                _append_row(out_jsonl, res, n, total)
+        except KeyboardInterrupt:
+            ex.shutdown(wait=False, cancel_futures=True)
+            raise
 
 
 def main():
@@ -222,8 +251,9 @@ def main():
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--targets", type=Path, default=TARGETS_CSV)
+    ap.add_argument("--workers", type=int, default=1, help="paralel hedef sayısı (ayrı süreçler)")
     a = ap.parse_args()
-    run_benchmark(a.targets, a.split, a.out, a.limit)
+    run_benchmark(a.targets, a.split, a.out, a.limit, workers=a.workers)
 
 
 if __name__ == "__main__":
