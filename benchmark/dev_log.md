@@ -333,3 +333,12 @@ gerçek saçılmayı biraz küçük tahmin ediyor.
 Değişen statüler: 4 onaylı gezegen SAHTE POZİTİF → aday (yukarıdaki dört). FP tarafında K01041.01 ve K03894.01 kaçtı
 (ADAY/KUVVETLİ ADAY); K03573.01, K04196.01, K06663.01, K07328.01 SAHTE POZİTİF → ŞÜPHESİ (yine yakalanmış sayılır).
 Değerlendirme: gezegenlere yanlış alarm 5 → 1, karşılığında 2 FP kaybı. Güven aralıkları örtüşüyor.
+
+## Test yarısı, ikinci bakış (`test_v2.jsonl`, kod 1b5b4d5, kullanıcı kararı)
+
+A2 ve son inceleme düzeltmelerinden sonra test yarısı kullanıcı kararıyla bir kez daha çalıştırıldı (6 süreç, 0 hata,
+0 indirme yeniden denemesi). İlk bakışa göre: FP yakalama 0.750 → 0.725 [0.58, 0.86], gezegene yanlış SAHTE POZİTİF
+0.067 → 0.050 [0.00, 0.11], periyot 0.929 (aynı), tespit 0.933 (aynı), yarıçap medyan hatası +3.0% → +1.9%;
+stop_rule_met true. Değişen statüler: K03683.01 (onaylı) SAHTE POZİTİF → KUVVETLİ ADAY; K08051.01 (FP) SAHTE POZİTİF →
+ADAY; 4 FP SAHTE POZİTİF → ŞÜPHESİ (yakalanmış sayılır); 2 onaylı ADAY → KUVVETLİ ADAY. Test yarısı iki kez
+kullanıldığı için bu ikinci bakış bağımsız bir ölçüm değildir; ilk bakış `benchmark/rapor/data/test.jsonl`'de korunuyor.

@@ -1,6 +1,6 @@
 # AstrAI Kör Test Raporu (ayrılmış test yarısı, 100 hedef)
 
-Test yarısı tek koşu; kod 313fdca; 2026-12-05
+Test yarısı, ikinci bakış: kod 1b5b4d5 (A2 dahil), 2026-12-05. İlk bakış (kod 313fdca, A2 öncesi) karşılaştırma tablosunda; test yarısı iki kez kullanıldığı için ikinci bakış tamamen bağımsız bir ölçüm değildir.
 
 ## Ne ölçüldü
 
@@ -16,35 +16,35 @@ Yıldız parametreleri Güneş değerlerine düşen (TIC bulunamadı) hedef say�
 |---|---|
 | Hedef sayısı | 100 |
 | Hata veren hedef | 0 |
-| Tespit oranı (CONFIRMED) | %93.3 [%86.4, %98.4] |
-| Periyot eşleşme oranı | %92.9 [%85.1, %98.3] |
+| Tespit oranı (CONFIRMED) | %93.3 [%86.4, %98.5] |
+| Periyot eşleşme oranı | %92.9 [%85.7, %98.3] |
 | Alias (2x / 0.5x) oranı | %1.8 |
-| Göreli yarıçap hatası, medyan [p16, p84] | +0.030 [-0.121, +0.192] (n=52) |
-| Göreli derinlik hatası, medyan [p16, p84] | -0.004 [-0.023, +0.013] (n=52) |
-| Göreli süre hatası, medyan [p16, p84] | +0.009 [-0.008, +0.042] (n=52) |
-| Sahte pozitif yakalama oranı | %75.0 [%61.4, %87.2] |
-| Gezegene yanlış SAHTE POZİTİF oranı | %6.7 [%1.6, %13.3] |
+| Göreli yarıçap hatası, medyan [p16, p84] | +0.019 [-0.122, +0.184] (n=52) |
+| Göreli derinlik hatası, medyan [p16, p84] | -0.006 [-0.027, +0.013] (n=52) |
+| Göreli süre hatası, medyan [p16, p84] | +0.008 [-0.007, +0.041] (n=52) |
+| Sahte pozitif yakalama oranı | %72.5 [%58.3, %85.7] |
+| Gezegene yanlış SAHTE POZİTİF oranı | %5.0 [%0.0, %11.1] |
 | Gezegene SAHTE POZİTİF ŞÜPHESİ oranı | %1.7 [%0.0, %5.4] |
-| Sahte pozitiflerde SİNYAL YOK oranı | %12.5 [%2.8, %23.7] |
-| ML AUC (fiziksel; yalnız tespit edilen hedefler, n=91) | 0.848 |
-| ML AUC (eski; yalnız tespit edilen hedefler, n=91) | 0.901 |
-| Medyan çalışma süresi (sn) | 115.2 |
+| Sahte pozitiflerde SİNYAL YOK oranı | %12.5 [%2.8, %22.9] |
+| ML AUC (fiziksel; yalnız tespit edilen hedefler, n=91) | 0.849 |
+| ML AUC (eski; yalnız tespit edilen hedefler, n=91) | 0.900 |
+| Medyan çalışma süresi (sn) | 150.3 |
 
 Köşeli parantezler %95 güven aralığıdır (hedefler yerine koyularak 2000 kez yeniden örneklenmiş bootstrap).
 
-Sahte pozitif yakalama (tür bazında): ss: %92.0, co: %57.9, nt: %77.8, ec: %66.7
+Sahte pozitif yakalama (tür bazında): ss: %92.0, co: %57.9, nt: %66.7, ec: %66.7
 
 Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış FP <= %10): karşılandı.
 
 ## Karşılaştırma
 
-| Metrik | Dev tur 0 | Dev tur 2 | Bu rapor |
-|---|---|---|---|
-| Tespit oranı (CONFIRMED) | %88.3 | %88.3 | %93.3 |
-| Periyot eşleşme oranı | %94.3 | %94.3 | %92.9 |
-| Sahte pozitif yakalama oranı | %40.0 | %60.0 | %75.0 |
-| Gezegene yanlış SAHTE POZİTİF oranı | %8.3 | %8.3 | %6.7 |
-| Gezegene SAHTE POZİTİF ŞÜPHESİ oranı | %0.0 | %0.0 | %1.7 |
+| Metrik | Dev tur 0 | Dev tur 3 | Test ilk bakış | Bu rapor |
+|---|---|---|---|---|
+| Tespit oranı (CONFIRMED) | %88.3 | %88.3 | %93.3 | %93.3 |
+| Periyot eşleşme oranı | %94.3 | %94.3 | %92.9 | %92.9 |
+| Sahte pozitif yakalama oranı | %40.0 | %55.0 | %75.0 | %72.5 |
+| Gezegene yanlış SAHTE POZİTİF oranı | %8.3 | %1.7 | %6.7 | %5.0 |
+| Gezegene SAHTE POZİTİF ŞÜPHESİ oranı | %0.0 | %0.0 | %1.7 | %1.7 |
 
 ## Grafikler
 
@@ -60,8 +60,8 @@ Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış
 
 ### Yanlış periyot (CONFIRMED)
 
-- `K02210.02`: periyot wrong (bulunan 2.8889 g, katalog 210.63 g); aynı yıldızın başka KOI'sine kilitlendi (P=2.8889 g)
 - `K02248.01`: periyot wrong (bulunan 0.76196 g, katalog 2.8181 g); aynı yıldızın başka KOI'sine kilitlendi (P=0.76196 g)
+- `K02210.02`: periyot wrong (bulunan 2.8889 g, katalog 210.63 g); aynı yıldızın başka KOI'sine kilitlendi (P=2.8889 g)
 - `K04441.01`: periyot double (bulunan 0.68368 g, katalog 0.34184 g)
 - `K05706.01`: periyot wrong (bulunan 328.75 g, katalog 425.48 g)
 
@@ -69,7 +69,6 @@ Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış
 
 - `K02368.01`: CONFIRMED hedef, durum SAHTE POZİTİF
 - `K03032.01`: CONFIRMED hedef, durum SAHTE POZİTİF
-- `K03683.01`: CONFIRMED hedef, durum SAHTE POZİTİF
 - `K04441.01`: CONFIRMED hedef, durum SAHTE POZİTİF
 
 ### Gezegene SAHTE POZİTİF ŞÜPHESİ denmiş
@@ -90,6 +89,7 @@ Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış
 - `K02089.01`: sahte pozitif kaçırıldı (durum KUVVETLİ ADAY)
 - `K02549.01`: sahte pozitif kaçırıldı (durum KUVVETLİ ADAY)
 - `K06915.01`: sahte pozitif kaçırıldı (durum ADAY)
+- `K08051.01`: sahte pozitif kaçırıldı (durum ADAY)
 
 ## Sınırlamalar
 

@@ -129,22 +129,28 @@ Sistem hiçbir sinyali tek başına "onaylanmış gezegen" ilan etmez; onay bağ
 
 Sistemin ne kadar doğru ölçtüğünü göstermek için 200 Kepler hedefinden oluşan bir ölçüt seti kuruldu
 (`benchmark/`): 120 onaylı gezegen, 80 sahte pozitif (dört FP türü: ss, co, nt, ec). Set ikiye bölündü:
-**dev** (100) yalnızca geliştirme ve eşik seçimi için, **test** (100) yalnızca bir kez, en sonda.
+**dev** (100) yalnızca geliştirme ve eşik seçimi için, **test** (100) en sonda (iki bakış, aşağıda).
 Analiz kördür: katalog periyodu ya da bilinen gezegen bilgisi kullanılmaz, yıldız parametreleri TIC'ten gelir,
 ölçüt yıldızları ML eğitiminden dışlanmıştır. Işık eğrileri indirilip ölçülür ve silinir (kalıcı disk < 100 MB).
 
-| Metrik | Dev (tur 0, başlangıç) | Dev (tur 2, son) | **Test (ayrılmış)** |
-|---|---|---|---|
-| Onaylı gezegen tespiti | %88.3 | %88.3 | **%93.3** [86–98] |
-| Periyot doğruluğu (tespit edilen onaylılarda) | %94.3 | %94.3 | **%92.9** [85–98] |
-| Sahte pozitif yakalama | %40.0 | %60.0 | **%75.0** [61–87] |
-| Gezegene yanlış "SAHTE POZİTİF" | %8.3 | %8.3 | **%6.7** [2–13] |
-| Gezegene "SAHTE POZİTİF ŞÜPHESİ" | %0.0 | %0.0 | **%1.7** [0–5] |
-| Derinlik / süre / yarıçap hatası (medyan) | −0.4% / +1.2% / +3.8% | −0.1% / +1.3% / +3.5% | **−0.4% / +0.9% / +3.0%** |
+| Metrik | Dev tur 0 (başlangıç) | Dev tur 3 (son) | Test, ilk bakış (A2 öncesi) | **Test, ikinci bakış (güncel kod)** |
+|---|---|---|---|---|
+| Onaylı gezegen tespiti | %88.3 | %88.3 | %93.3 [86–98] | **%93.3** [86–99] |
+| Periyot doğruluğu (tespit edilen onaylılarda) | %94.3 | %94.3 | %92.9 [85–98] | **%92.9** [86–98] |
+| Sahte pozitif yakalama | %40.0 | %55.0 | %75.0 [61–87] | **%72.5** [58–86] |
+| Gezegene yanlış "SAHTE POZİTİF" | %8.3 | %1.7 | %6.7 [2–13] | **%5.0** [0–11] |
+| Gezegene "SAHTE POZİTİF ŞÜPHESİ" | %0.0 | %0.0 | %1.7 [0–5] | **%1.7** [0–5] |
+| Derinlik / süre / yarıçap hatası (medyan) | −0.4% / +1.2% / +3.8% | −0.3% / +1.4% / +3.8% | −0.4% / +0.9% / +3.0% | **−0.6% / +0.8% / +1.9%** |
 
-Durma kuralı (periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10) **test kümesinde karşılandı**; dev'de
-FP yakalama %60'ta kaldı. Köşeli parantezler %95 bootstrap güven aralığıdır: 40 FP'lik bir kümede FP yakalama
-%61–87 arasında herhangi bir değer olabilir, dev ile test arasındaki fark büyük ölçüde örneklem farkıdır.
+Durma kuralı (periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10) **test kümesinde iki bakışta da
+karşılandı**; dev'de FP yakalama %55–60'ta kaldı. Köşeli parantezler %95 bootstrap güven aralığıdır: 40 FP'lik bir
+kümede FP yakalama %58–86 arasında herhangi bir değer olabilir, dev ile test arasındaki fark büyük ölçüde örneklem
+farkıdır.
+
+**Test yarısı iki kez kullanıldı.** İlk bakış eşikler dev'de seçildikten sonra tek koşuydu (kod 313fdca). Ardından
+son inceleme ve A2 (tek-çift testinde geçiş başına hata tabanı; yalnızca dev'de geliştirildi) eklendi ve kullanıcı
+kararıyla test yarısı güncel kodla bir kez daha çalıştırıldı (kod 1b5b4d5). İkinci bakış bu nedenle tamamen bağımsız
+bir ölçüm sayılmamalı; iki sonuç da `benchmark/rapor/data/` altında.
 
 Geliştirme sırasında yapılanlar (ayrıntı: [`benchmark/dev_log.md`](benchmark/dev_log.md)):
 - **Fark görüntüsü centroid testi** (Kepler DV yöntemi): ışık eğrisi centroid'i kalabalık alanlarda ayırt edici
