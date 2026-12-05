@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![ML](https://img.shields.io/badge/ML-XGBoost%2096.8%25%20AUC%20(KOI)-brightgreen.svg)](https://xgboost.readthedocs.io/)
-[![Benchmark](https://img.shields.io/badge/K%C3%B6r%20test-%25%2093%20periyot%20%7C%20%2575%20FP%20yakalama-informational.svg)](benchmark/rapor/rapor.md)
+[![Benchmark](https://img.shields.io/badge/K%C3%B6r%20test-%25%2093%20periyot%20%7C%20%2573%20FP%20yakalama-informational.svg)](benchmark/rapor/rapor.md)
 [![XAI](https://img.shields.io/badge/XAI-SHAP%20Explainability-blueviolet.svg)](https://shap.readthedocs.io/)
 [![Reasoning](https://img.shields.io/badge/Reasoning-Gemini%20Multi--Agent-orange.svg)](https://ai.google.dev/)
 [![Data](https://img.shields.io/badge/Data-NASA%20MAST%20%26%20ESA%20Gaia-red.svg)](https://mast.stsci.edu/)
@@ -170,8 +170,8 @@ model kör kümelerde fiziksel modelden iyi çıktı (test AUC 0.90 / 0.85; dev 
 kısmi TIC isabetinde eksik alanlar Güneş değerinde kalıp TIC etiketi taşıyabilir (bilinen, düzeltilmedi).
 `--workers N` ile indirme sırasında geçici disk tepe kullanımı yaklaşık N × 60–80 MB'tır.
 Rapor, grafikler ve tek tek adlandırılmış hatalar: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md).
-Yeniden üretilebilirlik için raporun dayandığı ham sonuçlar (test koşusu ve dev tur 2) `benchmark/rapor/data/`
-altında saklanır (`test.jsonl`, `dev_r2.jsonl`; `benchmark/results/` git dışıdır).
+Yeniden üretilebilirlik için ham sonuçlar `benchmark/rapor/data/` altında saklanır: `test_v2.jsonl` (test, ikinci
+bakış — raporun ana sonucu), `test.jsonl` (test, ilk bakış), `dev_r3.jsonl` ve `dev_r2.jsonl` (`benchmark/results/` git dışıdır).
 
 ```bash
 python -m benchmark.runner --split dev --out benchmark/results/dev.jsonl --workers 4
