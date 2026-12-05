@@ -19,6 +19,9 @@ CASES = {
     "kepler_year": ({"period_days": 372.0}, ML),
     "a_rs": ({"a_rs": 1.2}, ML),
     "big_radius": ({}, {"planet_prob": 80.0, "estimated_radius_earth": 30.0}),
+    "multi_fault": ({"odd_even_verdict": "EB", "odd_even_status": "ŞÜPHELİ (...)", "odd_even_sigma": 5.0,
+                     "centroid_status": "ŞÜPHELİ (...)", "centroid_shift_arcsec": 0.9,
+                     "secondary_status": "TEST EDİLEMEDİ (...)", "snr": 8.0}, ML),
     "low_ml": ({}, {"planet_prob": 20.0, "estimated_radius_earth": 2.0}),
 }
 
@@ -112,3 +115,11 @@ def test_known_match_record():
     assert (c["result"], c["effect"], c["value"]) == ("pass", "info", 3.5)
     n = _check(BASE, ML, "known_match", known_planets=[{"pl_name": "Y", "pl_orbper": 9.0}])
     assert (n["result"], n["value"]) == ("not_applicable", None)
+
+
+def test_nameless_catalog_entry_is_not_a_known_match_like_decide():
+    kp = [{"pl_orbper": 3.5}]
+    r = vetting_checks(BASE, ML, known_planets=kp)
+    assert r["status_code"] == STATUS_CODES[decide(BASE, ML, known_planets=kp)["status"]] == "strong_candidate"
+    assert r["matched_planet"] is None
+    assert next(x for x in r["checks"] if x["code"] == "known_match")["result"] == "not_applicable"

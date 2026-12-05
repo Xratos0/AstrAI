@@ -146,6 +146,8 @@ def vetting_checks(transit, ml, known_planets=None):
     checks = []
 
     known = _match_known_planet(period, known_planets)
+    if known and not known.get("pl_name"):  # decide() eşleşmeyi addan okur: adsız kayıt eşleşme sayılmaz
+        known = None
     checks.append(_check("known_match", "pass" if known else "not_applicable", "info",
                          float(known["pl_orbper"]) if known else None, KNOWN_PERIOD_TOLERANCE, "fraction"))
 
