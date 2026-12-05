@@ -135,16 +135,16 @@ Analiz kördür: katalog periyodu ya da bilinen gezegen bilgisi kullanılmaz, y�
 
 | Metrik | Dev (tur 0, başlangıç) | Dev (tur 2, son) | **Test (ayrılmış)** |
 |---|---|---|---|
-| Onaylı gezegen tespiti | %88.3 | %88.3 | **%93.3** |
-| Periyot doğruluğu (tespit edilen onaylılarda) | %94.3 | %94.3 | **%92.9** |
-| Sahte pozitif yakalama | %40.0 | %60.0 | **%75.0** |
-| Gezegene yanlış "SAHTE POZİTİF" | %8.3 | %8.3 | **%6.7** |
-| Gezegene "SAHTE POZİTİF ŞÜPHESİ" | %0.0 | %0.0 | **%1.7** |
+| Onaylı gezegen tespiti | %88.3 | %88.3 | **%93.3** [86–98] |
+| Periyot doğruluğu (tespit edilen onaylılarda) | %94.3 | %94.3 | **%92.9** [85–98] |
+| Sahte pozitif yakalama | %40.0 | %60.0 | **%75.0** [61–87] |
+| Gezegene yanlış "SAHTE POZİTİF" | %8.3 | %8.3 | **%6.7** [2–13] |
+| Gezegene "SAHTE POZİTİF ŞÜPHESİ" | %0.0 | %0.0 | **%1.7** [0–5] |
 | Derinlik / süre / yarıçap hatası (medyan) | −0.4% / +1.2% / +3.8% | aynı | **−0.4% / +0.9% / +3.0%** |
 
 Durma kuralı (periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10) **test kümesinde karşılandı**; dev'de
-FP yakalama %60'ta kaldı. Her kümede 40 FP olduğu için oranların belirsizliği yaklaşık ±7 puandır: dev ile test
-arasındaki fark büyük ölçüde örneklem farkıdır, sistemin "%75'lik" bir FP ayıklayıcısı olduğu sonucu çıkarılmamalı.
+FP yakalama %60'ta kaldı. Köşeli parantezler %95 bootstrap güven aralığıdır: 40 FP'lik bir kümede FP yakalama
+%61–87 arasında herhangi bir değer olabilir, dev ile test arasındaki fark büyük ölçüde örneklem farkıdır.
 
 Geliştirme sırasında yapılanlar (ayrıntı: [`benchmark/dev_log.md`](benchmark/dev_log.md)):
 - **Fark görüntüsü centroid testi** (Kepler DV yöntemi): ışık eğrisi centroid'i kalabalık alanlarda ayırt edici

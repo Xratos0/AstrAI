@@ -149,6 +149,57 @@ def score(results: pd.DataFrame, targets: pd.DataFrame) -> dict:
     }
 
 
+CI_KEYS = ("detection_rate_confirmed", "period_match_rate", "fp_caught_rate", "planet_false_fp_rate",
+           "planet_suspect_rate", "fp_no_signal_rate")
+
+
+def _row_flags(results: pd.DataFrame, targets: pd.DataFrame) -> dict:
+    """score()'daki oranların satır başına göstergeleri (tanımlar score ile birebir aynı)."""
+    drop = [c for c in targets.columns if c in results.columns and c != "kepid"]
+    df = results.drop(columns=drop).merge(targets, on="kepid", how="left")
+    err = df["error"].notna() if "error" in df else pd.Series(False, index=df.index)
+    det = (df["detected"].fillna(False).astype(bool) & ~err).to_numpy()
+    conf = (df["truth_class"] == "CONFIRMED").to_numpy()
+    fp = (df["truth_class"] == "FALSE POSITIVE").to_numpy()
+    match = np.array([det[i] and conf[i] and period_match(p, pt) == "match"
+                      for i, (p, pt) in enumerate(zip(df["period_days"], df["koi_period"]))])
+    st = df["status"]
+    return {"conf": conf, "fp": fp, "det": det, "match": match,
+            "caught": st.isin(CAUGHT).to_numpy(), "nosig": (st == "SİNYAL YOK").to_numpy(),
+            "pfp": (st == "SAHTE POZİTİF").to_numpy(), "psus": (st == "SAHTE POZİTİF ŞÜPHESİ").to_numpy()}
+
+
+def _flag_rates(f: dict, idx) -> dict:
+    g = {k: v[idx] for k, v in f.items()}
+    det_conf = g["conf"] & g["det"]
+    return {
+        "detection_rate_confirmed": _rate(det_conf.sum(), g["conf"].sum()),
+        "period_match_rate": _rate(g["match"].sum(), det_conf.sum()),
+        "fp_caught_rate": _rate((g["fp"] & g["caught"]).sum(), g["fp"].sum()),
+        "planet_false_fp_rate": _rate((g["conf"] & g["pfp"]).sum(), g["conf"].sum()),
+        "planet_suspect_rate": _rate((g["conf"] & g["psus"]).sum(), g["conf"].sum()),
+        "fp_no_signal_rate": _rate((g["fp"] & g["nosig"]).sum(), g["fp"].sum()),
+    }
+
+
+def bootstrap_ci(results: pd.DataFrame, targets: pd.DataFrame, n_boot: int = 2000, seed: int = 0,
+                 level: float = 0.95) -> dict:
+    """Hedefleri yerine koyarak yeniden örnekleyip oranların yüzdelik güven aralığını verir.
+
+    Dönüş: {anahtar: (alt, üst)}; örneklemlerin hiçbirinde tanımlı olmayan oranlar için None."""
+    f = _row_flags(results.reset_index(drop=True), targets)
+    n = len(f["conf"])
+    rng = np.random.default_rng(seed)
+    samples = {k: [] for k in CI_KEYS}
+    for _ in range(n_boot if n else 0):
+        for k, v in _flag_rates(f, rng.integers(0, n, n)).items():
+            if v is not None:
+                samples[k].append(v)
+    a = (1.0 - level) / 2.0 * 100.0
+    return {k: (tuple(float(x) for x in np.percentile(v, [a, 100.0 - a])) if v else None)
+            for k, v in samples.items()}
+
+
 def stop_rule_met(m: dict) -> bool:
     pm, fc, pf = m.get("period_match_rate"), m.get("fp_caught_rate"), m.get("planet_false_fp_rate")
     if pm is None or fc is None or pf is None:

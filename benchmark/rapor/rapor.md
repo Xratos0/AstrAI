@@ -1,4 +1,4 @@
-# AstrAI Benchmark Raporu
+# AstrAI Kör Test Raporu (ayrılmış test yarısı, 100 hedef)
 
 ## Ne ölçüldü
 
@@ -14,19 +14,21 @@ Yıldız parametreleri Güneş değerlerine düşen (TIC bulunamadı) hedef say�
 |---|---|
 | Hedef sayısı | 100 |
 | Hata veren hedef | 0 |
-| Tespit oranı (CONFIRMED) | %93.3 |
-| Periyot eşleşme oranı | %92.9 |
+| Tespit oranı (CONFIRMED) | %93.3 [%86.4, %98.4] |
+| Periyot eşleşme oranı | %92.9 [%85.1, %98.3] |
 | Alias (2x / 0.5x) oranı | %1.8 |
 | Göreli yarıçap hatası, medyan [p16, p84] | +0.030 [-0.121, +0.192] (n=52) |
 | Göreli derinlik hatası, medyan [p16, p84] | -0.004 [-0.023, +0.013] (n=52) |
 | Göreli süre hatası, medyan [p16, p84] | +0.009 [-0.008, +0.042] (n=52) |
-| Sahte pozitif yakalama oranı | %75.0 |
-| Gezegene yanlış SAHTE POZİTİF oranı | %6.7 |
-| Gezegene SAHTE POZİTİF ŞÜPHESİ oranı | %1.7 |
-| Sahte pozitiflerde SİNYAL YOK oranı | %12.5 |
+| Sahte pozitif yakalama oranı | %75.0 [%61.4, %87.2] |
+| Gezegene yanlış SAHTE POZİTİF oranı | %6.7 [%1.6, %13.3] |
+| Gezegene SAHTE POZİTİF ŞÜPHESİ oranı | %1.7 [%0.0, %5.4] |
+| Sahte pozitiflerde SİNYAL YOK oranı | %12.5 [%2.8, %23.7] |
 | ML AUC (fiziksel) | 0.848 |
 | ML AUC (eski) | 0.901 |
 | Medyan çalışma süresi (sn) | 115.2 |
+
+Köşeli parantezler %95 güven aralığıdır (hedefler yerine koyularak 2000 kez yeniden örneklenmiş bootstrap).
 
 Sahte pozitif yakalama (tür bazında): ss: %92.0, co: %57.9, nt: %77.8, ec: %66.7
 

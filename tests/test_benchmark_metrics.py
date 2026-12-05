@@ -124,3 +124,33 @@ def test_stop_rule_boundaries():
     assert metrics.stop_rule_met({**ok, "fp_caught_rate": 0.69}) is False
     assert metrics.stop_rule_met({**ok, "planet_false_fp_rate": 0.11}) is False
     assert metrics.stop_rule_met({**ok, "fp_caught_rate": None}) is False
+
+
+def test_bootstrap_ci_brackets_point_estimate_and_is_deterministic():
+    r, t = _results(), _targets()
+    big_r = pd.concat([r.assign(kepid=r.kepid + 10 * i) for i in range(10)], ignore_index=True)
+    big_t = pd.concat([t.assign(kepid=t.kepid + 10 * i) for i in range(10)], ignore_index=True)
+    point = metrics.score(big_r, big_t)
+    ci = metrics.bootstrap_ci(big_r, big_t, n_boot=200, seed=1)
+    lo, hi = ci["fp_caught_rate"]
+    assert lo <= point["fp_caught_rate"] <= hi and lo < hi
+    assert 0.0 <= lo and hi <= 1.0
+    assert ci == metrics.bootstrap_ci(big_r, big_t, n_boot=200, seed=1)
+    for k in metrics.CI_KEYS:
+        assert k in ci
+
+
+def test_bootstrap_ci_handles_undefined_rates():
+    r, t = _results(), _targets()
+    only_fp = r[r.truth_class == "FALSE POSITIVE"]
+    ci = metrics.bootstrap_ci(only_fp, t, n_boot=50, seed=0)
+    assert ci["period_match_rate"] is None  # hiç onaylı yok -> tanımsız
+
+
+def test_bootstrap_flags_reproduce_score_rates():
+    r, t = _results(), _targets()
+    m = metrics.score(r, t)
+    f = metrics._row_flags(r, t)
+    rates = metrics._flag_rates(f, np.arange(len(r)))
+    for k in metrics.CI_KEYS:
+        assert rates[k] == m[k], k

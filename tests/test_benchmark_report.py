@@ -64,3 +64,13 @@ def test_report_files_and_honesty(tmp_path):
     assert "K10.01" in text  # periyot "none"
     assert "onaylandı" not in text.lower()
     assert "# Test Raporu" in text
+
+
+def test_report_shows_confidence_intervals_when_given(tmp_path):
+    t, r = _targets(), _results()
+    m = metrics.score(r, t)
+    ci = {"fp_caught_rate": (0.25, 0.75), "period_match_rate": None}
+    text = report.write_report(m, r, t, tmp_path, "CI", ci=ci).read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if l.startswith("| Sahte pozitif yakalama oranı"))
+    assert "[%25.0, %75.0]" in line
+    assert "%95 güven aralığı" in text

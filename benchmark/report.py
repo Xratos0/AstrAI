@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from benchmark.metrics import _load_results, period_match, score, stop_rule_met  # noqa: E402
+from benchmark.metrics import _load_results, bootstrap_ci, period_match, score, stop_rule_met  # noqa: E402
 
 DASH = "—"
 DPI = 130
@@ -210,20 +210,29 @@ def _fmt_rel(m, key):
     return f"{s['median']:+.3f} [{s['p16']:+.3f}, {s['p84']:+.3f}] (n={s['n']})"
 
 
-def _render(m: dict, df: pd.DataFrame, title: str) -> str:
+def _pct_ci(m, ci, key):
+    """Oran + %95 bootstrap güven aralığı (verildiyse)."""
+    base = _pct(m[key])
+    iv = (ci or {}).get(key)
+    if base == DASH or not iv:
+        return base
+    return f"{base} [{_pct(iv[0])}, {_pct(iv[1])}]"
+
+
+def _render(m: dict, df: pd.DataFrame, title: str, ci: dict | None = None) -> str:
     rows = [
         ("Hedef sayısı", str(m["n"])),
         ("Hata veren hedef", str(m["n_error"])),
-        ("Tespit oranı (CONFIRMED)", _pct(m["detection_rate_confirmed"])),
-        ("Periyot eşleşme oranı", _pct(m["period_match_rate"])),
+        ("Tespit oranı (CONFIRMED)", _pct_ci(m, ci, "detection_rate_confirmed")),
+        ("Periyot eşleşme oranı", _pct_ci(m, ci, "period_match_rate")),
         ("Alias (2x / 0.5x) oranı", _pct(m["alias_rate"])),
         ("Göreli yarıçap hatası, medyan [p16, p84]", _fmt_rel(m, "rp_earth")),
         ("Göreli derinlik hatası, medyan [p16, p84]", _fmt_rel(m, "depth")),
         ("Göreli süre hatası, medyan [p16, p84]", _fmt_rel(m, "duration")),
-        ("Sahte pozitif yakalama oranı", _pct(m["fp_caught_rate"])),
-        ("Gezegene yanlış SAHTE POZİTİF oranı", _pct(m["planet_false_fp_rate"])),
-        ("Gezegene SAHTE POZİTİF ŞÜPHESİ oranı", _pct(m["planet_suspect_rate"])),
-        ("Sahte pozitiflerde SİNYAL YOK oranı", _pct(m["fp_no_signal_rate"])),
+        ("Sahte pozitif yakalama oranı", _pct_ci(m, ci, "fp_caught_rate")),
+        ("Gezegene yanlış SAHTE POZİTİF oranı", _pct_ci(m, ci, "planet_false_fp_rate")),
+        ("Gezegene SAHTE POZİTİF ŞÜPHESİ oranı", _pct_ci(m, ci, "planet_suspect_rate")),
+        ("Sahte pozitiflerde SİNYAL YOK oranı", _pct_ci(m, ci, "fp_no_signal_rate")),
         ("ML AUC (fiziksel)", _num(m["ml_auc_physical"])),
         ("ML AUC (eski)", _num(m["ml_auc_legacy"])),
         ("Medyan çalışma süresi (sn)", _num(m["median_runtime_s"], "{:.1f}")),
@@ -241,6 +250,8 @@ def _render(m: dict, df: pd.DataFrame, title: str) -> str:
     n_fb = int(df["star_is_fallback"].fillna(False).astype(bool).sum()) if "star_is_fallback" in df else 0
     fb_line = ("Yıldız parametreleri Güneş değerlerine düşen (TIC bulunamadı) hedef sayısı: "
                f"{n_fb} / {m['n']}.")
+    ci_note = ("\nKöşeli parantezler %95 güven aralığıdır (hedefler yerine koyularak 2000 kez yeniden "
+               "örneklenmiş bootstrap).\n" if ci else "")
     return f"""# {title}
 
 ## Ne ölçüldü
@@ -254,7 +265,7 @@ karşılaştırılır. Sistem hiçbir gezegeni kesinleştirmez; çıktısı aday
 ## Başlıca metrikler
 
 {table}
-
+{ci_note}
 Sahte pozitif yakalama (tür bazında): {type_line or DASH}
 
 Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış FP <= %10): {rule}.
@@ -284,7 +295,7 @@ Durma kuralı (periyot eşleşmesi >= %90, FP yakalama >= %70, gezegene yanlış
 
 
 def write_report(metrics: dict, results: pd.DataFrame, targets: pd.DataFrame,
-                 out_dir: Path, title: str) -> Path:
+                 out_dir: Path, title: str, ci: dict | None = None) -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     df = _merge(results, targets)
@@ -293,7 +304,7 @@ def write_report(metrics: dict, results: pd.DataFrame, targets: pd.DataFrame,
     _plot_confusion(df, out_dir / "confusion.png")
     _plot_roc(df, out_dir / "roc.png")
     path = out_dir / "rapor.md"
-    path.write_text(_render(metrics, df, title), encoding="utf-8")
+    path.write_text(_render(metrics, df, title, ci), encoding="utf-8")
     return path
 
 
@@ -305,7 +316,7 @@ def main(argv=None) -> int:
     ap.add_argument("--title", default="AstrAI Benchmark Raporu")
     a = ap.parse_args(argv)
     res, tg = _load_results(a.results), pd.read_csv(a.targets)
-    p = write_report(score(res, tg), res, tg, Path(a.out), a.title)
+    p = write_report(score(res, tg), res, tg, Path(a.out), a.title, ci=bootstrap_ci(res, tg))
     print(f"yazildi: {p}")
     return 0
 
