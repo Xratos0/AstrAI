@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import tempfile
 import time
 from pathlib import Path
 
@@ -9,10 +10,10 @@ import numpy as np
 import pandas as pd
 
 import vetting
-from benchmark.lc_store import get_segments
+from benchmark.lc_store import _remove_tree, get_segments
 from catalog_engine import get_stellar_parameters
 from ml_validator import evaluate_exoplanet_signal
-from transit_analyzer import analyze_segments
+from transit_analyzer import analyze_segments, difference_image_test, load_tpf_cubes
 
 DEV_CACHE_DIR = Path(__file__).resolve().parent / "cache"
 TARGETS_CSV = Path(__file__).resolve().parent / "targets.csv"
@@ -20,7 +21,11 @@ TARGETS_CSV = Path(__file__).resolve().parent / "targets.csv"
 FIELDS = ["kepid", "kepoi_name", "split", "truth_class", "detected", "status", "period_days", "depth_ppm",
           "rp_rs", "rp_earth", "duration_hours", "impact_b", "impact_b_err", "inclination_deg", "snr",
           "ml_prob_physical", "ml_prob_legacy", "odd_even_verdict", "secondary_verdict", "centroid_status",
-          "additional_periods", "star_is_fallback", "runtime_s", "error"]
+          "additional_periods", "star_is_fallback", "runtime_s", "error",
+          # tur 1+: sonraki turların çevrimdışı puanlanabilmesi için (eski satırlarda yok; metrics bağımlı değil)
+          "t0", "a_rs", "a_rs_prior", "centroid_offset_arcsec", "centroid_z", "centroid_method", "n_transits",
+          "ses_mes"]
+DIFFIMG_CACHE_VERSION = 1
 
 
 def _clean(v):
@@ -48,6 +53,63 @@ def _num(d, key, scale=1.0):
     return v if np.isfinite(v) else None
 
 
+def _read_json(path: Path) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json_atomic(path: Path, data: dict) -> None:
+    fd, tmp = tempfile.mkstemp(suffix=".tmp", prefix=path.stem + "_", dir=path.parent)
+    os.close(fd)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def _centroid_provider(kepid: int, mission: str, cache_dir: Path | None):
+    """Fark görüntüsü sağlayıcısı. dev (cache_dir verilmiş): sonuç efemerise göre JSON'da önbelleklenir.
+
+    Iskada piksel küpleri geçici klasöre iner, ölçülür ve klasör silinir; küpler asla kalıcı diske yazılmaz.
+    İndirme hatası önbelleğe yazılmaz (istisna analyze_segments'e çıkar, orada ışık eğrisi sonucuna düşülür).
+    """
+    path = Path(cache_dir) / f"KIC{kepid}_diffimg_v{DIFFIMG_CACHE_VERSION}.json" if cache_dir is not None else None
+
+    def provider(period, t0, duration):
+        key = str((round(float(period), 5), round(float(t0), 3), round(float(duration), 3)))
+        cache = _read_json(path) if path is not None and path.exists() else {}
+        if key in cache:
+            return cache[key]
+        tmp = tempfile.mkdtemp(prefix="astrai_tpf_")
+        try:
+            cubes = load_tpf_cubes(f"KIC {kepid}", mission, download_dir=tmp)
+            res = _clean_dict(difference_image_test(cubes, period, t0, duration, mission))
+        finally:
+            _remove_tree(tmp)
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            cache = _read_json(path) if path.exists() else {}
+            cache[key] = res
+            _write_json_atomic(path, cache)
+        return res
+
+    return provider
+
+
+def _clean_dict(d: dict) -> dict:
+    return {k: _clean(v) for k, v in d.items()}
+
+
 def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
     t0 = time.time()
     kepid = int(row["kepid"])
@@ -59,10 +121,12 @@ def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
         target = f"KIC {kepid}"
         stellar = get_stellar_parameters(target, blind=True)
         out["star_is_fallback"] = stellar.get("is_fallback")
-        transit = analyze_segments(segments, mission, target, stellar, fast=True)
+        transit = analyze_segments(segments, mission, target, stellar, fast=True,
+                                   centroid_provider=_centroid_provider(kepid, mission, cache_dir))
         detected = bool(transit.get("detected"))
         out["detected"] = detected
         out["snr"] = _num(transit, "snr")
+        out["n_transits"] = transit.get("n_transits")
         ml = None
         if detected:
             ml_phys = evaluate_exoplanet_signal(transit, stellar, model="physical")
@@ -82,6 +146,13 @@ def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
                 odd_even_verdict=transit.get("odd_even_verdict"),
                 secondary_verdict=transit.get("secondary_verdict"),
                 centroid_status=transit.get("centroid_status"),
+                t0=_num(transit, "t0"),
+                a_rs=_num(transit, "a_rs"),
+                a_rs_prior=_num(transit, "a_rs_prior"),
+                centroid_offset_arcsec=_num(transit, "centroid_offset_arcsec"),
+                centroid_z=_num(transit, "centroid_z"),
+                centroid_method=transit.get("centroid_method"),
+                ses_mes=_num(transit, "ses_mes"),
                 additional_periods=[v for v in (_num(s, "period_days") for s in (transit.get("additional_signals") or []))
                                     if v is not None],
             )

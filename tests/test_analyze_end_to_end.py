@@ -11,6 +11,7 @@ def _run(monkeypatch, tmp_path, lc, name):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(ta, "fetch_light_curves", lambda target: ([lc], "Kepler"))
     monkeypatch.setattr(ta, "fetch_tpf", lambda target, mission: None)
+    monkeypatch.setattr(ta, "load_tpf_cubes", lambda target, mission, **kw: [])  # ağ yok -> TEST EDİLEMEDİ
     return ta.analyze_target(name, stellar_data=dict(SUN))
 
 

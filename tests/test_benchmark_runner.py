@@ -10,7 +10,8 @@ from benchmark import runner
 KEYS = ["kepid", "kepoi_name", "split", "truth_class", "detected", "status", "period_days", "depth_ppm",
         "rp_rs", "rp_earth", "duration_hours", "impact_b", "impact_b_err", "inclination_deg", "snr",
         "ml_prob_physical", "ml_prob_legacy", "odd_even_verdict", "secondary_verdict", "centroid_status",
-        "additional_periods", "star_is_fallback", "runtime_s", "error"]
+        "additional_periods", "star_is_fallback", "runtime_s", "error",
+        "t0", "a_rs", "a_rs_prior", "centroid_offset_arcsec", "centroid_z", "centroid_method", "n_transits", "ses_mes"]
 
 
 def _csv(tmp_path, split="dev", n=3):
@@ -25,7 +26,7 @@ def _csv(tmp_path, split="dev", n=3):
 
 @pytest.fixture
 def calls(monkeypatch):
-    rec = {"cache_dirs": [], "stellar": [], "decide": [], "kepids": []}
+    rec = {"cache_dirs": [], "stellar": [], "decide": [], "kepids": [], "providers": []}
 
     def get_segments(kepid, cache_dir):
         rec["kepids"].append(kepid)
@@ -36,12 +37,15 @@ def calls(monkeypatch):
         rec["stellar"].append((name, blind))
         return {"is_fallback": False, "radius_srad": 1.0}
 
-    def analyze(segments, mission, target, stellar, fast=False, output_dir=None, tpf=None):
+    def analyze(segments, mission, target, stellar, fast=False, output_dir=None, tpf=None, centroid_provider=None):
+        rec["providers"].append(centroid_provider)
         return {"detected": True, "period_days": np.float64(2.5), "transit_depth_percent": np.float64(0.1),
                 "rp_rs_ratio": 0.03, "transit_duration_hours": 2.0, "impact_param_b": 0.3,
                 "impact_param_b_err": [0.1, 0.2], "inclination_deg": 88.0, "snr": 20.0,
                 "odd_even_verdict": "OK", "secondary_verdict": "OK", "centroid_status": "OK",
-                "additional_signals": [{"period_days": 7.1}]}
+                "additional_signals": [{"period_days": 7.1}], "t0": np.float64(131.51234),
+                "a_rs": 9.1, "a_rs_prior": 8.7, "centroid_offset_arcsec": 7.9, "centroid_z": 31.0,
+                "centroid_method": "difference_image", "n_transits": 120, "ses_mes": np.float64(0.09)}
 
     def ml(transit, stellar, output_dir=None, model="physical"):
         return {"planet_prob": 80.0 if model == "physical" else 70.0, "estimated_radius_earth": 3.3}
@@ -71,6 +75,10 @@ def test_row_schema_and_json_safe(tmp_path, calls):
     assert row["additional_periods"] == [7.1]
     assert row["ml_prob_physical"] == 80.0 and row["ml_prob_legacy"] == 70.0
     assert row["rp_earth"] == 3.3 and row["error"] is None and row["status"] == "ADAY"
+    assert row["t0"] == pytest.approx(131.51234) and row["a_rs"] == 9.1 and row["a_rs_prior"] == 8.7
+    assert row["centroid_offset_arcsec"] == 7.9 and row["centroid_z"] == 31.0
+    assert row["centroid_method"] == "difference_image" and row["n_transits"] == 120
+    assert row["ses_mes"] == pytest.approx(0.09)
 
 
 def test_resume_skips_done_targets(tmp_path, calls):
@@ -190,3 +198,68 @@ def test_additional_periods_filters_none(tmp_path, calls, monkeypatch):
     out = tmp_path / "o.jsonl"
     runner.run_benchmark(_csv(tmp_path, n=1), "dev", out)
     assert _lines(out)[0]["additional_periods"] == [7.1]
+
+
+# ---------- fark görüntüsü sağlayıcısı ve önbelleği ----------
+
+def test_run_target_passes_centroid_provider(tmp_path, calls):
+    runner.run_benchmark(_csv(tmp_path, n=1), "dev", tmp_path / "o.jsonl")
+    assert callable(calls["providers"][0])
+
+
+@pytest.fixture
+def diffimg(monkeypatch):
+    rec = {"loads": [], "dirs": []}
+
+    def load(target, mission, download_dir=None, max_seasons=4):
+        rec["loads"].append((target, mission))
+        rec["dirs"].append(download_dir)
+        assert download_dir is not None and __import__("os").path.isdir(download_dir)
+        return ["cube"]
+
+    def test(cubes, period, t0, duration, mission):
+        return {"status": "TEMİZ (ofset 0.3\")", "offset_arcsec": 0.3, "z": 1.2, "quarters_used": 4,
+                "method": "difference_image"}
+
+    monkeypatch.setattr(runner, "load_tpf_cubes", load)
+    monkeypatch.setattr(runner, "difference_image_test", test)
+    return rec
+
+
+def test_diffimg_cache_hit_skips_download(tmp_path, diffimg):
+    prov = runner._centroid_provider(100, "Kepler", tmp_path)
+    a = prov(2.5000012, 131.51234, 0.08333)
+    b = prov(2.5000049, 131.5121, 0.0832)  # aynı yuvarlanmış efemeris
+    assert a == b and a["offset_arcsec"] == 0.3
+    assert diffimg["loads"] == [("KIC 100", "Kepler")]
+    assert (tmp_path / "KIC100_diffimg_v1.json").exists()
+    # yeni koşu (yeni sağlayıcı) da önbellekten okur
+    runner._centroid_provider(100, "Kepler", tmp_path)(2.5000012, 131.51234, 0.08333)
+    assert len(diffimg["loads"]) == 1
+    # farklı efemeris -> yeni ölçüm, aynı dosyaya eklenir
+    prov(5.0, 131.5, 0.1)
+    assert len(diffimg["loads"]) == 2
+    data = json.loads((tmp_path / "KIC100_diffimg_v1.json").read_text(encoding="utf-8"))
+    assert len(data) == 2
+    # küplerin indiği geçici dizin silindi
+    assert not any(__import__("os").path.exists(d) for d in diffimg["dirs"])
+
+
+def test_diffimg_no_cache_on_test_split(tmp_path, diffimg, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    prov = runner._centroid_provider(100, "Kepler", None)
+    prov(2.5, 131.5, 0.08)
+    prov(2.5, 131.5, 0.08)
+    assert len(diffimg["loads"]) == 2
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_diffimg_download_failure_not_cached(tmp_path, diffimg, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("MAST yok")
+
+    monkeypatch.setattr(runner, "load_tpf_cubes", boom)
+    prov = runner._centroid_provider(100, "Kepler", tmp_path)
+    with pytest.raises(RuntimeError):
+        prov(2.5, 131.5, 0.08)
+    assert not (tmp_path / "KIC100_diffimg_v1.json").exists()

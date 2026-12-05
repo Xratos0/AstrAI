@@ -1,7 +1,12 @@
+import gc
 import os
+import re
 import shutil
 import sys
+import tempfile
 import threading
+import time
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -259,6 +264,18 @@ def fit_transit(t, f, period, duration_guess, depth_guess, stellar, u1, u2, seed
 _DOWNLOAD_LOCK = threading.Lock()
 
 
+def _restore(stream, fallback):
+    return stream if not getattr(stream, "closed", False) else fallback
+
+
+def _say(msg):
+    """Güvenli yazdırma: lightkurve sys.stdout'u kapatmış ya da cp1252'ye çevirmiş olabilir."""
+    try:
+        print(msg)
+    except (ValueError, UnicodeError):
+        pass
+
+
 def _segment_start(lc):
     t = np.asarray(lc.time.value, dtype=float)
     return float(np.nanmin(t)) if t.size and np.any(np.isfinite(t)) else float("inf")
@@ -289,15 +306,6 @@ def fetch_light_curves(target, download_dir=None):
             return rows[i].download(download_dir=os.path.join(download_dir, f"seg{i:02d}")), None
         except Exception as err:
             return None, repr(err)
-
-    def _restore(stream, fallback):
-        return stream if not getattr(stream, "closed", False) else fallback
-
-    def _say(msg):
-        try:
-            print(msg)
-        except (ValueError, UnicodeError):
-            pass
 
     # lightkurve'ün suppress_stdout dekoratörü sys.stdout'u iş parçacığı güvenli olmayan şekilde değiştirir.
     # Tek seferde tek indirme bölümü + akış geri yükleme. download_dir yoksa (paylaşılan lightkurve önbelleği)
@@ -805,6 +813,189 @@ def centroid_test(segments, period, t0, duration, mission):
             "segments_used": len(d_cols)}
 
 
+# Fark görüntüsü (difference image) centroid testi — Kepler DV yöntemi.
+# Eşikler tur 1'de dev bölümünde kalibre edildi; değiştirmeden önce benchmark/dev_log.md'ye bakın.
+PSF_ARCSEC = {"Kepler": 4.0, "TESS": 21.0}
+DIFF_IMAGE_OFFSET_LIMIT = {"Kepler": 2.5, "TESS": 2.5 * 21.0 / 3.98}
+DIFF_IMAGE_MIN_SNR = 3.0
+DIFF_IMAGE_Z_LIMIT = 5.0
+
+
+def difference_image_test(cubes, period, t0, duration, mission):
+    """Geçiş dışı − geçiş içi fark görüntüsünün ağırlık merkezini hedefin katalog konumuyla karşılaştırır.
+
+    cubes: [{"time": (n,), "flux": (n, ny, nx), "target_xy": (x, y) piksel}] (çeyrek/sektör başına bir küp).
+    Ofset her küpte ayrı ölçülür (piksel eksenleri çeyrekten çeyreğe döner), büyüklükler snr² ağırlığıyla
+    birleştirilir; işaretli ortalama alınmaz.
+    """
+    plate_scale = PLATE_SCALE_ARCSEC.get(mission, 21.0)
+    psf_arcsec = PSF_ARCSEC.get(mission, 21.0)
+    limit = DIFF_IMAGE_OFFSET_LIMIT.get(mission, DIFF_IMAGE_OFFSET_LIMIT["TESS"])
+    offsets, weights = [], []
+    for cube in cubes or []:
+        t = np.asarray(cube["time"], dtype=float)
+        flux = np.asarray(cube["flux"], dtype=float)
+        tx, ty = (float(v) for v in cube["target_xy"])
+        ph = ((t - t0 + period / 2.0) % period) - period / 2.0
+        i_in = np.abs(ph) < 0.4 * duration
+        i_out = (np.abs(ph) > 0.75 * duration) & (np.abs(ph) < 2.0 * duration)
+        n_in, n_out = int(i_in.sum()), int(i_out.sum())
+        if n_in < 3 or n_out < 6:
+            continue
+        with warnings.catch_warnings(), np.errstate(invalid="ignore", divide="ignore"):
+            warnings.simplefilter("ignore", RuntimeWarning)  # tamamı NaN pikseller
+            diff = np.nanmedian(flux[i_out], axis=0) - np.nanmedian(flux[i_in], axis=0)
+            noise = np.nanstd(flux[i_out], axis=0) * np.sqrt(1.0 / n_in + 1.0 / n_out)
+        ok_noise = np.isfinite(diff) & np.isfinite(noise) & (noise > 0)
+        if not np.any(ok_noise):
+            continue
+        snr_q = float(np.max(diff[ok_noise] / noise[ok_noise]))
+        pos = np.isfinite(diff) & (diff > 0)
+        w = diff[pos]
+        if not np.isfinite(snr_q) or snr_q < DIFF_IMAGE_MIN_SNR or w.sum() <= 0:
+            continue
+        yy, xx = np.indices(diff.shape)
+        cx = float(np.sum(w * xx[pos]) / w.sum())
+        cy = float(np.sum(w * yy[pos]) / w.sum())
+        offsets.append(float(np.hypot(cx - tx, cy - ty)) * plate_scale)
+        weights.append(snr_q ** 2)
+
+    if not offsets:
+        return {"status": f"{UNTESTED} (Fark görüntüsü: SNR ≥ {DIFF_IMAGE_MIN_SNR:.0f} olan çeyrek/sektör yok)",
+                "offset_arcsec": None, "z": None, "quarters_used": 0, "method": "difference_image"}
+    w = np.asarray(weights)
+    off = float(np.sum(w * np.asarray(offsets)) / np.sum(w))
+    err = psf_arcsec / float(np.sqrt(np.sum(w)))
+    z = off / err
+    label = f"Fark görüntüsü ofseti: {off:.2f}\" [{z:.1f}σ, {len(offsets)} çeyrek/sektör]"
+    if off > limit and z > DIFF_IMAGE_Z_LIMIT:
+        status = f"ŞÜPHELİ ({label} - Kaynak hedef yıldız değil, arka plan örten çift riski)"
+    else:
+        status = f"TEMİZ ({label} - Hedef Yıldız Üzerinde)"
+    return {"status": status, "offset_arcsec": round(off, 3), "z": round(z, 2),
+            "quarters_used": len(offsets), "method": "difference_image"}
+
+
+def _plain_array(x, dtype):
+    """Quantity/Masked/maskeli diziyi düz kopyaya çevirir (FITS memmap'ten kopar); maskeliler NaN."""
+    mask = getattr(x, "mask", None)
+    x = getattr(x, "unmasked", x)
+    out = np.array(getattr(x, "value", x), dtype=dtype)
+    if mask is not None and np.any(mask):
+        out[np.broadcast_to(np.asarray(mask), out.shape)] = np.nan
+    return out
+
+
+def _remove_dir(path, retries=5, wait=0.2):
+    """İndirme klasörünü siler; Windows'ta açık tutamaçlar için yeniden dener, olmazsa uyarır."""
+    err = None
+    for _ in range(retries):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            err = e
+            gc.collect()
+            time.sleep(wait)
+    _say(f"[!] Geçici piksel klasörü silinemedi, elle silin: {path} ({err})")
+
+
+def _sequence_numbers(search):
+    """Arama sonucundaki her satırın çeyrek (Kepler) / sektör (TESS) numarası.
+
+    Kepler satırlarında sequence_number maskeli gelir; o zaman "Kepler Quarter 05" adından okunur."""
+    n = len(search)
+
+    def column(name):
+        try:
+            return list(search.table[name])
+        except (KeyError, ValueError):
+            return [None] * n
+
+    out = []
+    for seq, name in zip(column("sequence_number"), column("mission")):
+        try:
+            out.append(int(seq))
+        except (TypeError, ValueError, np.ma.MaskError):
+            m = re.search(r"(\d+)\s*$", str(name))
+            out.append(int(m.group(1)) if m else -1)
+    return out
+
+
+def _tpf_to_cube(tpf):
+    time_vals = _plain_array(tpf.time.value, np.float64)
+    flux = _plain_array(tpf.flux, np.float32)
+    xy = np.asarray(tpf.wcs.all_world2pix([[float(tpf.ra), float(tpf.dec)]], 0), dtype=float)[0]
+    return {"time": time_vals, "flux": flux, "target_xy": (float(xy[0]), float(xy[1]))}
+
+
+def load_tpf_cubes(target, mission, download_dir=None, max_seasons=4):
+    """Fark görüntüsü testi için hedef piksel dosyalarını (TPF) indirip küplere çevirir.
+
+    Kepler: Q2–Q17 arasında her yönelim mevsiminden (çeyrek % 4) bir çeyrek; TESS: ilk max_seasons sektör.
+    Her dosya küpe çevrildikten hemen sonra silinir; kalıcı diske hiçbir şey yazılmaz.
+    İndirmeler çağıran iş parçacığında, sıralı ve indirme kilidi altında yapılır.
+    """
+    if mission == "Kepler":
+        search = lk.search_targetpixelfile(target, mission="Kepler", author="Kepler", cadence="long")
+        chosen, seasons = [], set()
+        for i, q in sorted(enumerate(_sequence_numbers(search)), key=lambda iq: iq[1]):
+            if 2 <= q <= 17 and q % 4 not in seasons:
+                seasons.add(q % 4)
+                chosen.append((q, i))
+    else:
+        search = lk.search_targetpixelfile(target, mission="TESS", author="SPOC", exptime=120)
+        if len(search) == 0:
+            search = lk.search_targetpixelfile(target, mission="TESS")
+        chosen, seen = [], set()
+        for i, s in sorted(enumerate(_sequence_numbers(search)), key=lambda iq: iq[1]):
+            if s not in seen:
+                seen.add(s)
+                chosen.append((s, i))
+    chosen = chosen[:max_seasons]
+    if not chosen:
+        return []
+
+    own_dir = download_dir is None
+    root = tempfile.mkdtemp(prefix="astrai_tpf_") if own_dir else download_dir
+    cubes = []
+    try:
+        with _DOWNLOAD_LOCK:
+            saved_out, saved_err = sys.stdout, sys.stderr
+            for seq, i in chosen:
+                sub = os.path.join(root, f"tpf{seq:02d}")
+                tpf, err = None, None
+                for _attempt in range(2):  # bir kez yeniden dene
+                    try:
+                        tpf = search[i].download(quality_bitmask="default", download_dir=sub)
+                        err = None if tpf is not None else "boş indirme"
+                    except Exception as e:
+                        tpf, err = None, repr(e)
+                    finally:
+                        sys.stdout = _restore(saved_out, sys.__stdout__)
+                        sys.stderr = _restore(saved_err, sys.__stderr__)
+                    if tpf is not None:
+                        break
+                    _remove_dir(sub)  # yarım/bozuk dosya yeniden okunmasın
+                if tpf is None:
+                    raise RuntimeError(f"HATA: '{target}' piksel dosyası #{seq} indirilemedi ({err}).")
+                try:
+                    cubes.append(_tpf_to_cube(tpf))
+                finally:
+                    hdu = getattr(tpf, "hdu", None)
+                    if hdu is not None and hasattr(hdu, "close"):
+                        hdu.close()
+                    del tpf, hdu
+                    _remove_dir(sub)
+    finally:
+        if own_dir:
+            _remove_dir(root)
+    _say(f"-> {mission}: fark görüntüsü için {len(cubes)} piksel küpü hazırlandı.")
+    return cubes
+
+
 def _plot_light_curve_only(flat_lc, target, mission, plot_filename, note):
     fig, ax = plt.subplots(figsize=(12, 4))
     flat_lc.scatter(ax=ax, s=1, color="navy", alpha=0.5)
@@ -826,15 +1017,21 @@ def analyze_target(target_name="Kepler-7", stellar_data=None, fast=False):
     segments, mission_name = fetch_light_curves(clean_target)
     # TPF tembel: yalnızca sinyal bulunup grafik çizileceğinde indirilir (sinyalsiz hedefte boşa indirme yok)
     loader = None if fast else (lambda: fetch_tpf(clean_target, mission_name))
+    # Fark görüntüsü centroid testi: piksel küpleri yalnızca sinyal bulunursa indirilir; hızlı modda yok
+    provider = None if fast else (
+        lambda P, t0, d: difference_image_test(load_tpf_cubes(clean_target, mission_name), P, t0, d, mission_name))
     return analyze_segments(segments, mission_name, clean_target, stellar_data, fast=fast,
-                            output_dir=Path("observations") / clean_target, tpf_loader=loader)
+                            output_dir=Path("observations") / clean_target, tpf_loader=loader,
+                            centroid_provider=provider)
 
 
 def analyze_segments(segments, mission, target, stellar_data, fast=False, output_dir=None, tpf=None,
-                     tpf_loader=None):
+                     tpf_loader=None, centroid_provider=None):
     """İndirilmiş segmentleri analiz eder. fast=True: dosya üretmez, kısa MCMC.
 
-    tpf_loader: argümansız çağrılabilir; yalnızca sinyal bulunduysa ve tpf verilmemişse çağrılır."""
+    tpf_loader: argümansız çağrılabilir; yalnızca sinyal bulunduysa ve tpf verilmemişse çağrılır.
+    centroid_provider: callable(period, t0, duration) -> difference_image_test sonucu; yalnızca sinyal
+    bulunduysa çağrılır. Sonucu TEST EDİLEMEDİ değilse ışık eğrisi centroid sonucunun yerine geçer."""
     clean_target, mission_name = target, mission
     output_dir = Path(output_dir) if output_dir is not None else Path("observations") / target
     if fast:
@@ -912,6 +1109,22 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     print("[4/8] 2D Piksel Ağırlık Merkezi (Centroid) astrometrik kayma analizi...")
     centroid = centroid_test(segments, best_period, transit_time, transit_duration, mission_name)
     centroid_status = centroid["status"]
+    centroid_method, centroid_offset, centroid_z = "light_curve", None, None
+    if centroid_provider is not None:
+        print("[4b/8] Fark görüntüsü (difference image) centroid testi...")
+        try:
+            diff_img = centroid_provider(best_period, transit_time, transit_duration)
+        except Exception as err:
+            _say(f"[!] Fark görüntüsü testi yapılamadı ({err}); ışık eğrisi centroid sonucu kullanılıyor.")
+            diff_img = None
+        if diff_img and not str(diff_img.get("status", "")).startswith(UNTESTED):
+            centroid_status = diff_img["status"]
+            centroid_method = diff_img.get("method", "difference_image")
+            centroid_offset, centroid_z = diff_img.get("offset_arcsec"), diff_img.get("z")
+            _say(f"-> {centroid_status}")
+        elif diff_img:
+            # TEST EDİLEMEDİ ışık eğrisi sonucunu ezmez (vetting'in ADAY kısıtı boşuna tetiklenmesin)
+            _say(f"-> {diff_img.get('status')}; ışık eğrisi centroid sonucu korunuyor.")
 
     # 5. Tek-Çift Derinlik Testi
     print("[5/8] NASA Standardı: Tek-Çift Transit Derinlik Testi (Odd-Even Test)...")
@@ -1058,6 +1271,13 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         ],
         "centroid_shift_arcsec": centroid["shift_arcsec"],
         "centroid_sigma": centroid["sigma"],
+        "centroid_offset_arcsec": centroid_offset,
+        "centroid_z": centroid_z,
+        "centroid_method": centroid_method,
+        "t0": round(float(transit_time + fit_t0), 5),
+        "a_rs": round(float(fit["a_rs"]), 3) if fit.get("a_rs") is not None else None,
+        "a_rs_prior": round(float(fit["a_rs_prior"]), 3) if fit.get("a_rs_prior") is not None else None,
+        "ses_mes": round(float(search["ses_mes"]), 4) if search.get("ses_mes") is not None else None,
         "period_days": round(best_period, 5),
         "transit_depth_percent": round(fit_depth * 100, 4),
         "depth_err_plus": round(fit_depth_err_plus * 100, 4),

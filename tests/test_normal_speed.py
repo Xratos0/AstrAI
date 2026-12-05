@@ -113,8 +113,11 @@ def test_no_signal_normal_mode_never_fetches_tpf(monkeypatch, tmp_path):
         raise AssertionError("fetch_tpf çağrılmamalı")
 
     monkeypatch.setattr(ta, "fetch_tpf", boom)
+    cube_calls = []  # sağlayıcı istisnaları yutulduğundan çağrı kaydıyla doğrulanır
+    monkeypatch.setattr(ta, "load_tpf_cubes", lambda *a, **k: cube_calls.append(a) or [])
     res = ta.analyze_target("SYN-FLAT", stellar_data=dict(SUN))
     assert res["detected"] is False
+    assert cube_calls == []
 
 
 def test_detected_normal_mode_fetches_tpf_once(monkeypatch, tmp_path):
@@ -123,9 +126,24 @@ def test_detected_normal_mode_fetches_tpf_once(monkeypatch, tmp_path):
     monkeypatch.setattr(ta, "fetch_light_curves", lambda target: ([lc], "Kepler"))
     calls = []
     monkeypatch.setattr(ta, "fetch_tpf", lambda target, mission: calls.append((target, mission)))
+    cube_calls = []
+    monkeypatch.setattr(ta, "load_tpf_cubes", lambda target, mission, **kw: cube_calls.append((target, mission)) or [])
     res = ta.analyze_target("SYN-HJ", stellar_data=dict(SUN))
     assert res["detected"]
     assert calls == [("SYN-HJ", "Kepler")]
+    assert cube_calls == [("SYN-HJ", "Kepler")]  # fark görüntüsü küpleri bir kez
+    assert res["centroid_method"] == "light_curve"  # küp yok -> ışık eğrisi sonucu korunur
+
+
+def test_fast_mode_has_no_difference_image_provider(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    lc = make_lc(3.0, 0.01, 3.0)
+    monkeypatch.setattr(ta, "fetch_light_curves", lambda target: ([lc], "Kepler"))
+    cube_calls = []  # sağlayıcı istisnaları yutulduğundan çağrı kaydıyla doğrulanır
+    monkeypatch.setattr(ta, "load_tpf_cubes", lambda *a, **k: cube_calls.append(a) or [])
+    res = ta.analyze_target("SYN-HJ", stellar_data=dict(SUN), fast=True)
+    assert res["detected"] and res["centroid_method"] == "light_curve"
+    assert cube_calls == []  # hızlı modda piksel küpü indirilmez
 
 
 def test_chunked_bls_matches_single_call():

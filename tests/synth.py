@@ -61,3 +61,39 @@ def with_centroids(lc, col0=100.0, row0=200.0, shift_px=0.0, period=None, t0=1.3
     out["centroid_col"] = col
     out["centroid_row"] = row
     return out
+
+
+NEIGHBOR_DIRECTIONS = ((1, 0), (0, 1), (-1, 0), (0, -1))  # Kepler dönüşü: komşu her çeyrekte 90° döner
+
+
+def make_tpf_cubes(on="target", depth_total=1e-3, period=3.0, t0=1.3, dur_hours=3.0, baseline=90.0,
+                   noise=1.0, seed=0, size=11, target_flux=1e5, neighbor_flux=2e4, neighbor_sep=2.0, sigma_px=1.0):
+    """Fark görüntüsü testi için sentetik piksel küpleri (çeyrek başına bir küp).
+
+    Hedef (5,5)'te; komşu yıldız hedeften neighbor_sep piksel uzakta ve yönü küpten küpe döner.
+    on="target": geçiş hedefte; on="neighbor": tutulma komşuda (arka plan örten çift).
+    depth_total: diyaframdaki toplam akıda görülen kesirsel düşüş.
+    """
+    rng = np.random.default_rng(seed)
+    yy, xx = np.indices((size, size)).astype(float)
+    c = (size - 1) / 2.0
+
+    def psf(x0, y0, flux):
+        return flux * np.exp(-((xx - x0) ** 2 + (yy - y0) ** 2) / (2 * sigma_px ** 2)) / (2 * np.pi * sigma_px ** 2)
+
+    total = target_flux + neighbor_flux
+    dur = dur_hours / 24.0
+    cubes = []
+    for q, (dx, dy) in enumerate(NEIGHBOR_DIRECTIONS):
+        t = np.arange(0.0, baseline, CADENCE_DAYS) + q * baseline
+        ph = ((t - t0 + 0.5 * period) % period) - 0.5 * period
+        in_tr = (np.abs(ph) < dur / 2)[:, None, None]
+        target = psf(c, c, target_flux)[None]
+        neighbor = psf(c + neighbor_sep * dx, c + neighbor_sep * dy, neighbor_flux)[None]
+        if on == "target":
+            target = target * (1.0 - in_tr * depth_total * total / target_flux)
+        else:
+            neighbor = neighbor * (1.0 - in_tr * depth_total * total / neighbor_flux)
+        flux = target + neighbor + rng.normal(0.0, noise, (t.size, size, size))
+        cubes.append({"time": t, "flux": flux.astype(np.float32), "target_xy": (c, c)})
+    return cubes
