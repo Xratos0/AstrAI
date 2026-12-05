@@ -1,5 +1,7 @@
 """Normal mod hızı: paralel indirme (zaman sıralı) ve tembel TPF."""
+import os
 import random
+import threading
 import time
 from types import SimpleNamespace
 
@@ -56,14 +58,14 @@ def test_parallel_download_preserves_time_order(monkeypatch):
     assert mission == "Kepler"
     assert len(segs) == 6
     assert [s.start for s in segs] == sorted(starts)
-    assert all(r.dirs == ["D"] for r in rows)
+    assert [r.dirs for r in rows] == [[os.path.join("D", f"seg{i:02d}")] for i in range(6)]
 
 
 def test_parallel_download_is_concurrent(monkeypatch):
     rows = [_Row(float(i), delay=0.3) for i in range(4)]
     _patch_search(monkeypatch, rows)
     t0 = time.perf_counter()
-    ta.fetch_light_curves("X")
+    ta.fetch_light_curves("X", download_dir="D")
     assert time.perf_counter() - t0 < 0.9  # sıralı olsaydı >= 1.2 s
 
 
@@ -177,3 +179,54 @@ def test_concurrent_fetches_survive_stdout_clobbering(monkeypatch):
     assert not errs and out == [4, 4]
     assert not sys.stdout.closed
     print("ok")
+
+
+class _DirRow(_Row):
+    """astroquery gibi: aynı yıldızın çeyrekleri aynı dizin adını exist_ok olmadan oluşturur."""
+
+    def download(self, download_dir=None):
+        os.makedirs(os.path.join(download_dir, "mastDownload", "Kepler", "obsdir"))
+        time.sleep(0.05)
+        return super().download(download_dir)
+
+
+def test_download_dir_uses_distinct_subdirs(monkeypatch, tmp_path):
+    _patch_search(monkeypatch, [_DirRow(float(i)) for i in range(4)])
+    segs, _ = ta.fetch_light_curves("X", download_dir=str(tmp_path))
+    assert len(segs) == 4
+
+
+def test_no_download_dir_downloads_sequentially(monkeypatch):
+    state = {"now": 0, "max": 0}
+    lock = threading.Lock()
+
+    class _Counting(_Row):
+        def download(self, download_dir=None):
+            with lock:
+                state["now"] += 1
+                state["max"] = max(state["max"], state["now"])
+            time.sleep(0.05)
+            with lock:
+                state["now"] -= 1
+            return super().download(download_dir)
+
+    _patch_search(monkeypatch, [_Counting(float(i)) for i in range(4)])
+    segs, _ = ta.fetch_light_curves("X")
+    assert len(segs) == 4 and state["max"] == 1
+
+
+def test_cp1252_stdout_swap_does_not_break_reporting(monkeypatch):
+    import sys
+
+    class _Swap(_FlakyRow):
+        def download(self, download_dir=None):
+            sys.stdout = open(os.devnull, "w", encoding="cp1252")  # lightkurve suppress_stdout benzeri
+            return super().download(download_dir)
+
+    before = sys.stdout
+    rows = [_Swap(1.0, 1), _Swap(0.0, 0)]
+    _patch_search(monkeypatch, rows)
+    segs, _ = ta.fetch_light_curves("X", download_dir="D")
+    assert len(segs) == 2
+    assert sys.stdout is not None and not sys.stdout.closed
+    sys.stdout = before

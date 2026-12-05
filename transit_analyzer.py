@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -256,26 +257,38 @@ def fetch_light_curves(target, download_dir=None):
     if len(search_lc) == 0:
         raise ValueError(f"HATA: '{target}' için arşivde uygun ışık eğrisi bulunamadı.")
     fetch_count = min(max_segments, len(search_lc))
-    print(f"-> {mission}: {fetch_count}/{len(search_lc)} veri segmenti indiriliyor...")
     rows = [search_lc[i] for i in range(fetch_count)]
 
-    def _download(row):
-        # İş parçacığında print yok: sys.stdout yarış nedeniyle kapalı olabilir
+    def _download(i):
+        # İş parçacığında print yok: sys.stdout yarış nedeniyle kapalı/farklı kodlamalı olabilir
         try:
-            return row.download(download_dir=download_dir), None
+            if download_dir is None:
+                return rows[i].download(download_dir=None), None
+            # Aynı yıldızın çeyrekleri aynı astroquery dizin adını paylaşır; segment başına alt dizin
+            return rows[i].download(download_dir=os.path.join(download_dir, f"seg{i:02d}")), None
         except Exception as err:
             return None, repr(err)
 
     def _restore(stream, fallback):
         return stream if not getattr(stream, "closed", False) else fallback
 
-    # lightkurve'ün suppress_stdout dekoratörü sys.stdout'u iş parçacığı güvenli olmayan şekilde değiştirir;
-    # eşzamanlı indirmeler kapalı bir devnull'u kalıcı bırakabilir. Tek seferde tek havuz + akış geri yükleme.
+    def _say(msg):
+        try:
+            print(msg)
+        except (ValueError, UnicodeError):
+            pass
+
+    # lightkurve'ün suppress_stdout dekoratörü sys.stdout'u iş parçacığı güvenli olmayan şekilde değiştirir.
+    # Tek seferde tek indirme bölümü + akış geri yükleme. download_dir yoksa (paylaşılan lightkurve önbelleği)
+    # sıralı, varsa 4 iş parçacığıyla paralel indirilir.
     with _DOWNLOAD_LOCK:
         saved_out, saved_err = sys.stdout, sys.stderr
         try:
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                results = list(pool.map(_download, rows))
+            if download_dir is None:
+                results = [_download(i) for i in range(fetch_count)]
+            else:
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    results = list(pool.map(_download, range(fetch_count)))
         finally:
             sys.stdout = _restore(saved_out, sys.__stdout__)
             sys.stderr = _restore(saved_err, sys.__stderr__)
@@ -284,15 +297,20 @@ def fetch_light_curves(target, download_dir=None):
         failed = []
         for i, (lc, err) in enumerate(results):
             if lc is None:
-                print(f"[!] Segment {i} indirilemedi ({err}); yeniden deneniyor.")
-                lc, err = _download(rows[i])
+                _say(f"[!] Segment {i} indirilemedi ({err}); yeniden deneniyor.")
+                if download_dir is not None:  # yarım/bozuk dosya yeniden okunmasın
+                    shutil.rmtree(os.path.join(download_dir, f"seg{i:02d}"), ignore_errors=True)
+                lc, err = _download(i)
                 downloaded[i] = lc
                 if lc is None:
                     failed.append((i, err))
+                sys.stdout = _restore(sys.stdout, sys.__stdout__)
+                sys.stderr = _restore(sys.stderr, sys.__stderr__)
     if failed:
         detay = "; ".join(f"#{i}: {e}" for i, e in failed)
         raise RuntimeError(f"HATA: '{target}' için {len(failed)}/{fetch_count} segment indirilemedi ({detay}).")
     segments = downloaded
+    _say(f"-> {mission}: {fetch_count}/{len(search_lc)} veri segmenti indirildi.")
     segments.sort(key=_segment_start)
     return segments, mission
 
