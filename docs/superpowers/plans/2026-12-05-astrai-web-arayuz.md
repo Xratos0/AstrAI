@@ -328,7 +328,7 @@ def test_tess_kepler_year_not_applicable():
 
 - [ ] **Step 1: Failing Vitest testleri yaz**:
   - `i18n.test.ts`: `en` ve `tr` sözlüklerinin anahtar ağaçları aynı (özyinelemeli karşılaştırma); hiçbir değer boş değil; hiçbir değerde emoji yok (`/\p{Extended_Pictographic}/u`).
-  - `format.test.ts`: `formatValue(null, 2) === null`; `formatValue(NaN, 2) === null`; `formatWithError(1.2345, [0.01, 0.02], 3)` → `{value:"1.235", minus:"0.010", plus:"0.020"}`; `formatPct(0.929) === "92.9%"`; `formatCI([0.857, 0.983]) === "85.7–98.3%"`.
+  - `format.test.ts`: `formatValue(null, 2) === null`; `formatValue(NaN, 2) === null`; `formatWithError(1.2346, [0.01, 0.02], 3)` → `{value:"1.235", minus:"0.010", plus:"0.020"}`; `formatPct(0.929) === "92.9%"`; `formatCI([0.857, 0.983]) === "85.7–98.3%"`.
   - `api.test.ts`: `fetch` sahtesiyle 404 → `getPackage` null; ağ hatası → `ApiUnavailableError`.
 - [ ] **Step 2: Çalıştır** — `cd web && npm test` → FAIL.
 - [ ] **Step 3: İskeleti kur ve modülleri yaz;** başlıkta: ürün adı "AstrAI", gezinme (Analysis / Benchmark / How it works), dil düğmesi, tema düğmesi, "Recorded demo" rozeti (`/api/health` mode=demo iken).
