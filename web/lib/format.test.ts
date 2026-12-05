@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCI, formatPct, formatValue, formatWithError } from "./format";
+import { formatCI, formatPct, formatSignedPct, formatValue, formatWithError } from "./format";
 
 describe("formatValue", () => {
   it("returns null for missing or non-finite values", () => {
@@ -11,6 +11,12 @@ describe("formatValue", () => {
   it("formats with fixed digits", () => {
     expect(formatValue(0.83749, 3)).toBe("0.837");
     expect(formatValue(152, 0)).toBe("152");
+  });
+
+  it("never prints a negative zero", () => {
+    expect(formatValue(-0.0004, 3)).toBe("0.000");
+    expect(formatValue(-0, 1)).toBe("0.0");
+    expect(formatValue(-0.0006, 3)).toBe("-0.001");
   });
 });
 
@@ -56,5 +62,19 @@ describe("formatPct and formatCI", () => {
   it("formats a confidence interval", () => {
     expect(formatCI([0.857, 0.983])).toBe("85.7–98.3%");
     expect(formatCI(null)).toBeNull();
+  });
+});
+
+describe("negative zero in percentages", () => {
+  it("formatPct and formatCI never print -0.0%", () => {
+    expect(formatPct(-0.0004)).toBe("0.0%");
+    expect(formatCI([-0.0001, 0.111])).toBe("0.0–11.1%");
+  });
+
+  it("formatSignedPct shows an explicit sign, and none for zero", () => {
+    expect(formatSignedPct(0.0189)).toBe("+1.9%");
+    expect(formatSignedPct(-0.0062)).toBe("-0.6%");
+    expect(formatSignedPct(-0.0004)).toBe("0.0%");
+    expect(formatSignedPct(null)).toBeNull();
   });
 });

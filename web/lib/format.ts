@@ -8,8 +8,14 @@ function finite(v: number | null | undefined): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
 
+/** toFixed without a negative zero: -0.0004 at 3 digits is "0.000", never "-0.000". */
+function fixed(v: number, digits: number): string {
+  const s = v.toFixed(digits);
+  return Number(s) === 0 ? s.replace(/^-/, "") : s;
+}
+
 export function formatValue(v: number | null | undefined, digits: number): string | null {
-  return finite(v) ? v.toFixed(digits) : null;
+  return finite(v) ? fixed(v, digits) : null;
 }
 
 /** "<0.001" for digits = 3: the smallest magnitude the chosen precision can show. */
@@ -43,11 +49,18 @@ export function formatWithError(
 
 /** 0.929 -> "92.9%" */
 export function formatPct(rate: number | null | undefined, digits = 1): string | null {
-  return finite(rate) ? `${(rate * 100).toFixed(digits)}%` : null;
+  return finite(rate) ? `${fixed(rate * 100, digits)}%` : null;
+}
+
+/** 0.0189 -> "+1.9%", -0.0062 -> "-0.6%", a value that rounds to zero -> "0.0%" (no sign). */
+export function formatSignedPct(rate: number | null | undefined, digits = 1): string | null {
+  const s = formatPct(rate, digits);
+  if (s === null) return null;
+  return s.startsWith("-") || Number(s.slice(0, -1)) === 0 ? s : `+${s}`;
 }
 
 /** [0.857, 0.983] -> "85.7–98.3%" (en dash as a range sign) */
 export function formatCI(ci: Interval | null | undefined, digits = 1): string | null {
   if (!ci || !finite(ci[0]) || !finite(ci[1])) return null;
-  return `${(ci[0] * 100).toFixed(digits)}–${(ci[1] * 100).toFixed(digits)}%`;
+  return `${fixed(ci[0] * 100, digits)}–${fixed(ci[1] * 100, digits)}%`;
 }

@@ -17,6 +17,8 @@ export interface ChartColors {
   emphasis: string;
   axis: string;
   grid: string;
+  /** Panel background, for hollow markers drawn on the canvas. */
+  background: string;
   /** Mono face for tick numbers, sans for labels (canvas needs real family names). */
   font: string;
   fontSans: string;
@@ -36,6 +38,7 @@ function readColors(host: HTMLElement): ChartColors {
     emphasis: get("--chart-5", "#161d29"),
     axis: get("--muted-foreground", "#545b65"),
     grid: get("--border", "#e2e4e8"),
+    background: get("--card", "#ffffff"),
     font: get("--font-mono", FALLBACK_FONT),
     fontSans: get("--font-sans", "system-ui, sans-serif"),
   };
@@ -52,18 +55,21 @@ interface Props {
   note?: string;
   /** What is plotted and how to operate it; shown and used as the accessible description. */
   description: string;
-  resetLabel: string;
+  /** Omit for charts without zoom (categorical x): no Reset zoom button is drawn. */
+  resetLabel?: string;
   unavailableLabel: string;
   data: uPlot.AlignedData;
   /** Must be memoised: the chart is rebuilt when it changes. */
   build: BuildOptions;
+  /** Notes under the plot, e.g. a key for marker styles the uPlot legend cannot show. */
+  children?: React.ReactNode;
 }
 
 /**
  * A uPlot chart with a heading, a text description, a reset-zoom button and a ResizeObserver.
  * uPlot is imported on the client only. The chart is rebuilt (keeping the zoom) when the theme changes.
  */
-export function UPlotChart({ title, note, description, resetLabel, unavailableLabel, data, build }: Props) {
+export function UPlotChart({ title, note, description, resetLabel, unavailableLabel, data, build, children }: Props) {
   const titleId = useId();
   const descId = useId();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -152,9 +158,11 @@ export function UPlotChart({ title, note, description, resetLabel, unavailableLa
           {title}
           {note && <span className="font-normal text-muted-foreground"> ({note})</span>}
         </h3>
-        <Button type="button" variant="outline" size="sm" onClick={reset} className="h-11 shrink-0 sm:h-8">
-          {resetLabel}
-        </Button>
+        {resetLabel && (
+          <Button type="button" variant="outline" size="sm" onClick={reset} className="h-11 shrink-0 sm:h-8">
+            {resetLabel}
+          </Button>
+        )}
       </div>
       <p id={descId} className="mt-1 max-w-prose text-xs text-muted-foreground">
         {description}
@@ -167,6 +175,7 @@ export function UPlotChart({ title, note, description, resetLabel, unavailableLa
         className="mt-3 min-h-[220px] w-full select-none"
       />
       {failed && <p className="text-sm text-muted-foreground">{unavailableLabel}</p>}
+      {children}
     </figure>
   );
 }

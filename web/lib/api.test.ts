@@ -16,6 +16,11 @@ describe("api client", () => {
     await expect(getPackage("nope")).resolves.toBeNull();
   });
 
+  it("returns null when the benchmark summary was never built (404 benchmark_unavailable)", async () => {
+    vi.stubGlobal("fetch", respond(404, { detail: "benchmark_unavailable" }));
+    await expect(getBenchmark()).resolves.toBeNull();
+  });
+
   it("throws ApiUnavailableError on a network error", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
     await expect(getTargets()).rejects.toBeInstanceOf(ApiUnavailableError);

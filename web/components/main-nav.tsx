@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/components/i18n-provider";
 
-// Benchmark and How it works are built in the following tasks of this plan.
 const ITEMS = [
   { href: "/", key: "analysis", match: ["/", "/analysis"] },
   { href: "/benchmark", key: "benchmark", match: ["/benchmark"] },

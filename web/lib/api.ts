@@ -61,8 +61,9 @@ export function getPackage(slug: string): Promise<Package | null> {
   return request<Package>(`/api/targets/${encodeURIComponent(slug)}`);
 }
 
-export function getBenchmark(): Promise<BenchmarkSummary> {
-  return requestRequired<BenchmarkSummary>("/api/benchmark");
+/** Resolves to null on 404 (`benchmark_unavailable`: demo/benchmark.json has not been built). */
+export function getBenchmark(): Promise<BenchmarkSummary | null> {
+  return request<BenchmarkSummary>("/api/benchmark");
 }
 
 /** Health never throws: null means the API is not reachable. */
