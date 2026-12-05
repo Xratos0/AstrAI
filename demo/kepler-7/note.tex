@@ -1,0 +1,58 @@
+\documentclass[twocolumn]{aastex631}
+\usepackage{graphicx}
+\usepackage{amsmath}
+
+\begin{document}
+
+\title{Automated Transit Search, Bayesian Modeling, and False-Positive Vetting of Kepler-7}
+\author{AstrAI (automated report -- not peer reviewed)}
+\date{December 05, 2026}
+
+\begin{abstract}
+We present an automated photometric transit search and vetting report for \textbf{Kepler-7}. Utilizing space-based time-series photometry, we perform Box Least Squares (BLS) period searches followed by a stellar-density-constrained limb-darkened Bayesian MCMC fit. We derive an orbital period of $P = 4.88549\,\mathrm{d}$, a transit depth of $\delta = 0.7468^{+0.0003}_{-0.0003}\%$, an orbital inclination of $i = 84.84^{+0.06}_{-0.06}^\circ$ ($b = 0.58^{+0.00}_{-0.00}$), and a planetary radius of $R_p = 17.56\,R_\oplus$. False-positive tests yield: centroid -- TEMİZ (Fark görüntüsü ofseti: 0.78" [1.6σ, 2 çeyrek/sektör] - Hedef Yıldız Üzerinde); odd-even -- TEMİZ (Tek-Çift Farkı: 0.04σ < 3.0 - Gezegensel Simetri); secondary eclipse -- TEMİZ (Faz 0.5'te anlamlı ikincil tutulma yok: 11.4σ). An XGBoost classifier assigns a planetary probability of 31.70\% (SAHTE POZİTİF LEHİNE (ML)). Rule-based vetting status: \textbf{BİLİNEN GEZEGEN} (Periyot NASA kataloğundaki Kepler-7 b ile eşleşiyor; ML sınıflandırıcı gezegen olasılığı düşük (%31.7)). This automated status is not an independent confirmation.
+\end{abstract}
+
+\section{Stellar and Planetary Parameters}
+The host star parameters retrieved from the NASA Exoplanet Archive composite catalog are $T_{\mathrm{eff}} = 5933\,\mathrm{K}$, $R_\star = 1.966\,R_\odot$, $M_\star = 1.359\,M_\odot$, $\log g = 3.98$.
+
+\begin{deluxetable}{lcc}[ht!]
+\tablecaption{Derived System and Planetary Parameters for Kepler-7}
+\tablehead{\colhead{Parameter} & \colhead{Value} & \colhead{Unit}}
+\startdata
+Orbital Period ($P$) & 4.88549 & days \\
+Semi-Major Axis ($a$) & 0.0624 & AU \\
+Transit Depth ($\delta$) & 0.7468 & \% \\
+Transit Duration ($T_{14}$) & 5.35 & hours \\
+Impact Parameter ($b$) & $0.58^{+0.00}_{-0.00}$ & -- \\
+Orbital Inclination ($i$) & $84.84^{+0.06}_{-0.06}$ & deg \\
+Planetary Radius ($R_p$) & 17.56 & $R_\oplus$ \\
+Equilibrium Temp. ($T_{\mathrm{eq}}$) & 1606 & K \\
+Transit SNR & 3809.8 & -- \\
+Atmospheric Scale Height ($H$) & 498.4 & km \\
+Transmission Signal & 59.7 & ppm \\
+XGBoost Planet Probability & 31.70 & \% \\
+\enddata
+\end{deluxetable}
+
+\section{Bayesian MCMC and False-Positive Vetting}
+Figure 1 illustrates the detrended light curve, phase-folded Limb-Darkened MCMC fit, and 2D target pixel aperture. Posterior distributions are shown in Figure 2, while Figure 3 details the SHAP feature attributions.
+
+\begin{figure*}[ht!]
+\centering
+\includegraphics[width=0.85\textwidth]{transit_plot.png}
+\caption{Top: Detrended photometric time series of Kepler-7. Middle: Phase-folded transit light curve with the median Limb-Darkened Bayesian MCMC model. Bottom: 2D CCD target pixel file and photometric aperture mask.}
+\end{figure*}
+
+\begin{figure}[ht!]
+\centering
+\includegraphics[width=0.45\textwidth]{corner_plot.png}
+\caption{Posterior probability distributions from 32-walker Bayesian MCMC sampling.}
+\end{figure}
+
+\begin{figure}[ht!]
+\centering
+\includegraphics[width=0.45\textwidth]{shap_explanation.png}
+\caption{SHAP Explainable AI feature contribution analysis for Kepler-7.}
+\end{figure}
+
+\end{document}

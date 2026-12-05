@@ -1,0 +1,58 @@
+\documentclass[twocolumn]{aastex631}
+\usepackage{graphicx}
+\usepackage{amsmath}
+
+\begin{document}
+
+\title{Automated Transit Search, Bayesian Modeling, and False-Positive Vetting of Kepler-10}
+\author{AstrAI (automated report -- not peer reviewed)}
+\date{December 05, 2026}
+
+\begin{abstract}
+We present an automated photometric transit search and vetting report for \textbf{Kepler-10}. Utilizing space-based time-series photometry, we perform Box Least Squares (BLS) period searches followed by a stellar-density-constrained limb-darkened Bayesian MCMC fit. We derive an orbital period of $P = 0.83749\,\mathrm{d}$, a transit depth of $\delta = 0.0189^{+0.0001}_{-0.0001}\%$, an orbital inclination of $i = 85.39^{+2.80}_{-3.30}^\circ$ ($b = 0.28^{+0.17}_{-0.17}$), and a planetary radius of $R_p = 1.46\,R_\oplus$. False-positive tests yield: centroid -- TEMİZ (Kayma: 0.001" [0.0002 px, 0.3σ, 15 segment] - Hedef Yıldız Üzerinde); odd-even -- TEMİZ (Tek-Çift Farkı: 0.06σ < 3.0 - Gezegensel Simetri); secondary eclipse -- TEMİZ (Faz 0.5'te anlamlı ikincil tutulma yok: 2.5σ). An XGBoost classifier assigns a planetary probability of 45.37\% (SAHTE POZİTİF LEHİNE (ML)). Rule-based vetting status: \textbf{BİLİNEN GEZEGEN} (Periyot NASA kataloğundaki Kepler-10 b ile eşleşiyor; ML sınıflandırıcı gezegen olasılığı düşük (%45.4)). This automated status is not an independent confirmation.
+\end{abstract}
+
+\section{Stellar and Planetary Parameters}
+The host star parameters retrieved from the NASA Exoplanet Archive composite catalog are $T_{\mathrm{eff}} = 5708\,\mathrm{K}$, $R_\star = 1.065\,R_\odot$, $M_\star = 0.910\,M_\odot$, $\log g = 4.34$.
+
+\begin{deluxetable}{lcc}[ht!]
+\tablecaption{Derived System and Planetary Parameters for Kepler-10}
+\tablehead{\colhead{Parameter} & \colhead{Value} & \colhead{Unit}}
+\startdata
+Orbital Period ($P$) & 0.83749 & days \\
+Semi-Major Axis ($a$) & 0.0169 & AU \\
+Transit Depth ($\delta$) & 0.0189 & \% \\
+Transit Duration ($T_{14}$) & 1.80 & hours \\
+Impact Parameter ($b$) & $0.28^{+0.17}_{-0.17}$ & -- \\
+Orbital Inclination ($i$) & $85.39^{+2.80}_{-3.30}$ & deg \\
+Planetary Radius ($R_p$) & 1.46 & $R_\oplus$ \\
+Equilibrium Temp. ($T_{\mathrm{eq}}$) & 2185 & K \\
+Transit SNR & 236.9 & -- \\
+Atmospheric Scale Height ($H$) & 346.3 & km \\
+Transmission Signal & 11.8 & ppm \\
+XGBoost Planet Probability & 45.37 & \% \\
+\enddata
+\end{deluxetable}
+
+\section{Bayesian MCMC and False-Positive Vetting}
+Figure 1 illustrates the detrended light curve, phase-folded Limb-Darkened MCMC fit, and 2D target pixel aperture. Posterior distributions are shown in Figure 2, while Figure 3 details the SHAP feature attributions.
+
+\begin{figure*}[ht!]
+\centering
+\includegraphics[width=0.85\textwidth]{transit_plot.png}
+\caption{Top: Detrended photometric time series of Kepler-10. Middle: Phase-folded transit light curve with the median Limb-Darkened Bayesian MCMC model. Bottom: 2D CCD target pixel file and photometric aperture mask.}
+\end{figure*}
+
+\begin{figure}[ht!]
+\centering
+\includegraphics[width=0.45\textwidth]{corner_plot.png}
+\caption{Posterior probability distributions from 32-walker Bayesian MCMC sampling.}
+\end{figure}
+
+\begin{figure}[ht!]
+\centering
+\includegraphics[width=0.45\textwidth]{shap_explanation.png}
+\caption{SHAP Explainable AI feature contribution analysis for Kepler-10.}
+\end{figure}
+
+\end{document}

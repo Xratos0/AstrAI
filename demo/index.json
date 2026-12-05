@@ -1,0 +1,50 @@
+[
+  {
+    "slug": "kepler-10",
+    "target": "Kepler-10",
+    "mission": "Kepler",
+    "role": "small_rocky",
+    "status_code": "known_planet",
+    "generated_at": "2026-12-05T20:52:23Z"
+  },
+  {
+    "slug": "kepler-7",
+    "target": "Kepler-7",
+    "mission": "Kepler",
+    "role": "hot_jupiter",
+    "status_code": "known_planet",
+    "generated_at": "2026-12-05T21:00:21Z"
+  },
+  {
+    "slug": "kepler-22",
+    "target": "Kepler-22",
+    "mission": "Kepler",
+    "role": "long_period",
+    "status_code": "known_planet",
+    "generated_at": "2026-12-05T21:07:51Z"
+  },
+  {
+    "slug": "koi-754",
+    "target": "KIC 10848459",
+    "mission": "Kepler",
+    "role": "eclipsing_binary",
+    "status_code": "false_positive",
+    "generated_at": "2026-12-05T21:09:47Z"
+  },
+  {
+    "slug": "koi-1811",
+    "target": "KIC 3966262",
+    "mission": "Kepler",
+    "role": "background_source",
+    "status_code": "fp_suspect",
+    "generated_at": "2026-12-05T21:14:49Z"
+  },
+  {
+    "slug": "k08030",
+    "target": "KIC 10730250",
+    "mission": "Kepler",
+    "role": "candidate",
+    "status_code": "candidate",
+    "generated_at": "2026-12-05T21:20:53Z"
+  }
+]
