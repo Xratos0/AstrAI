@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "meta": {
+    "slug": "koi-1811",
+    "target": "KIC 3966262",
+    "mission": "Kepler",
+    "generated_at": "2026-12-05T21:14:49Z",
+    "code_commit": "60668c9",
+    "mode": "recorded"
+  },
+  "star": {
+    "source_kind": "solar_fallback",
+    "source_label": null,
+    "teff_k": 5772,
+    "radius_rsun": 1.0,
+    "mass_msun": 1.0,
+    "logg": 4.438,
+    "is_fallback": true
+  },
+  "verdict": {
+    "status_code": "fp_suspect",
+    "matched_planet": null,
+    "checks": [
+      { "code": "known_match", "result": "not_applicable", "effect": "info", "value": null, "threshold": 0.005, "unit": "fraction" },
+      { "code": "odd_even", "result": "pass", "effect": "fp", "value": 0.28, "threshold": 3, "unit": "sigma" },
+      { "code": "half_period", "result": "pass", "effect": "cap", "value": null, "threshold": null, "unit": null },
+      { "code": "secondary", "result": "untested", "effect": "cap", "value": null, "threshold": [3, 0.1], "unit": "sigma" },
+      { "code": "centroid", "result": "fail", "effect": "suspect", "value": 4.335, "threshold": 1.5, "unit": "arcsec" },
+      { "code": "radius", "result": "pass", "effect": "suspect", "value": 9.33, "threshold": 25, "unit": "R_earth" },
+      { "code": "kepler_year", "result": "pass", "effect": "suspect", "value": 4.9271, "threshold": [330, 400], "unit": "days" },
+      { "code": "a_rs", "result": "pass", "effect": "suspect", "value": 4.786, "threshold": 1.5, "unit": "ratio" },
+      { "code": "snr", "result": "pass", "effect": "cap", "value": 149.9, "threshold": 10, "unit": "sigma" },
+      { "code": "ml_prob", "result": "pass", "effect": "cap", "value": 95.98, "threshold": 50, "unit": "percent" }
+    ]
+  },
+  "detection": { "detected": true, "snr": 149.9, "n_transits": 221, "period_correction": null },
+  "params": {
+    "period_days": 4.9271,
+    "t0": 135.34105,
+    "depth_ppm": { "value": 2647, "err": [249, 192] },
+    "rp_rs": { "value": 0.0643, "err": null },
+    "rp_earth": 9.33,
+    "b": { "value": 0.98, "err": [0.01, 0] },
+    "inclination_deg": { "value": 78.24, "err": [0.4, 0.44] },
+    "a_rs": { "value": 4.786, "err": [0.153, 0.174] },
+    "a_rs_prior": 9.1,
+    "duration_hours": { "value": 3.42, "err": [0.12, 0.12] },
+    "semi_major_axis_au": 0.0563,
+    "teq_k": 1305.7
+  },
+  "additional_signals": [],
+  "centroid": { "method": "difference_image", "shift_arcsec": 0.0807, "offset_arcsec": 4.335, "z": 34.67 },
+  "ml": {
+    "planet_prob": 95.98,
+    "features": [
+      { "feature": "koi_period", "value": 4.9271, "shap": 0.584 },
+      { "feature": "koi_depth", "value": 2647, "shap": 0.618 },
+      { "feature": "koi_prad", "value": 9.3288, "shap": -0.098 },
+      { "feature": "koi_srad", "value": 1.3301, "shap": 1.28 }
+    ]
+  },
+  "lightcurve": {
+    "t": [131.2, 131.6, 132.0],
+    "f": [1.0, 0.9998, 1.0001],
+    "transit_t": [135.30, 135.34, 135.38],
+    "transit_f": [0.999, 0.9974, 0.999],
+    "transit_times": [135.34105]
+  },
+  "folded": null,
+  "llm": null,
+  "files": { "pdf": "note.pdf", "tex": null }
+}

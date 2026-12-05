@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "meta": {
+    "slug": "kepler-10",
+    "target": "Kepler-10",
+    "mission": "Kepler",
+    "generated_at": "2026-12-05T20:52:23Z",
+    "code_commit": "60668c9",
+    "mode": "recorded"
+  },
+  "star": {
+    "source_kind": "nasa",
+    "source_label": "Kepler-10",
+    "teff_k": 5708,
+    "radius_rsun": 1.065,
+    "mass_msun": 0.91,
+    "logg": 4.344,
+    "is_fallback": false
+  },
+  "verdict": {
+    "status_code": "known_planet",
+    "matched_planet": "Kepler-10 b",
+    "checks": [
+      { "code": "known_match", "result": "pass", "effect": "info", "value": 0.8374907, "threshold": 0.005, "unit": "fraction" },
+      { "code": "odd_even", "result": "pass", "effect": "fp", "value": 0.06, "threshold": 3, "unit": "sigma" },
+      { "code": "half_period", "result": "pass", "effect": "cap", "value": null, "threshold": null, "unit": null },
+      { "code": "secondary", "result": "pass", "effect": "fp", "value": 2.47, "threshold": [3, 0.1], "unit": "sigma" },
+      { "code": "centroid", "result": "pass", "effect": "suspect", "value": 0.0006, "threshold": 0.4, "unit": "arcsec" },
+      { "code": "radius", "result": "pass", "effect": "suspect", "value": 1.46, "threshold": 25, "unit": "R_earth" },
+      { "code": "kepler_year", "result": "pass", "effect": "suspect", "value": 0.83749, "threshold": [330, 400], "unit": "days" },
+      { "code": "a_rs", "result": "pass", "effect": "suspect", "value": 3.516, "threshold": 1.5, "unit": "ratio" },
+      { "code": "snr", "result": "pass", "effect": "cap", "value": 236.9, "threshold": 10, "unit": "sigma" },
+      { "code": "ml_prob", "result": "fail", "effect": "cap", "value": 45.37, "threshold": 50, "unit": "percent" }
+    ]
+  },
+  "detection": { "detected": true, "snr": 236.9, "n_transits": 1266, "period_correction": null },
+  "params": {
+    "period_days": 0.83749,
+    "t0": 120.68746,
+    "depth_ppm": { "value": 189, "err": [1, 1] },
+    "rp_rs": { "value": 0.0126, "err": [0.0001, 0.0002] },
+    "rp_earth": 1.46,
+    "b": { "value": 0.28, "err": [0.17, 0.17] },
+    "inclination_deg": { "value": 85.39, "err": [3.3, 2.8] },
+    "a_rs": { "value": 3.516, "err": [0.23, 0.114] },
+    "a_rs_prior": 3.402,
+    "duration_hours": { "value": 1.8, "err": [0.01, 0.01] },
+    "semi_major_axis_au": 0.0169,
+    "teq_k": 2185
+  },
+  "additional_signals": [],
+  "centroid": { "method": "light_curve", "shift_arcsec": 0.0006, "offset_arcsec": null, "z": null },
+  "ml": {
+    "planet_prob": 45.37,
+    "features": [
+      { "feature": "koi_period", "value": 0.83749, "shap": -1.329 },
+      { "feature": "koi_prad", "value": 1.4637, "shap": 0.865 },
+      { "feature": "koi_insol", "value": 3782.26, "shap": -1.094 },
+      { "feature": "koi_srad", "value": 1.065, "shap": 0.589 }
+    ]
+  },
+  "lightcurve": {
+    "t": [120.1, 120.3, 120.5, 120.9],
+    "f": [1.0, 1.0001, 0.9999, 1.0],
+    "transit_t": [120.66, 120.68, 120.70],
+    "transit_f": [0.9999, 0.99981, 0.9999],
+    "transit_times": [120.68746]
+  },
+  "folded": {
+    "t": [-0.05, 0.0, 0.05],
+    "f": [1.0, 0.99981, 1.0],
+    "model_t": [-0.05, 0.0, 0.05],
+    "model_f": [1.0, null, 1.0],
+    "binned": true
+  },
+  "llm": {
+    "text": "## 🧭 SİSTEM KARARI (KURAL TABANLI): BİLİNEN GEZEGEN\n\nPeriyot katalogdaki **Kepler-10 b** ile eşleşiyor.\n\n### 🏛️ AJAN 1: TEORİSYEN\n\n* Yörünge $a \\approx 0.0169$ AU.\n",
+    "lang": "tr",
+    "model": null
+  },
+  "files": { "pdf": "note.pdf", "tex": "note.tex" }
+}

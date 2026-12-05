@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "meta": {
+    "slug": "kic-1",
+    "target": "KIC 1",
+    "mission": "Kepler",
+    "generated_at": "2026-12-05T22:00:00Z",
+    "code_commit": "60668c9",
+    "mode": "recorded"
+  },
+  "star": {
+    "source_kind": "tic",
+    "source_label": "TIC 1",
+    "teff_k": 5600,
+    "radius_rsun": 0.95,
+    "mass_msun": 0.97,
+    "logg": 4.47,
+    "is_fallback": false
+  },
+  "verdict": { "status_code": "no_signal", "matched_planet": null, "checks": [] },
+  "detection": { "detected": false, "snr": 5.2, "n_transits": null, "period_correction": null },
+  "params": {
+    "period_days": null,
+    "t0": null,
+    "depth_ppm": { "value": null, "err": null },
+    "rp_rs": { "value": null, "err": null },
+    "rp_earth": null,
+    "b": { "value": null, "err": null },
+    "inclination_deg": { "value": null, "err": null },
+    "a_rs": { "value": null, "err": null },
+    "a_rs_prior": null,
+    "duration_hours": { "value": null, "err": null },
+    "semi_major_axis_au": null,
+    "teq_k": null
+  },
+  "additional_signals": [],
+  "centroid": { "method": null, "shift_arcsec": null, "offset_arcsec": null, "z": null },
+  "ml": null,
+  "lightcurve": {
+    "t": [130.0, 130.5, 131.0],
+    "f": [1.0, 0.99995, 1.00002],
+    "transit_t": [],
+    "transit_f": [],
+    "transit_times": []
+  },
+  "folded": null,
+  "llm": null,
+  "files": { "pdf": null, "tex": null }
+}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiUnavailableError, getBenchmark, getHealth, getPackage, getTargets } from "./api";
+import { ApiError, ApiUnavailableError, getBenchmark, getHealth, getPackage, getTargets } from "./api";
 
 function respond(status: number, body: unknown = {}) {
   return vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
@@ -22,9 +22,19 @@ describe("api client", () => {
     await expect(getPackage("kepler-10")).rejects.toBeInstanceOf(ApiUnavailableError);
   });
 
-  it("throws ApiUnavailableError when the proxy answers 5xx", async () => {
-    vi.stubGlobal("fetch", respond(502));
-    await expect(getBenchmark()).rejects.toBeInstanceOf(ApiUnavailableError);
+  it("throws ApiUnavailableError when a gateway answers 502, 503 or 504", async () => {
+    for (const status of [502, 503, 504]) {
+      vi.stubGlobal("fetch", respond(status));
+      await expect(getBenchmark()).rejects.toBeInstanceOf(ApiUnavailableError);
+    }
+  });
+
+  it("throws ApiError (not ApiUnavailableError) for a real 500 from the API", async () => {
+    vi.stubGlobal("fetch", respond(500));
+    const err = await getPackage("kepler-10").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).not.toBeInstanceOf(ApiUnavailableError);
+    expect((err as ApiError).status).toBe(500);
   });
 
   it("calls the server-side base URL and returns JSON", async () => {

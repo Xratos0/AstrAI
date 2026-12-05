@@ -3,7 +3,7 @@ import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { I18nProvider } from "@/components/i18n-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { getRequestLang } from "@/lib/i18n/server";
+import { getRequestDict, getRequestLang } from "@/lib/i18n/server";
 import "./globals.css";
 
 // IBM Plex: drawn for engineering documentation, full Turkish coverage, tabular figures.
@@ -21,11 +21,15 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: { default: "AstrAI", template: "%s | AstrAI" },
-  description:
-    "Transit search and rule-based false-positive vetting for Kepler and TESS light curves.",
-};
+// Title and description follow the UI language (lang cookie). Pages set only their own part:
+// the analysis page gives "Kepler-10", which becomes "Kepler-10 · AstrAI".
+export async function generateMetadata(): Promise<Metadata> {
+  const dict = await getRequestDict();
+  return {
+    title: { default: "AstrAI", template: "%s · AstrAI" },
+    description: dict.meta.description,
+  };
+}
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const lang = await getRequestLang();

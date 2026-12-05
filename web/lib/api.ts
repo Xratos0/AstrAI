@@ -6,7 +6,7 @@ import type { BenchmarkSummary, DemoTarget, Health, Package } from "./types";
 
 export const DEFAULT_API_URL = "http://127.0.0.1:8765";
 
-/** The API could not be reached (not running, or the proxy answered 5xx). */
+/** The API could not be reached: a network error, or a gateway answered 502 / 503 / 504. */
 export class ApiUnavailableError extends Error {
   constructor(cause?: unknown) {
     super("AstrAI API is unavailable", { cause });
@@ -14,7 +14,7 @@ export class ApiUnavailableError extends Error {
   }
 }
 
-/** The API answered with an unexpected 4xx. */
+/** The API answered with an unexpected status (a 4xx other than 404, or a real 500). */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -30,6 +30,9 @@ function baseUrl(): string {
   return (process.env.ASTRAI_API_URL || DEFAULT_API_URL).replace(/\/+$/, "");
 }
 
+/** Statuses that mean "nothing is answering behind the gateway". A 500 is the API's own error. */
+const GATEWAY_DOWN = new Set([502, 503, 504]);
+
 /** Resolves to null on 404 so callers can render "not found" instead of an error. */
 async function request<T>(path: string): Promise<T | null> {
   let res: Response;
@@ -39,7 +42,7 @@ async function request<T>(path: string): Promise<T | null> {
     throw new ApiUnavailableError(err);
   }
   if (res.status === 404) return null;
-  if (res.status >= 500) throw new ApiUnavailableError(`HTTP ${res.status}`);
+  if (GATEWAY_DOWN.has(res.status)) throw new ApiUnavailableError(`HTTP ${res.status}`);
   if (!res.ok) throw new ApiError(res.status, path);
   return (await res.json()) as T;
 }
