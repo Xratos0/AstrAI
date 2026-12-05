@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
 import { useI18n } from "@/components/i18n-provider";
 import {
   Command,
@@ -22,6 +22,9 @@ export function TargetPicker({ current, targets }: { current: string; targets: D
   const t = dict.analysis;
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  // No route-level loading.tsx (it would turn an unknown slug's 404 into a streamed 200),
+  // so the trigger itself shows that the next target is on its way.
+  const [pending, startTransition] = useTransition();
   const labelId = useId();
   const buttonId = useId();
   const listId = useId();
@@ -43,9 +46,11 @@ export function TargetPicker({ current, targets }: { current: string; targets: D
             aria-expanded={open}
             aria-controls={listId}
             aria-labelledby={`${labelId} ${buttonId}`}
+            aria-busy={pending || undefined}
             className="inline-flex min-h-11 items-center gap-3 rounded-md border bg-card px-3 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring active:bg-accent sm:min-h-9"
           >
             <span className="font-medium">{selected?.target ?? current}</span>
+            {pending && <span className="text-xs text-muted-foreground">{t.picker.loading}</span>}
             <span aria-hidden="true" className="text-muted-foreground">
               ▾
             </span>
@@ -63,7 +68,7 @@ export function TargetPicker({ current, targets }: { current: string; targets: D
                     value={`${x.target} ${x.slug}`}
                     onSelect={() => {
                       setOpen(false);
-                      if (x.slug !== current) router.push(`/analysis/${x.slug}`);
+                      if (x.slug !== current) startTransition(() => router.push(`/analysis/${x.slug}`));
                     }}
                     className="flex items-center gap-3 py-2"
                   >

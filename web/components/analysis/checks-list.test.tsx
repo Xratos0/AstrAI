@@ -65,4 +65,24 @@ describe("ChecksList", () => {
     renderWithI18n(<ChecksList pkg={demoPackage("k08030")} />);
     expect(row("Classifier probability")).toHaveTextContent("Limits the status to Candidate");
   });
+
+  it("states both parts of the centroid pass condition for each method", () => {
+    renderWithI18n(<ChecksList pkg={fixture("fp-suspect-centroid")} />);
+    const diff = row("Centroid offset");
+    expect(diff).toHaveTextContent("≤ 1.5″ or ≤ 5σ");
+    expect(diff).toHaveTextContent("4.3″, 34.7σ");
+  });
+
+  it("uses the light-curve centroid limits when there is no difference image", () => {
+    renderWithI18n(<ChecksList pkg={fixture("known")} />);
+    expect(row("Centroid shift")).toHaveTextContent("< 0.4″ or < 3σ");
+  });
+
+  it("shows the full secondary-eclipse pass condition (a 11.4σ eclipse can pass)", () => {
+    renderWithI18n(<ChecksList pkg={demoPackage("kepler-7")} />);
+    const secondary = row("Secondary eclipse");
+    expect(secondary).toHaveTextContent("Passed");
+    expect(secondary).toHaveTextContent("11.4σ");
+    expect(secondary).toHaveTextContent("< 3σ or depth < 10% of primary");
+  });
 });

@@ -19,7 +19,8 @@ describe("AnalysisView", () => {
     renderWithI18n(<AnalysisView pkg={fixture("no-signal")} targets={TARGETS} />);
     expect(screen.getByRole("heading", { level: 1, name: "KIC 1" })).toBeInTheDocument();
     expect(screen.getByText("No significant signal")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Light curve" })).toBeInTheDocument();
+    const frame = screen.getByRole("region", { name: "Light curve" });
+    expect(frame.textContent).toBe("Light curve");
     for (const name of ["False-positive checks", "Fitted parameters", "Classifier", "Star", "Downloads"]) {
       expect(screen.queryByRole("heading", { name })).toBeNull();
     }

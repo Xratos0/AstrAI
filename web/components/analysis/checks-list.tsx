@@ -2,7 +2,7 @@
 
 import { useI18n } from "@/components/i18n-provider";
 import { CHECK_COPY } from "@/lib/check-copy";
-import { formatCheckLimit, formatCheckValue } from "@/lib/check-format";
+import { fixed, formatCheckLimit, formatCheckValue } from "@/lib/check-format";
 import { checkTone } from "@/lib/status";
 import type { Check, Package } from "@/lib/types";
 import { checkName, determiningCheck, failureRole } from "@/lib/verdict";
@@ -39,7 +39,12 @@ export function ChecksList({ pkg }: { pkg: Package }) {
   function measured(c: Check): { label: string; text: string | null; muted?: boolean } {
     const label = c.code === "known_match" ? t.catalogPeriod : t.measured;
     if (c.result === "untested") return { label, text: dict.common.notTested, muted: true };
-    return { label, text: formatCheckValue(c) };
+    const text = formatCheckValue(c);
+    const z = pkg.centroid.z;
+    if (c.code === "centroid" && text && pkg.centroid.method === "difference_image" && typeof z === "number") {
+      return { label, text: `${text}, ${fixed(z, 1)}σ` };
+    }
+    return { label, text };
   }
 
   return (
@@ -56,7 +61,8 @@ export function ChecksList({ pkg }: { pkg: Package }) {
           const limit = formatCheckLimit(c, {
             outside: t.outside,
             secondary: t.secondaryLimit,
-          });
+            centroid: t.centroidLimit,
+          }, pkg.centroid.method);
           const effect = effectLabel(c);
           const isDecisive = decisive === c;
           return (

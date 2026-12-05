@@ -2,7 +2,7 @@
 // (arcsec, sigma, R_earth, days, ratio, percent, fraction) and are shown as ″, σ, R⊕, d, plain, %, %.
 // Every function returns null when there is nothing measured to show.
 
-import type { Check, Mission } from "./types";
+import type { Centroid, Check, Mission } from "./types";
 
 const MINUS = "−";
 const NBSP = " ";
@@ -87,26 +87,43 @@ export function formatCheckValue(check: Check): string | null {
 export interface LimitWords {
   /** "outside {band}" */
   outside: string;
-  /** "< {sigma} or depth ratio < {ratio}" */
+  /** "< {sigma} or depth < {pct}% of primary" */
   secondary: string;
+  /** "{offset} or {sigma}" */
+  centroid: string;
 }
+
+/**
+ * The centroid check fails only when the offset is beyond its limit AND significant
+ * (transit_analyzer: light-curve shift >= limit and >= 3 sigma; difference image offset > limit
+ * and z > DIFF_IMAGE_Z_LIMIT = 5). The package carries only the arcsec limit, so the significance
+ * part of the pass condition is fixed text mirroring the pipeline.
+ */
+const CENTROID_PASS: Record<"difference_image" | "light_curve", { offset: string; sigma: string }> = {
+  difference_image: { offset: "≤", sigma: "≤ 5σ" },
+  light_curve: { offset: "<", sigma: "< 3σ" },
+};
 
 function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? `{${k}}`);
 }
 
 /** The condition under which the check passes, with its unit ("< 3σ", "≤ 1.5″", "outside 330–400 d"). */
-export function formatCheckLimit(check: Check, words: LimitWords): string | null {
-  const s = limitText(check, words);
+export function formatCheckLimit(
+  check: Check,
+  words: LimitWords,
+  centroidMethod: Centroid["method"] = null,
+): string | null {
+  const s = limitText(check, words, centroidMethod);
   // Keep a comparison sign with its operands when the cell wraps.
   return s && s.replace(/ ?([<≤≥]) /g, (m: string, sign: string) => (m.startsWith(" ") ? NBSP : "") + sign + NBSP);
 }
 
-function limitText(check: Check, words: LimitWords): string | null {
+function limitText(check: Check, words: LimitWords, centroidMethod: Centroid["method"]): string | null {
   const t = check.threshold;
   if (t === null || t === undefined) return null;
   if (Array.isArray(t)) {
-    if (check.code === "secondary") return fill(words.secondary, { sigma: `${plain(t[0])}σ`, ratio: t[1].toFixed(2) });
+    if (check.code === "secondary") return fill(words.secondary, { sigma: `${plain(t[0])}σ`, pct: plain(t[1] * 100) });
     if (check.code === "kepler_year") return fill(words.outside, { band: `${plain(t[0])}–${plain(t[1])} d` });
     return `${plain(t[0])}–${plain(t[1])}`;
   }
@@ -115,8 +132,10 @@ function limitText(check: Check, words: LimitWords): string | null {
       return `±${plain(t * 100)}%`; // relative tolerance on the catalogued period
     case "odd_even":
       return `< ${plain(t)}σ`;
-    case "centroid":
-      return `≤ ${plain(t)}″`;
+    case "centroid": {
+      const pass = CENTROID_PASS[centroidMethod === "difference_image" ? "difference_image" : "light_curve"];
+      return fill(words.centroid, { offset: `${pass.offset} ${plain(t)}″`, sigma: pass.sigma });
+    }
     case "radius":
       return `≤ ${plain(t)} R⊕`;
     case "a_rs":

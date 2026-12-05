@@ -35,7 +35,7 @@ describe("determiningCheck", () => {
 describe("verdictSentence", () => {
   it("names the source offset for a difference-image centroid failure", () => {
     expect(verdictSentence(fixture("fp-suspect-centroid"), "en")).toBe(
-      "The transit signal comes from a source 4.3″ away from the target star.",
+      "The dimming is centred 4.3″ from the target star, so the signal likely comes from another source.",
     );
   });
 
@@ -62,5 +62,19 @@ describe("verdictSentence", () => {
       expect(verdictSentence(pkg, "tr").length, slug).toBeGreaterThan(10);
       expect(verdictSentence(pkg, "en"), slug).not.toMatch(/confirm/i);
     }
+  });
+
+  it("never says all checks passed for a strong candidate", () => {
+    const pkg = fixture("known");
+    pkg.verdict.status_code = "strong_candidate";
+    pkg.verdict.matched_planet = null;
+    expect(verdictSentence(pkg, "en")).toBe("No check failed or went untested.");
+    expect(verdictSentence(pkg, "tr")).toBe("Başarısız olan ya da test edilemeyen hiçbir test yok.");
+  });
+
+  it("reports the odd/even difference as a significance", () => {
+    expect(verdictSentence(demoPackage("koi-754"), "en")).toBe(
+      "Odd and even transits differ in depth at 5.19σ significance, a sign of an eclipsing binary at twice the period.",
+    );
   });
 });

@@ -37,4 +37,12 @@ describe("LlmSection", () => {
   it("strips emoji and variation selectors but keeps the rest", () => {
     expect(stripEmoji("## 🏛️ AJAN 1 ⚖ x ✓ $a$")).toBe("## AJAN 1 x ✓ $a$");
   });
+
+  it("keeps TeX spans verbatim instead of reading them as emphasis", async () => {
+    renderWithI18n(<LlmSection llm={fixture("known").llm} />);
+    await userEvent.click(screen.getByRole("button", { name: /Language model summary/ }));
+    const tex = screen.getByText(String.raw`a \approx 0.0169`);
+    expect(tex.tagName).toBe("CODE");
+    expect(document.body.textContent).not.toContain("$");
+  });
 });

@@ -11,7 +11,7 @@ import { StarCard } from "./star-card";
 import { TargetPicker } from "./target-picker";
 import { VerdictHeader } from "./verdict-header";
 
-/** Static frame where the light-curve charts go; nothing is loading, so nothing pulses. */
+/** Static empty frame where the light-curve charts go; nothing is loading, so nothing pulses. */
 function LightCurveFrame() {
   const { dict } = useI18n();
   return (
@@ -19,9 +19,8 @@ function LightCurveFrame() {
       <h2 id="lightcurve-title" className="text-lg font-semibold tracking-tight">
         {dict.analysis.lightCurve.title}
       </h2>
-      <div className="mt-3 flex h-56 items-center justify-center rounded-lg border bg-card sm:h-72">
-        <p className="text-sm text-muted-foreground">{dict.analysis.lightCurve.pending}</p>
-      </div>
+      {/* Task 9 draws the charts in this frame. */}
+      <div className="mt-3 h-56 rounded-lg border bg-card sm:h-72" />
     </section>
   );
 }

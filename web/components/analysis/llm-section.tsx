@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Markdown, { type Components } from "react-markdown";
+import remarkMath from "remark-math";
 import { useI18n } from "@/components/i18n-provider";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import type { Llm } from "@/lib/types";
@@ -17,6 +18,10 @@ const EMOJI = /(?:(?![←-⇿])\p{Extended_Pictographic}|︎|️|‍)+[ \t]?/gu;
 export function stripEmoji(text: string): string {
   return text.replace(EMOJI, "");
 }
+
+// remark-math only parses $…$ / $$…$$ so TeX is not read as emphasis; with no KaTeX the formulas
+// stay verbatim TeX inside the code mapping below.
+const REMARK_PLUGINS = [remarkMath];
 
 // Page outline: h1 target, h2 sections. The model's own headings start at h3.
 const heading = "mt-5 font-semibold tracking-tight first:mt-0";
@@ -72,7 +77,7 @@ export function LlmSection({ llm }: { llm: Llm | null }) {
         <p className="mt-1 text-sm text-muted-foreground">{t.note}</p>
         <CollapsibleContent>
           <div lang={llm.lang} className="mt-4 max-w-[70ch] text-sm">
-            <Markdown components={COMPONENTS} skipHtml>
+            <Markdown components={COMPONENTS} remarkPlugins={REMARK_PLUGINS} skipHtml>
               {stripEmoji(llm.text)}
             </Markdown>
           </div>

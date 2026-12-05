@@ -59,7 +59,8 @@ export const en = {
     limit: "Pass if",
     outside: "outside {band}",
     tolerance: "Tolerance",
-    secondaryLimit: "< {sigma} or depth ratio < {ratio}",
+    secondaryLimit: "< {sigma} or depth < {pct}% of primary",
+    centroidLimit: "{offset} or {sigma}",
     determines: "Sets the status",
     effect: {
       fp: "Rules out a planet",
@@ -79,6 +80,7 @@ export const en = {
       search: "Search recorded targets",
       empty: "No recorded target matches.",
       current: "Shown",
+      loading: "Opening…",
     },
     role: {
       small_rocky: "Small rocky planet",
@@ -101,7 +103,6 @@ export const en = {
     },
     lightCurve: {
       title: "Light curve",
-      pending: "The light-curve charts are not built yet.",
     },
     checks: {
       title: "False-positive checks",

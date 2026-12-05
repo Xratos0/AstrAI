@@ -58,7 +58,8 @@ export const tr: Dict = {
     limit: "Geçme koşulu",
     outside: "{band} dışında",
     tolerance: "Tolerans",
-    secondaryLimit: "< {sigma} veya derinlik oranı < {ratio}",
+    secondaryLimit: "< {sigma} veya derinlik birincilin %{pct}'undan az",
+    centroidLimit: "{offset} veya {sigma}",
     determines: "Statüyü belirleyen test",
     effect: {
       fp: "Gezegeni dışlar",
@@ -78,6 +79,7 @@ export const tr: Dict = {
       search: "Kayıtlı hedeflerde ara",
       empty: "Eşleşen kayıtlı hedef yok.",
       current: "Gösterilen",
+      loading: "Açılıyor…",
     },
     role: {
       small_rocky: "Küçük kayalık gezegen",
@@ -100,7 +102,6 @@ export const tr: Dict = {
     },
     lightCurve: {
       title: "Işık eğrisi",
-      pending: "Işık eğrisi grafikleri henüz eklenmedi.",
     },
     checks: {
       title: "Sahte pozitif testleri",
