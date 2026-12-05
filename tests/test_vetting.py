@@ -83,3 +83,32 @@ def test_known_planet_period_mismatch_is_not_matched():
 def test_system_never_says_confirmed():
     for t, ml in [(_transit(), ML_YES), (_transit(snr=500), {"planet_prob": 99.9, "estimated_radius_earth": 1})]:
         assert "ONAY" not in vetting.decide(t, ml)["status"]
+
+
+# ---------- tur 2: KOI kataloğunda bağımsız doğrulanmış fiziksel/sistematik işaretler ----------
+
+def test_kepler_orbital_year_period_is_suspect():
+    v = vetting.decide(_transit(period_days=372.0, mission="Kepler"), ML_YES)
+    assert v["status"] == "SAHTE POZİTİF ŞÜPHESİ"
+    assert any("yörünge yılı" in r for r in v["reasons"])
+
+
+def test_orbital_year_rule_is_kepler_only_and_bounded():
+    assert vetting.decide(_transit(period_days=372.0, mission="TESS"), ML_YES)["status"] == "KUVVETLİ ADAY"
+    assert vetting.decide(_transit(period_days=290.0, mission="Kepler"), ML_YES)["status"] == "KUVVETLİ ADAY"
+    assert vetting.decide(_transit(period_days=401.0, mission="Kepler"), ML_YES)["status"] == "KUVVETLİ ADAY"
+
+
+def test_orbit_grazing_stellar_surface_is_suspect():
+    v = vetting.decide(_transit(a_rs=1.2), ML_YES)
+    assert v["status"] == "SAHTE POZİTİF ŞÜPHESİ"
+    assert any("a/R*" in r for r in v["reasons"])
+    assert vetting.decide(_transit(a_rs=2.5), ML_YES)["status"] == "KUVVETLİ ADAY"
+    assert vetting.decide(_transit(a_rs=None), ML_YES)["status"] == "KUVVETLİ ADAY"
+
+
+def test_radius_above_25_earth_is_suspect():
+    big = {"planet_prob": 85.0, "estimated_radius_earth": 27.0}
+    assert vetting.decide(_transit(), big)["status"] == "SAHTE POZİTİF ŞÜPHESİ"
+    ok = {"planet_prob": 85.0, "estimated_radius_earth": 22.0}  # şişkin sıcak Jüpiter
+    assert vetting.decide(_transit(), ok)["status"] == "KUVVETLİ ADAY"

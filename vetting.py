@@ -6,7 +6,11 @@ istatistiksel doğrulama gibi bağımsız gözlemler gerektirir.
 """
 
 SNR_STRONG = 10.0
-MAX_PLANET_RADIUS_EARTH = 30.0   # ~2.7 R_Jüpiter; şişkin sıcak Jüpiterler bile bunun altında
+# Aşağıdaki üç eşik ölçüt yıldızları hariç KOI kataloğunda (2597 onaylı / 4755 FP) bağımsız doğrulandı:
+# bölgedeki sinyallerin ≥ %98'i FP, kaybedilen onaylı gezegen ≤ %0.4 (a/R* için fiziksel gerekçe).
+MAX_PLANET_RADIUS_EARTH = 25.0   # ~2.2 R_Jüpiter; en şişkin sıcak Jüpiterler (~2 R_J) bunun altında
+KEPLER_YEAR_BAND = (330.0, 400.0)  # Kepler'in Güneş yörüngesi 372.5 g: yıllık sistematikler (sıcaklık, odak)
+MIN_A_RS = 1.5                   # a/R* < 1.5: yörünge yıldız yüzeyini sıyırır, gezegen gelgitle parçalanır
 KNOWN_PERIOD_TOLERANCE = 0.005   # katalog periyoduyla %0.5 eşleşme
 
 STATUSES = ("SİNYAL YOK", "SAHTE POZİTİF", "SAHTE POZİTİF ŞÜPHESİ", "ADAY", "KUVVETLİ ADAY", "BİLİNEN GEZEGEN")
@@ -51,6 +55,19 @@ def decide(transit, ml, known_planets=None):
     if radius is not None and radius > MAX_PLANET_RADIUS_EARTH:
         suspect = True
         reasons.append(f"Yarıçap {radius} R⊕ gezegen için fazla büyük (yıldız boyutunda eşlik olabilir)")
+
+    period = transit.get("period_days")
+    if (transit.get("mission") == "Kepler" and period is not None
+            and KEPLER_YEAR_BAND[0] < float(period) < KEPLER_YEAR_BAND[1]):
+        suspect = True
+        reasons.append(f"Periyot {float(period):.1f} g Kepler'in yörünge yılına (372.5 g) yakın: "
+                       f"yıllık alet sistematiği olabilir")
+
+    a_rs = transit.get("a_rs")
+    if a_rs is not None and float(a_rs) < MIN_A_RS:
+        suspect = True
+        reasons.append(f"Uydurulan a/R* = {float(a_rs):.2f} < {MIN_A_RS}: yörünge yıldız yüzeyini sıyırıyor "
+                       f"(temas eden çift yıldız olabilir)")
 
     for key, name in (("centroid_status", "Centroid"), ("odd_even_status", "Tek-çift"),
                       ("secondary_status", "İkincil tutulma")):

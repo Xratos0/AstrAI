@@ -224,3 +224,71 @@ gezegende de 0). Yani hata çubukları üretiliyor (MCMC çalışıyor); b için
    sonucunu otomatik olarak uzun periyoda uygula (K01695.01'de tek-çift zaten HALF_PERIOD dedi).
 7. **Rp hatası > %30 (8)**: yıldız yarıçapı kaynağını ve rp_earth hesabını katalogla karşılaştır (bu bir yıldız
    parametresi sorunu, derinlik doğru).
+
+## Tur 1: fark görüntüsü centroid testi (dev, 100 hedef, `dev_r1.jsonl`, commit 376ba97)
+
+**Teşhis.** Tur 0'da centroid testi 86 tespitte hiç tetiklenmedi. Işık eğrisi centroid sütunları kalabalık
+alanlarda gerçek gezegenlerde de büyük kayma gösteriyor (onaylılarda ortanca ima edilen ofset 10", co-FP'lerde 60",
+ağır örtüşme), ayrıca çeyrekler arası 90° dönüş işaretli ortalamayı sıfırlıyordu. Işık eğrisi centroid'i çıkmaz yol.
+
+**Değişiklik.** Kepler DV yöntemi (Bryson ve ark. 2013): her yönelim mevsiminden bir çeyreğin TPF'si (4 çeyrek),
+geçiş dışı − geçiş içi fark görüntüsü; 5×5 pencere SNR kapısı (≥ 5); fark görüntüsü ve geçiş dışı görüntünün ağırlık
+merkezleri aynı pencerede; ofset > 1.5" ve z > 5 → centroid ŞÜPHELİ → SAHTE POZİTİF ŞÜPHESİ. TPF dosyaları ölçülüp
+silinir; önbellekte yalnızca ham ofset/z saklanır.
+
+**Yolda düzeltilen yanlış.** İlk tasarım (tüm pozitif piksellerin ağırlık merkezi, katalog konumuna göre) pul
+merkezine sapıyordu; merkez dışı hedeflerde saf gürültü ve hedefteki sığ gezegenler ŞÜPHELİ oluyordu (inceleme
+yakaladı). Bu tasarımdan çıkan "~26/40 FP" çevrimdışı tahmini bir artefakttı. Doğru yöntem kaydedilmiş fark
+görüntüleri üzerinde seçildi: 0 onaylı işaretli, gürültü denemelerinde 0 yanlış alarm. 8 çeyrek (4 yerine) ve
+WCS'e göre tepe konumu denendi: kazanç yok / onaylıları işaretliyor — eklenmedi.
+
+| Metrik | Tur 0 | Tur 1 |
+|---|---|---|
+| period_match_rate | 0.943 | 0.943 |
+| fp_caught_rate | 0.400 | 0.425 |
+| fp_caught co / ss / nt / ec | 0.35 / 0.69 / 0.27 / 0.29 | 0.40 / 0.75 / 0.27 / 0.29 |
+| planet_false_fp_rate | 0.083 | 0.083 |
+| planet_suspect_rate | 0.000 | 0.000 |
+| detection_rate_confirmed | 0.883 | 0.883 |
+| ml_auc_physical | 0.846 | 0.836 |
+| stop_rule_met | false | false |
+
+Centroid ŞÜPHELİ: 2 tespit, ikisi de FP (K01811.01, K03879.01). Fark görüntüsü 29 tespitte ölçülebildi, 57'de
+pencere SNR'ı yetersiz (sığ sinyal) → ışık eğrisi sonucu korunur. Kazanç küçük ama doğru: gezegenler suçlanmıyor.
+
+Ayrıca: paralel çalıştırıcı (`--workers`), paralel indirmedeki lightkurve stdout yarışı düzeltildi (tur 0'daki
+~137 gereksiz yeniden indirme; KIC 8255887 17/17 segment 39 s → 15 s), dev yıldızda MCMC sonsuz döngüsü (fe757fe).
+
+## Tur 2: KOI kataloğunda doğrulanmış şüphe kuralları (`dev_r2.jsonl`)
+
+**Teşhis (dev_r1'in yeni alanlarıyla, çevrimdışı).** Tespit edilip kaçan 16 FP'nin 4'ü P = 340–376 g (Kepler'in
+yörünge yılı 372.5 g), 2'sinde uydurulan a/R* ≈ 1.0–1.2 (yörünge yıldız yüzeyini sıyırıyor), 1'i 27 R⊕.
+
+**Aşırı uyumu önlemek için bağımsız doğrulama.** Kurallar dev'e göre değil, ölçüt yıldızları hariç tüm KOI
+kataloğunda (2597 onaylı / 4755 FP) sınandı:
+
+| Kural | Bölgedeki sinyallerin FP oranı | Kaybedilen onaylı gezegen |
+|---|---|---|
+| 330 < P < 400 g (yalnız Kepler) | 0.98 (228/232) | 0.2 % (4/2597) |
+| Yarıçap > 25 R⊕ (önce 30) | 0.99 (1756/1767) | 0.4 % (11/2597) |
+| Uydurulan a/R* < 1.5 | katalogda a/R* yok; fiziksel gerekçe: gezegen gelgitle parçalanır, en kısa periyotlu gezegenlerde a/R* ≈ 2–3 | — |
+
+Üçü de SAHTE POZİTİF ŞÜPHESİ üretir (tam SAHTE POZİTİF değil). Yalnızca karar kuralları değiştiği için tur 2,
+tur 1'in ölçümlerine `python -m benchmark.rescore` ile uygulanarak birebir puanlandı (tutarlılık testi:
+`tests/test_benchmark_rescore.py`, rescore = vetting.decide).
+
+| Metrik | Tur 1 | Tur 2 |
+|---|---|---|
+| fp_caught_rate | 0.425 | **0.600** |
+| fp_caught co / ss / nt / ec | 0.40 / 0.75 / 0.27 / 0.29 | 0.45 / 0.81 / 0.82 / 0.29 |
+| planet_false_fp_rate | 0.083 | 0.083 |
+| planet_suspect_rate | 0.000 | 0.000 |
+| period_match_rate | 0.943 | 0.943 |
+| stop_rule_met | false | false |
+
+## Durum: kullanıcı kararı "kısa yol" (2026-12-05)
+
+Tur 2'den sonra iyileştirme durduruldu; test yarısına geçildi. Durma kuralının FP hedefi (≥ 0.70) karşılanmadı
+(0.60). Kalan açıklar ve sonraki adaylar: 7 FP hiç tespit edilmiyor (tavan 33/40); ec (efemeris eşleşmesi) ve co
+türleri için daha hassas fark görüntüsü (PRF uydurma, tüm çeyrekler); uzun periyotlu gezegen kaçışı (K00087.01
+Kepler-22 b dahil 7); gezegenlere tek-çift/ikincil yanlış alarmı (5) için geçiş başına derinlik saçılmasıyla hata.
