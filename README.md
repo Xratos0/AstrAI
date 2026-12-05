@@ -167,8 +167,13 @@ Geliştirme sırasında yapılanlar (ayrıntı: [`benchmark/dev_log.md`](benchma
   geçişten (×1.5) uzun tekil düşüşler aramadan önce maskelenir. Dev'de (tur 4, yalnız dev'de ölçüldü) onaylı gezegen
   tespiti %88.3 → %95.0; Kepler-22 b, K02482.01, K04015.01 ve K07016.01 artık bulunuyor; Kepler-22 canlı testte
   BİLİNEN GEZEGEN. Test yarısı bu değişiklik için yeniden çalıştırılmadı.
+- **Tespit sınırındaki gezegenler (tur 5, yalnız dev)**: tekil olay vetosu 4 → 10 tur; hiçbir şey bulunamazsa kısa
+  periyotlar verinin tamamında yeniden aranır (ilk geçiş hız için 400 gün). Dev'de onaylı tespit %95.0 → %100
+  (60/60; K02525.01, K04506.01, K05581.01 katalog periyoduyla). Yan etki: önce hiç sinyali bulunamayan 5 sahte
+  pozitif artık tespit edilip ADAY sayılıyor (FP'lerde SİNYAL YOK %15 → %2.5; FP yakalama %55 değişmedi).
 
-Bilinen zayıflıklar: dev'de 3 onaylı gezegen hâlâ kaçıyor (K02525.01, K04506.01, K05581.01); yüksek SNR'li bazı gezegenlerde
+Bilinen zayıflıklar: dev'de tüm onaylılar bulunuyor ama bu son iki düzeltme test yarısında ölçülmedi ve dev'deki 7
+kaçağa bakılarak geliştirildi (aşırı uyum riski); yeni görünür olan FP'ler aday sayılıyor; yüksek SNR'li bazı gezegenlerde
 tek-çift/ikincil testi yanlış alarm veriyor; FP'lerin %12.5'i hiç tespit edilmiyor; fiziksel ML modelinin ölçüt
 AUC'si 0.85 (KOI test kümesindeki 0.97'nin altında — kendi ölçtüğümüz parametrelerle beslendiği için). SNR'li eski
 model kör kümelerde fiziksel modelden iyi çıktı (test AUC 0.90 / 0.85; dev 0.863 / 0.836): SNR Kepler hattının kendi

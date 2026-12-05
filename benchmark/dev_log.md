@@ -372,3 +372,31 @@ değişmez çünkü SİNYAL YOK zaten yakalanmış sayılmıyordu). Diğer 95 he
 Hâlâ kaçan onaylılar: K02525.01 (57.3 g), K04506.01 (5.6 g), K05581.01 (374.9 g).
 Canlı test: Kepler-22 artık BİLİNEN GEZEGEN (xfail kaldırıldı; 1 passed, 3 dk 59 sn). Test yarısı bu değişiklik için
 yeniden çalıştırılmadı (üçüncü bakış olurdu).
+
+## Tur 5: tespit sınırındaki gezegenler (`dev_r5.jsonl`, commit 260bb46)
+
+**Teşhis (önbellekten adım adım).** K04506.01 (P = 5.6 g, katalog SNR 11.9): kısa periyot bandı hız için ilk 400 günde
+aranıyor; sinyal orada eşiğin altında, 4 yılın tamamında üstünde (sentetik: 400 gün SNR 5.7, tam veri 9.0).
+K02525.01 (57.3 g) ve K05581.01 (374.9 g, 3 geçiş): çok sayıda kısa, derin tekil olay (K02525'te %1.5 derinliğe kadar)
+4 turluk vetoyu tüketiyordu.
+
+**Değişiklik.** `SINGLE_EVENT_VETO_ROUNDS` 4 → 10. Ana aramada hiçbir şey bulunamazsa kısa periyot bandı verinin
+tamamında yeniden aranır (`full_baseline_fallback`; ek sinyal aramasında kapalı — orada her yıldızda boş biter). Tam veride
+kısa bandı **her zaman** aramak denendi ve reddedildi: K02525.01'de sahte bir 14.3 g "tespit" üretti.
+
+| Metrik | Tur 4 | Tur 5 |
+|---|---|---|
+| detection_rate_confirmed | 0.950 [0.89, 1.00] | **1.000** (60/60) |
+| period_match_rate | 0.930 | 0.933 |
+| fp_caught_rate | 0.550 [0.39, 0.71] | 0.550 [0.40, 0.70] |
+| fp_no_signal_rate | 0.150 | 0.025 |
+| planet_false_fp_rate | 0.017 | 0.017 |
+| planet_suspect_rate | 0.017 | 0.033 |
+| median_runtime_s | 138 | 139 |
+| stop_rule_met | false | false |
+
+Değişen statüler: K02525.01 → KUVVETLİ ADAY (P = 57.2935), K04506.01 → KUVVETLİ ADAY (P = 5.6047), K05581.01 →
+SAHTE POZİTİF ŞÜPHESİ (P = 374.877, doğru periyot ama Kepler yörünge yılı bandında). 5 FP SİNYAL YOK → ADAY
+(K03215.01 ve K07790.01 katalog periyodunda; K07637.01 P/2; K07675.01 ve K08030.01 yanlış periyot). Diğer 92 hedef
+değişmedi. **Uyarı:** tur 4–5 değişiklikleri dev'deki 7 kaçağa bakılarak geliştirildi ve test yarısında ölçülmedi;
+dev'deki %100 iyimser, örneklem içi bir sayıdır.
