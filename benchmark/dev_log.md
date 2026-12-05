@@ -292,3 +292,14 @@ Tur 2'den sonra iyileştirme durduruldu; test yarısına geçildi. Durma kuralı
 (0.60). Kalan açıklar ve sonraki adaylar: 7 FP hiç tespit edilmiyor (tavan 33/40); ec (efemeris eşleşmesi) ve co
 türleri için daha hassas fark görüntüsü (PRF uydurma, tüm çeyrekler); uzun periyotlu gezegen kaçışı (K00087.01
 Kepler-22 b dahil 7); gezegenlere tek-çift/ikincil yanlış alarmı (5) için geçiş başına derinlik saçılmasıyla hata.
+
+## Test yarısı (tek koşu, `test.jsonl`, commit 313fdca kodu)
+
+100 hedef, 0 hata, 6 paralel süreç; indirmede 1 yeniden deneme (tur 0'da ~137). Önbellek yok (indir → ölç → sil).
+Tespit (onaylı) 0.933, periyot 0.929, FP yakalama **0.750** (ss 0.92, co 0.58, nt 0.78, ec 0.67), gezegene
+yanlış SAHTE POZİTİF 0.067, gezegene ŞÜPHE 0.017 (K01439.01: P = 394.6 g, Kepler yörünge yılı bandı — katalogda
+öngörülen %0.2'lik kaybın örneği), stop_rule_met **true**. Dev ile test FP yakalaması arasındaki fark (0.60 / 0.75)
+40'ar FP'lik örneklemde ~±0.07 belirsizlik içinde büyük ölçüde örneklem farkıdır. Rapor: `benchmark/rapor/rapor.md`.
+
+Disk denetimi (2026-12-05): benchmark/cache 87 MB, benchmark/results < 1 MB, ~/.cache/lightkurve 488 MB
+(uygulamanın ve canlı testlerin paylaşılan lightkurve önbelleği) — toplam < 1 GB.

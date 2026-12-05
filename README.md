@@ -2,12 +2,13 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![ML](https://img.shields.io/badge/ML-XGBoost%2097.8%25%20AUC-brightgreen.svg)](https://xgboost.readthedocs.io/)
+[![ML](https://img.shields.io/badge/ML-XGBoost%2096.8%25%20AUC%20(KOI)-brightgreen.svg)](https://xgboost.readthedocs.io/)
+[![Benchmark](https://img.shields.io/badge/K%C3%B6r%20test-%25%2093%20periyot%20%7C%20%2575%20FP%20yakalama-informational.svg)](benchmark/rapor/rapor.md)
 [![XAI](https://img.shields.io/badge/XAI-SHAP%20Explainability-blueviolet.svg)](https://shap.readthedocs.io/)
 [![Reasoning](https://img.shields.io/badge/Reasoning-Gemini%20Multi--Agent-orange.svg)](https://ai.google.dev/)
 [![Data](https://img.shields.io/badge/Data-NASA%20MAST%20%26%20ESA%20Gaia-red.svg)](https://mast.stsci.edu/)
 
-**AstrAI**, uzay teleskoplarından (NASA Kepler ve TESS) gelen fotometrik zaman serilerini işleyen, Box Least Squares (BLS) ile periyodik geçişleri tespit eden, 9.500+ hedefle eğitilmiş **XGBoost (%97.82 ROC-AUC) + SHAP Açıklanabilir Yapay Zeka** ve **Gemini 3 Ajanlı Bilim Heyeti Münazarası** ile astrofiziksel doğrulama yapan uçtan uca otonom bir laboratuvardır.
+**AstrAI**, uzay teleskoplarından (NASA Kepler ve TESS) gelen fotometrik zaman serilerini işleyen, Box Least Squares (BLS) ile periyodik geçişleri tespit eden, KOI kataloğuyla eğitilmiş **XGBoost (ayrılmış KOI test kümesinde %96.8 ROC-AUC; SNR'siz fiziksel öznitelikler) + SHAP Açıklanabilir Yapay Zeka** ve **Gemini 3 Ajanlı Bilim Heyeti Münazarası** ile astrofiziksel doğrulama yapan uçtan uca otonom bir laboratuvardır.
 
 ---
 
@@ -40,7 +41,7 @@ flowchart TD
 3. **📊 Bayesian MCMC & Posterior Dağılımları:**
    * `emcee` kütüphanesi ile Markov Chain Monte Carlo simülasyonu çalıştırır; geçiş derinliği, süresi ve zamanı için posterior güven aralıklarını (%16, %50, %84) ve köşe (Corner) grafiklerini üretir.
 4. **🧠 Açıklanabilir Yapay Zeka (SHAP XAI):**
-   * Özel eğitilmiş XGBoost modeli (%97.82 ROC-AUC) sadece skor üretmez; SHAP analiz grafiği ile modelin karar verirken hangi fiziksel özniteliğe ne kadar ağırlık verdiğini açıklar.
+   * Özel eğitilmiş XGBoost modeli (KOI test kümesinde %96.8 ROC-AUC, kör ölçütte 0.85) sadece skor üretmez; SHAP analiz grafiği ile modelin karar verirken hangi fiziksel özniteliğe ne kadar ağırlık verdiğini açıklar.
 5. **🏛️ 3 Ajanlı Bilim Kurulu Münazarası (Multi-Agent Panel):**
    * **Ajan 1 (Astrofizik Teorisyeni):** Yörünge mekaniği, $T_{eq}$, yaşanabilirlik ve JWST transmisyon spektroskopisi analizi yapar.
    * **Ajan 2 (Şüpheci Denetçi):** Centroid kaymasını, tek-çift derinlik asimetrisini ve enstrümantal artefaktları denetler.
@@ -116,13 +117,52 @@ Nihai statüyü dil modeli değil `vetting.py` belirler; Gemini kurulu yalnızca
 | Statü | Koşul |
 | :--- | :--- |
 | `SİNYAL YOK` | BLS derinlik SNR < 7.1 veya yetersiz geçiş sayısı (kısa periyot ≥2, >20 gün ≥3) |
-| `SAHTE POZİTİF` | Tek-çift derinlik farkı (≥3σ ve ≥%10) veya faz 0.5'te ikincil tutulma (≥3σ ve birincilin ≥%10'u) |
-| `SAHTE POZİTİF ŞÜPHESİ` | Anlamlı centroid kayması veya yarıçap > 30 R⊕ |
+| `SAHTE POZİTİF` | Tek-çift derinlik farkı (≥3σ) veya faz 0.5'te ikincil tutulma (≥3σ ve birincilin ≥%10'u) |
+| `SAHTE POZİTİF ŞÜPHESİ` | Fark görüntüsü ofseti (> 1.5" ve z > 5), yarıçap > 25 R⊕, Kepler yörünge yılı bandı (330–400 g) veya uydurulan a/R* < 1.5 |
 | `ADAY` | Bir test yapılamadı, SNR < 10 ya da ML gezegen olasılığı < %50 |
 | `KUVVETLİ ADAY` | Tüm testler temiz, SNR ≥ 10, ML gezegen lehine |
 | `BİLİNEN GEZEGEN` | Periyot NASA kataloğundaki bir gezegenle %0.5 içinde eşleşiyor |
 
 Sistem hiçbir sinyali tek başına "onaylanmış gezegen" ilan etmez; onay bağımsız gözlem gerektirir.
+
+## 📊 Ölçüt Sonuçları (kör test)
+
+Sistemin ne kadar doğru ölçtüğünü göstermek için 200 Kepler hedefinden oluşan bir ölçüt seti kuruldu
+(`benchmark/`): 120 onaylı gezegen, 80 sahte pozitif (dört FP türü: ss, co, nt, ec). Set ikiye bölündü:
+**dev** (100) yalnızca geliştirme ve eşik seçimi için, **test** (100) yalnızca bir kez, en sonda.
+Analiz kördür: katalog periyodu ya da bilinen gezegen bilgisi kullanılmaz, yıldız parametreleri TIC'ten gelir,
+ölçüt yıldızları ML eğitiminden dışlanmıştır. Işık eğrileri indirilip ölçülür ve silinir (kalıcı disk < 100 MB).
+
+| Metrik | Dev (tur 0, başlangıç) | Dev (tur 2, son) | **Test (ayrılmış)** |
+|---|---|---|---|
+| Onaylı gezegen tespiti | %88.3 | %88.3 | **%93.3** |
+| Periyot doğruluğu (tespit edilen onaylılarda) | %94.3 | %94.3 | **%92.9** |
+| Sahte pozitif yakalama | %40.0 | %60.0 | **%75.0** |
+| Gezegene yanlış "SAHTE POZİTİF" | %8.3 | %8.3 | **%6.7** |
+| Gezegene "SAHTE POZİTİF ŞÜPHESİ" | %0.0 | %0.0 | **%1.7** |
+| Derinlik / süre / yarıçap hatası (medyan) | −0.4% / +1.2% / +3.8% | aynı | **−0.4% / +0.9% / +3.0%** |
+
+Durma kuralı (periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10) **test kümesinde karşılandı**; dev'de
+FP yakalama %60'ta kaldı. Her kümede 40 FP olduğu için oranların belirsizliği yaklaşık ±7 puandır: dev ile test
+arasındaki fark büyük ölçüde örneklem farkıdır, sistemin "%75'lik" bir FP ayıklayıcısı olduğu sonucu çıkarılmamalı.
+
+Geliştirme sırasında yapılanlar (ayrıntı: [`benchmark/dev_log.md`](benchmark/dev_log.md)):
+- **Fark görüntüsü centroid testi** (Kepler DV yöntemi): ışık eğrisi centroid'i kalabalık alanlarda ayırt edici
+  değildi ve hiç tetiklenmiyordu.
+- **KOI kataloğunda bağımsız doğrulanmış şüphe kuralları**: Kepler yörünge yılı bandı, a/R* < 1.5, yarıçap > 25 R⊕
+  (bölgedeki sinyallerin ≥ %98'i FP; kaybedilen onaylı gezegen ≤ %0.4).
+- Paralel çalıştırıcı ve indirme düzeltmeleri: bir tur ~3 saatten ~45 dakikaya.
+
+Bilinen zayıflıklar: Kepler-22 b dahil uzun periyotlu bazı gezegenler kaçırılıyor; yüksek SNR'li bazı gezegenlerde
+tek-çift/ikincil testi yanlış alarm veriyor; FP'lerin %12.5'i hiç tespit edilmiyor; fiziksel ML modelinin ölçüt
+AUC'si 0.85 (KOI test kümesindeki 0.97'nin altında — kendi ölçtüğümüz parametrelerle beslendiği için).
+Rapor, grafikler ve tek tek adlandırılmış hatalar: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md).
+
+```bash
+python -m benchmark.runner --split dev --out benchmark/results/dev.jsonl --workers 4
+python -m benchmark.metrics --results benchmark/results/dev.jsonl
+python -m benchmark.report  --results benchmark/results/dev.jsonl --out benchmark/rapor
+```
 
 ## 🧪 Testler
 
