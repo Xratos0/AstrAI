@@ -268,6 +268,34 @@ def _restore(stream, fallback):
     return stream if not getattr(stream, "closed", False) else fallback
 
 
+class _NullWriter:
+    """Hiç kapanmayan, iş parçacıkları arasında paylaşılan boş çıktı akışı."""
+    encoding = "utf-8"
+    closed = False
+
+    def write(self, s):
+        return len(s)
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+
+_NULL_OUT = _NullWriter()
+
+
+def _download_unsuppressed(row, **kwargs):
+    """lightkurve'ün @suppress_stdout dekoratörünü atlayarak indirir.
+
+    Dekoratör her çağrıda kendi devnull'unu açıp sys.stdout'a atar ve kapatır; iş parçacıklarında iç içe
+    geçince bir iş parçacığı diğerinin kapattığı akışa yazar ("I/O operation on closed file") ve indirme
+    başarısız sayılır. Paralel bölümde sys.stdout zaten _NULL_OUT olduğundan susturma gereksizdir."""
+    inner = getattr(type(row).download, "__wrapped__", None)
+    return inner(row, **kwargs) if inner is not None else row.download(**kwargs)
+
+
 def _say(msg):
     """Güvenli yazdırma: lightkurve sys.stdout'u kapatmış ya da cp1252'ye çevirmiş olabilir."""
     try:
@@ -303,7 +331,7 @@ def fetch_light_curves(target, download_dir=None):
             if download_dir is None:
                 return rows[i].download(download_dir=None), None
             # Aynı yıldızın çeyrekleri aynı astroquery dizin adını paylaşır; segment başına alt dizin
-            return rows[i].download(download_dir=os.path.join(download_dir, f"seg{i:02d}")), None
+            return _download_unsuppressed(rows[i], download_dir=os.path.join(download_dir, f"seg{i:02d}")), None
         except Exception as err:
             return None, repr(err)
 
@@ -316,6 +344,7 @@ def fetch_light_curves(target, download_dir=None):
             if download_dir is None:
                 results = [_download(i) for i in range(fetch_count)]
             else:
+                sys.stdout = _NULL_OUT  # tüm iş parçacıkları için tek, kapanmayan susturucu
                 with ThreadPoolExecutor(max_workers=4) as pool:
                     results = list(pool.map(_download, range(fetch_count)))
         finally:

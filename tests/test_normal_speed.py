@@ -248,3 +248,30 @@ def test_cp1252_stdout_swap_does_not_break_reporting(monkeypatch):
     assert len(segs) == 2
     assert sys.stdout is not None and not sys.stdout.closed
     sys.stdout = before
+
+
+def test_parallel_downloads_with_lightkurve_stdout_suppression_do_not_fail(monkeypatch, capsys):
+    """Gerçek lightkurve suppress_stdout dekoratörü iş parçacıklarında iç içe geçince birinin devnull'u
+    kapanırken diğeri ona yazıyordu ("I/O operation on closed file") -> her segment gereksiz yere yeniden indirildi."""
+    from lightkurve.utils import suppress_stdout
+
+    class _PrintingRow(_Row):
+        def __init__(self, start):
+            super().__init__(start)
+            self.calls = 0
+
+        @suppress_stdout
+        def download(self, download_dir=None):
+            self.calls += 1
+            for _ in range(20):  # astroquery "Downloading URL ..." satırları gibi
+                print("Downloading URL ...")
+                time.sleep(0.002)
+            return _Seg(self.start)
+
+    with capsys.disabled():  # gerçek konsol akışı: yakalama nesnesi yarışı gizliyor
+        for _ in range(3):
+            rows = [_PrintingRow(float(i)) for i in range(8)]
+            _patch_search(monkeypatch, rows)
+            segs, _ = ta.fetch_light_curves("X", download_dir="D")
+            assert len(segs) == 8
+            assert [r.calls for r in rows] == [1] * 8, "yarış nedeniyle yeniden indirme yapıldı"
