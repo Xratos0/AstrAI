@@ -5,7 +5,7 @@ import { CHECK_COPY } from "@/lib/check-copy";
 import { formatCheckLimit, formatCheckValue } from "@/lib/check-format";
 import { checkTone } from "@/lib/status";
 import type { Check, Package } from "@/lib/types";
-import { checkName, determiningCheck } from "@/lib/verdict";
+import { checkName, determiningCheck, failureRole } from "@/lib/verdict";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "./status-badge";
 
@@ -14,7 +14,8 @@ export function ChecksList({ pkg }: { pkg: Package }) {
   const { dict, lang } = useI18n();
   const t = dict.check;
   const checks = pkg.verdict.checks;
-  const decisive = pkg.verdict.status_code === "known_planet"
+  const status = pkg.verdict.status_code;
+  const decisive = status === "known_planet"
     ? checks.find((c) => c.code === "known_match" && c.result === "pass")
     : determiningCheck(checks);
 
@@ -29,6 +30,9 @@ export function ChecksList({ pkg }: { pkg: Package }) {
   function effectLabel(c: Check): string | null {
     if (c.effect === "info") return null;
     const actual = c.result === "fail" || c.result === "untested";
+    if (actual && failureRole(c, status) === "overridden") {
+      return status === "known_planet" ? t.effect.overriddenKnown : t.effect.overridden;
+    }
     return t.effect[actual ? c.effect : (`${c.effect}Would` as const)];
   }
 

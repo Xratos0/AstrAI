@@ -68,6 +68,8 @@ export const en = {
       suspectWould: "Would raise false-positive suspicion",
       cap: "Limits the status to Candidate",
       capWould: "Would limit the status to Candidate",
+      overridden: "No effect here: a higher-priority result sets the status",
+      overriddenKnown: "Overridden by the catalogue match",
     },
   },
   analysis: {

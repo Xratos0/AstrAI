@@ -24,6 +24,26 @@ const STATUS_OF_EFFECT: Partial<Record<CheckEffect, StatusCode>> = {
   cap: "candidate",
 };
 
+/** Precedence in vetting_checks: a failure only acts when its effect matches the status it set. */
+const STATUS_RANK: Record<StatusCode, number> = {
+  known_planet: 4,
+  false_positive: 3,
+  fp_suspect: 2,
+  candidate: 1,
+  strong_candidate: 0,
+  no_signal: 0,
+};
+const EFFECT_RANK: Partial<Record<CheckEffect, number>> = { fp: 3, suspect: 2, cap: 1 };
+
+/**
+ * For a failed or untested check: "acts" when it carries the status's own rank (two suspect
+ * failures both raise suspicion), "overridden" when a higher-priority result set the status.
+ */
+export function failureRole(check: Check, status: StatusCode): "acts" | "overridden" {
+  const rank = EFFECT_RANK[check.effect];
+  return rank !== undefined && rank < STATUS_RANK[status] ? "overridden" : "acts";
+}
+
 function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? "");
 }

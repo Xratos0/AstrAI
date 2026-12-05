@@ -67,6 +67,8 @@ export const tr: Dict = {
       suspectWould: "Kalsaydı sahte pozitif şüphesi doğururdu",
       cap: "Statüyü Aday ile sınırlar",
       capWould: "Kalsaydı statüyü Aday ile sınırlardı",
+      overridden: "Burada etkisi yok: statüyü daha öncelikli bir sonuç belirliyor",
+      overriddenKnown: "Katalog eşleşmesi öncelikli",
     },
   },
   analysis: {

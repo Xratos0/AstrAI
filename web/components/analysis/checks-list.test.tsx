@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { fixture } from "@/test/packages";
+import { demoPackage, fixture } from "@/test/packages";
 import { renderWithI18n } from "@/test/render";
 import { ChecksList } from "./checks-list";
 
@@ -24,7 +24,8 @@ describe("ChecksList", () => {
     const secondary = row("Secondary eclipse");
     expect(secondary).toHaveTextContent("Not tested");
     expect(secondary.textContent).not.toMatch(/(^|[^\d.])0(\.0+)?σ/);
-    expect(secondary).toHaveTextContent("Limits the status to Candidate");
+    // untested caps, but this target is already a suspected false positive (higher priority)
+    expect(secondary).toHaveTextContent("No effect here: a higher-priority result sets the status");
   });
 
   it("gives a passed check its would-be effect", () => {
@@ -42,5 +43,26 @@ describe("ChecksList", () => {
   it("uses Turkish copy when the UI is Turkish", () => {
     renderWithI18n(<ChecksList pkg={fixture("fp-suspect-centroid")} />, "tr");
     expect(screen.getByRole("listitem", { name: "Centroid ofseti" })).toHaveTextContent("Kaldı");
+  });
+
+  it("does not claim an effect for a failure that a higher-priority result overrides", () => {
+    renderWithI18n(<ChecksList pkg={demoPackage("kepler-10")} />);
+    const ml = row("Classifier probability");
+    expect(ml).toHaveTextContent("Failed");
+    expect(ml).not.toHaveTextContent("Limits the status to Candidate");
+    expect(ml).toHaveTextContent("Overridden by the catalogue match");
+  });
+
+  it("marks a capping failure under a false positive as having no effect", () => {
+    renderWithI18n(<ChecksList pkg={demoPackage("koi-754")} />);
+    const ml = row("Classifier probability");
+    expect(ml).not.toHaveTextContent("Limits the status to Candidate");
+    expect(ml).toHaveTextContent("No effect here: a higher-priority result sets the status");
+    expect(row("Odd/even depth")).toHaveTextContent("Rules out a planet");
+  });
+
+  it("keeps the actual effect when the failure set the status", () => {
+    renderWithI18n(<ChecksList pkg={demoPackage("k08030")} />);
+    expect(row("Classifier probability")).toHaveTextContent("Limits the status to Candidate");
   });
 });
