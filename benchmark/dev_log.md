@@ -63,3 +63,164 @@ cProfile (analiz, kümülatif ilk 15):
      1501    0.098    0.000   46.512    0.031 C:\Users\bugra\AppData\Local\Programs\Python\Python314\Lib\site-packages\emcee\ensemble.py:258(sample)
      1500    0.254    0.000   46.256    0.031 C:\Users\bugra\AppData\Local\Programs\Python\Python314\Lib\site-packages\emcee\moves\red_blue.py:52(propose)
 ```
+
+## Tur 0: başlangıç ölçümü (dev yarısı, 100 hedef)
+
+Kaynak: `benchmark/results/dev_r0.jsonl` (100 satır, 0 hata). Komut:
+`python -m benchmark.metrics --results benchmark/results/dev_r0.jsonl`.
+
+Kod sürümleri: satır 1–72 `001293b`, satır 73–100 `fe757fe` ile hesaplandı. `fe757fe` yalnızca
+`fit_transit` içinde katalog a/R* < 1 veya > 5000 olan yıldızlarda ya da yoğun katlanmış (>5000 geçiş içi
+nokta) veride MCMC'nin sonsuz döngüye girmesini/yavaşlamasını düzeltti; tespit/vetting mantığı aynı, dolayısıyla
+iki parça karşılaştırılabilir kabul edildi (düzeltme yalnızca o yıldızların çalışma süresini etkiler).
+Önbellek boyutu: 87 MB (`du -sh benchmark/cache`, sınır 300 MB altında).
+
+| Ölçüt | Değer |
+|---|---|
+| n / n_error | 100 / 0 |
+| detection_rate_confirmed | 0.883 (53/60) |
+| detection_rate_fp | 0.825 (33/40) |
+| period_match_rate | 0.943 (50/53) |
+| alias_rate | 0.019 (1/53) |
+| rel_err.depth (medyan, p16, p84, n) | -0.004, -0.033, +0.013, 50 |
+| rel_err.rp_rs | +0.005, -0.038, +0.055, 50 |
+| rel_err.rp_earth | +0.038, -0.051, +0.250, 50 |
+| rel_err.duration | +0.012, -0.019, +0.051, 50 |
+| b_abs_err_median | 0.232 |
+| fp_caught_rate | 0.400 (16/40) |
+| fp_caught_by_type.ss | 0.688 (11/16) |
+| fp_caught_by_type.co | 0.350 (7/20) |
+| fp_caught_by_type.nt | 0.273 (3/11) |
+| fp_caught_by_type.ec | 0.286 (2/7) |
+| fp_no_signal_rate | 0.175 (7/40) |
+| planet_false_fp_rate | 0.083 (5/60) |
+| planet_suspect_rate | 0.000 |
+| fallback_star_rate | 0.010 (1/100) |
+| ml_auc_physical | 0.846 |
+| ml_auc_legacy | 0.872 |
+| extra_koi_recovery_rate | 0.423 |
+| median_runtime_s | 77.2 |
+| **stop_rule_met** | **false** (period_match 0.943 tamam, planet_false_fp 0.083 tamam, fp_caught 0.40 < 0.70) |
+
+Karışıklık matrisi (satır: katalog, sütun: bizim status):
+
+| | KUVVETLİ ADAY | ADAY | SAHTE POZİTİF | SAHTE POZİTİF ŞÜPHESİ | SİNYAL YOK |
+|---|---|---|---|---|---|
+| CONFIRMED (60) | 34 | 14 | 5 | 0 | 7 |
+| FALSE POSITIVE (40) | 7 | 10 | 13 | 3 | 7 |
+
+Not: FP türleri örtüşür (bir FP birden çok bayrak taşıyabilir), bu yüzden tür bazlı paydalar 40'ı aşar.
+
+### Hata sınıfları
+
+**A. Gezegen, periyot yanlış/alias (3 hedef; double 0, half 1, wrong 2).**
+- K01695.01 (KIC 6803855): half. Bulunan 35.726 g, katalog 71.452 g (oran 0.49999). Tek-çift testi `HALF_PERIOD`
+  verdi, yani sistem yarı periyodu fark etti ama sonucu düzeltmedi. Derinlik 112 ppm, katalog 217 ppm
+  (yarı periyotta çift/tek geçiş karışımı derinliği düşürür). Statü ADAY (SAHTE POZİTİF değil).
+- K02760.01 (KIC 7877978): wrong, oran 0.333 (katalog 56.57 g, bulunan 18.86 g = P/3). Yıldız `star_is_fallback=True`
+  (veri yok, varsayılan yıldız); derinlik 223 vs 688 ppm. Alt-harmonik (P/3) seçildi; testler hepsi OK.
+- K03876.01 (KIC 3440118): wrong, oran 0.238 (katalog 19.578 g, bulunan 4.660 g, tam tamsayı oranı değil).
+  Derinlik 252 vs 433 ppm. Muhtemelen başka bir sinyal/sistematik veya gerçek periyodun kesirli alias'ı.
+- Teşhis: üçünde de bulunan periyot katalogdan küçük (P/2, P/3, ~P/4.2); ortak neden BLS en güçlü tepeyi
+  kısa periyotta seçiyor ve bunu uzun periyot geçişlerine karşı sınamıyor. Üç hedef de SAHTE POZİTİF değil.
+
+**B. Gezegen kaçırıldı (SİNYAL YOK): 7/60 (hepsi `detected=False`).**
+Örnekler: K00087.01, K05581.01, K04015.01, K02482.01, K02525.01, K07016.01, K04506.01.
+- Katalog periyotları: 289.9, 374.9, 133.3, 45.1, 57.3, 384.8, 5.6 gün; katalog SNR 57.4, 21.9, 20.6, 14.1, 15.7, 12.3, 11.9.
+  Altısı P > 45 g (uzun periyot), biri kısa (K04506, 5.6 g, derinlik 210 ppm, süre 2.9 sa, katalog SNR 11.9).
+- **K00087.01 (Kepler-22 b, KIC 10593626):** P = 289.86 g, katalog SNR 57.4, derinlik 529 ppm, süre 7.6 sa.
+  JSONL'de `detected=false`, `snr=220.4` (reddedilen en iyi adayın BLS SNR değeri, eşik 7.1'in çok üstünde),
+  yani sorun SNR değil. `search_transit` içindeki tespit kapısı `snr>=7.1 ve n_transits>=MIN_TRANSITS_LONG(3)
+  ve depth>0 ve ses_mes<=0.8` (transit_analyzer.py:581). P > `SHORT_BAND_MAX_PERIOD` olduğundan en az 3 geçiş
+  gerekir; Kepler ~1460 gün baz çizgisinde 290 g periyot en çok ~5 geçiş verir ve boşluklar/segment normalizasyonu
+  ile gözlenen geçiş sayısı 3'ün altına düşebilir ya da bir tek geçiş toplam sinyalin %80'inden fazlasını taşıyıp
+  tek-olay vetosuna (`MAX_SES_TO_MES`) takılır. Hangisi olduğu JSONL'den ayırt edilemez (n_transits ve ses_mes
+  kaydedilmiyor); kesin teşhis için K00087 tek hedef olarak ayrıca çalıştırılmalı. Yine de SNR çok yüksek
+  olduğu için ilk hipotez: az geçiş sayısı veya tek-olay vetosu, SNR eksikliği değil.
+- Yedi satırın hepsinde kayıtlı `snr` >= 7.1 (reddedilen en iyi adayın değeri), yani hiçbiri SNR yüzünden elenmedi;
+  eleme n_transits / ses_mes / depth kapılarından birinde oldu (hangisi JSONL'de kayıtlı değil). K05581 ve K07016
+  P > 370 g, K04015 P = 133 g. Uzun periyotta kapıların sert olması bir hipotezdir, kanıtlanmadı.
+
+
+**C. Gezegen SAHTE POZİTİF etiketli: 5/60 (0.083).**
+K00139.01, K00302.01, K03398.02, K05475.01 (odd_even=`EB`, secondary=OK); K02517.01 (secondary=`SECONDARY`, odd_even=OK).
+- Hepsinde periyot tam doğru (match), centroid TEMİZ. Dolayısıyla suçlu centroid değil: dört vaka tek-çift testi
+  (`EB`), bir vaka ikincil tutulma testi. Yüksek SNR'li gezegenlerde (BLS SNR 337, 195, 40, 43, 25) derinlik
+  farkı istatistiksel olarak "anlamlı" çıkıyor; sistematik/yıldız lekesi/TTV ya da çok yüksek SNR'de küçük
+  gerçek tek-çift farkı yanlış alarm veriyor. Bu 5'in 2'sinde ayrıca rp_earth hatası %30'u aşıyor
+  (K00302.01 -%31, K03398.02 -%60); nedeni bu analizde ayıştırılmadı.
+- Not: tek-çift ve ikincil testlerin eşiği SNR'ye göre ölçeklenmiyor; mutlak/oransal minimum fark gerekebilir.
+
+**D. Kaçan FP'ler: 24/40 (7 SİNYAL YOK + 17 tespit edilip FP olarak işaretlenmeyen).**
+Tespit edilmeyenler "yakalanmadı" sayılıyor ama aslında yanlış alarm yok (7 `SİNYAL YOK`: 5'i co, 2'si nt/ec/diğer).
+Tespit edilip yakalanmayan 17'de periyot katalogla uyumu: 8 match, 8 wrong, 1 double.
+
+| tür | toplam | yakalanan | kaçan | kaçanın durumu | kaçanda periyot | kaçanda test sonucu |
+|---|---|---|---|---|---|---|
+| ss | 16 | 11 | 5 | ADAY 3, KUVVETLİ ADAY 2 | match 3, double 1, wrong 1 | odd_even/secondary OK (4), UNTESTED (1), centroid hep TEMİZ |
+| co | 20 | 7 | 13 | KUVVETLİ ADAY 6, SİNYAL YOK 5, ADAY 2 | match 6, none 5, double 1, wrong 1 | 8 tespitin 8'inde centroid TEMİZ, odd_even OK, secondary OK |
+| nt | 11 | 3 | 8 | ADAY 6, SİNYAL YOK 2 | wrong 6, none 2 | 6 tespitin 6'sında tüm testler OK |
+| ec | 7 | 2 | 5 | ADAY 2, SİNYAL YOK 2, KUVVETLİ ADAY 1 | match 2, none 2, wrong 1 | 3 tespitin 3'ünde tüm testler OK |
+
+Örnekler: ss: K03242.01, K06241.01, K01918.01; co: K01143.01, K02731.01, K03099.01; nt: K04511.01, K05646.01, K06184.01;
+ec: K01354.01, K08004.01.
+Teşhisler:
+- **Centroid testi 86 tespitin hiçbirinde tetiklenmedi** (CONFIRMED 53 + FP 33 = 86, hepsi `TEMİZ`). Kepler eşiği
+  `CENTROID_ARCSEC_LIMIT["Kepler"]=0.40"` ve `sigma>=3`; gözlenen en büyük kayma 0.081" (K01811.01, 18.5σ,
+  co bayraklı FP) ve 0.049" (K03879.01, 32.6σ, co). Ortanca kayma: co-bayraklı FP 0.004", CONFIRMED 0.001"
+  (sinyal var ama 0.4" eşiğinin 100 kat altında). Yani centroid verisi ayrım yapıyor ama eşik hiç ulaşılmıyor;
+  FP co için en büyük kayıp budur. sigma>=10 olan 6 satırdan 2'si CONFIRMED (K01871.01, K03762.01), bu yüzden
+  yalnızca sigma ile eşik koymak yetmez; arcsec ve sigma birlikte, katalog kayma ölçeğine göre ayarlanmalı.
+- nt (not transit-like): kaçan 8'in 6'sında bulduğumuz periyot katalogdan farklı (wrong), yani farklı bir
+  sinyal/sistematik yakalıyoruz ve onu vetting'e sokuyoruz; testler OK çıkınca ADAY kalıyor. nt için "katalog periyotla
+  eşleşmeme" bir sinyal kalitesi göstergesi, ama gerçek kullanıcıda katalog periyodu bilinmeyeceği için işe yaramaz.
+  Genel çözüm: transit şekli testi (V şekli, tutarsız geçiş derinlikleri, tek geçişe dayanan sinyal).
+- ec: ikincil tutulma testi OK verdiği için kaçıyor (3 tespitte secondary=OK). Olası neden: ikincil sığ/yok
+  veya tutulma bindirilmiş; `ec` bayrağı ayrıca geçiş faz çakışmasını (centroid/ikincil) içerir.
+- ss: yakalanan 11'in 8'i odd_even=EB; kaçanlarda testler OK (K01918.01: ss+co, 70 SNR; K06241.01: P=731 g
+  testler UNTESTED, yeterli çift/tek geçiş yok).
+- Hiç ss/co/nt/ec bayrağı olmayan FP: K02590.01 (KUVVETLİ ADAY, periyot wrong); tür bazı dışında kalıyor.
+- Not: FP 'wrong' periyotlar katalog periyodu olmayan yanlış bir tepeyi izliyor; yani katalogla periyot
+  karşılaştırması FP'ler için anlamlı bir "doğru periyot" ölçüsü değil.
+
+**E. Büyük (|bağıl hata| > %30) yarıçap/süre hataları (periyot eşleşen 50 gezegen içinde).**
+- Derinlik ve Rp/R* hiçbirinde > %30 değil (0/50). Süre: 1/50 (K04371.01, +%34).
+- Rp (Dünya yarıçapı): 8/50: K03398.02 (-%60), K02744.01 (-%44), K01822.01 (-%35), K00302.01 (-%31),
+  K02356.01 (+%119), K04371.01 (+%83), K02145.01 (+%48), K03791.01 (+%40). Hiçbiri `star_is_fallback`.
+- Teşhis (hipotez): derinlik ve Rp/R* iyi (medyan %0.5, 0/50 > %30) iken rp_earth bozuk olduğundan fark büyük
+  olasılıkla kullandığımız yıldız yarıçapı ile katalog yarıçapı arasındadır, fotometriden değil. Yıldız yarıçapları
+  henüz karşılaştırılmadı. SNR ile ilişki yok (K04371: 19.6, K03791: 228). b_abs_err medyanı 0.23 (b katalogdan sapar).
+  yüksek (K03791: 228) hedefler karışık, SNR ile ilgisi yok. Ayrıca b_abs_err medyanı 0.23: etki parametresi b
+  katalogdan ~0.23 farklı, bu da süre/derinlik hatalarında ikincil katkı olabilir.
+
+**F. impact_b_err.** Tespit edilen 86 satırda impact_b_err sıfır veya eksik olan 0 satır (periyot eşleşen 50
+gezegende de 0). Yani hata çubukları üretiliyor (MCMC çalışıyor); b için dejenere bir "0" sorunu yok.
+
+**G. ML.**
+- KIC 10666592 (K00002.01, HAT-P-7 b) dev içinde: CONFIRMED, ADAY; ml_prob_physical = 17.4, ml_prob_legacy = 45.6.
+  Gerçek bir gezegen için fiziksel modelin olasılığı çok düşük; bu hedef bilinen bir ML sorun örneği.
+- AUC: physical 0.846 < legacy 0.872. Ortanca olasılık: CONFIRMED 83.6 (physical) / 93.0 (legacy), FP 3.6 / 2.2.
+  Yani fiziksel modelin ayrımı legacy'den biraz kötü (aynı veri üzerinde); legacy kısmen eğitim kümesiyle örtüşüyor
+  olabilir, bu yüzden ikisi arasındaki 0.026 farkı tek başına karar için yeterli değil (n=86).
+
+### Tur 1 adayları (etkilenen hedef sayısına göre)
+
+1. **Centroid eşiği ve vetting'in FP türlerine duyarlılığı** (co 13, nt 8, ec 5, ss 5 kaçan; hepsi vetting OK).
+   En çok hedefi etkileyen sınıf (17 tespit edilip kaçan FP). Genel çözüm: Kepler centroid sınırını 0.4"
+   yerine ölçülen dağılıma göre ayarla (örn. sigma ve arcsec birlikte, medyan kayma + MAD), tek-çift/ikincil testi
+   derinlik sigma'sı yanında oransal fark ile birleştir. Eşik ayarı önce dev'de, sonra test'te doğrulanmalı.
+2. **Sahte (FP) sinyaller: nt ve "yanlış periyot" ADAY'ları** (6 nt wrong + diğer wrong'lar, 8 FP). Genel çözüm:
+   geçiş şekli testi (V/U şekli oranı, geçişler arası derinlik tutarlılığı, tek-olay payı) ve düşük SNR/düşük
+   sinyal-gürültü tutarlılığında ADAY yerine ŞÜPHE.
+3. **Yörünge yıldızın içinde: katalog a/R* < 1 + k olan sinyali FP kanıtı say** (KIC 8179190'da görüldü; yörünge
+   yıldız yarıçapı içinde kalıyor, fiziksel olarak imkansız). Genel çözüm: MCMC sonrası a/R* ve yıldız
+   yoğunluğu önselinden türetilen a/R* ile 1 + k (örn. k=0.2) kıyasla, altındaysa "FİZİKSEL OLARAK İMKANSIZ" bayrağı
+   ve sahte pozitif kanıtı. Etkisi bu 100 hedefte ölçülmedi (a/R* JSONL'de kayıtlı değil); önce a/R*'ı çıktıya ekle.
+4. **Uzun periyot gezegen kaçışı** (7 SİNYAL YOK, 6'sı P > 45 g): MIN_TRANSITS_LONG ve MAX_SES_TO_MES eşiklerini
+   uzun periyotta esnet, ya da çok-geçişli tek-olay vetosunu yalnızca SNR'si düşük adaylara uygula. Önce
+   K00087 ve K05581'de hangi kapının tetiklendiğini (n_transits, ses_mes) logla.
+5. **Gezegen SAHTE POZİTİF (5)**: tek-çift/ikincil testini SNR ile ölçekle (mutlak fark < %x ise geç).
+6. **Periyot alias (3)**: yarı/üçte bir periyot seçilince uzun periyot adayını test et; `HALF_PERIOD`
+   sonucunu otomatik olarak uzun periyoda uygula (K01695.01'de tek-çift zaten HALF_PERIOD dedi).
+7. **Rp hatası > %30 (8)**: yıldız yarıçapı kaynağını ve rp_earth hesabını katalogla karşılaştır (bu bir yıldız
+   parametresi sorunu, derinlik doğru).
