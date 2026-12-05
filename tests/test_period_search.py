@@ -196,3 +196,40 @@ def test_fallback_star_disables_long_event_mask():
     assert ta.max_event_duration(None, 700.0) is None
     assert ta.max_event_duration(SUN, 700.0) == pytest.approx(
         1.5 * ta.t14_days(700.0, ta.a_over_rstar(700.0, 1.0, 1.0), 0.1, 0.0))
+
+
+# ---------- tespit sınırındaki gezegenler ----------
+
+def test_weak_short_period_planet_found_with_full_baseline_fallback():
+    """K04506.01 vakası: kısa periyotlar hız için ilk 400 günde aranıyor; zayıf bir 5.6 günlük gezegen 400 günde
+    eşiğin altında, 4 yılın tamamında üstünde. Hiçbir şey bulunamazsa kısa periyotlar tüm veride yeniden aranmalı."""
+    lc = make_lc(5.6, 2.5e-5, 2.9, baseline=1400.0, noise=1e-4, seed=21, t0=2.0)
+    res = ta.search_transit(ta.prepare_light_curve(lc), stellar=SUN)
+    assert res["detected"]
+    assert res["period"] == pytest.approx(5.6, rel=1e-3)
+
+
+def test_many_short_single_events_do_not_exhaust_the_veto():
+    """K02525.01 / K05581.01 vakası: çok sayıda kısa, derin tekil olay vardı; veto 4 turda yalnız 4'ünü maskeleyip
+    bitiyor ve 3 geçişli gerçek gezegene sıra gelmiyordu."""
+    lc = make_lc(375.0, 5e-4, 10.0, baseline=1400.0, noise=1e-4, seed=22, t0=120.0)
+    for c in (60.0, 230.0, 330.0, 560.0, 700.0, 940.0, 1050.0, 1300.0):
+        lc = _add_dip(lc, c, 3e-3, 0.15)
+    res = ta.search_transit(ta.prepare_light_curve(lc), stellar=SUN)
+    assert res["detected"]
+    assert res["period"] == pytest.approx(375.0, rel=1e-3)
+
+
+def test_additional_signal_search_skips_full_baseline_fallback(monkeypatch):
+    """Ek sinyal araması her yıldızda boş biter; orada yedek tam-veri taraması (pahalı) çalışmamalı."""
+    calls = []
+    real = ta.search_transit
+
+    def spy(*a, **k):
+        calls.append(k.get("full_baseline_fallback", True))
+        return real(*a, **k)
+
+    monkeypatch.setattr(ta, "search_transit", spy)
+    flat = ta.prepare_light_curve(make_lc(3.0, 0.005, 3.0, seed=8))
+    ta.find_additional_signals(flat, [(3.0, 1.3, 3.0 / 24.0)])
+    assert calls and not any(calls)

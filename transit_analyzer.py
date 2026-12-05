@@ -530,7 +530,7 @@ def _top_peaks(t, f, dy, periods, durations, k=PEAKS_PER_BAND):
     return chosen
 
 
-SINGLE_EVENT_VETO_ROUNDS = 4  # ilk arama + en fazla 3 tekil olay maskesi
+SINGLE_EVENT_VETO_ROUNDS = 10  # ilk arama + en fazla 9 tekil olay maskesi (kısa, derin sistematikleri tüketmek için)
 
 
 def _strongest_event_time(t, f, period, t0, duration):
@@ -641,13 +641,16 @@ def long_event_mask(t, f, max_duration, snr_min=LONG_EVENT_SNR, step=0.05, bin_w
     return mask
 
 
-def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None, stellar=None):
+def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None, stellar=None,
+                   full_baseline_fallback=True):
     """İki bantlı BLS periyot taraması + tespit kararı.
 
     Tespit: BLS derinlik SNR >= 7.1 ve yeterli sayıda (kısa: 2, uzun: 3) ayrı geçiş.
     exclude_mask: aramadan çıkarılacak noktalar (örn. daha önce bulunmuş gezegenin geçişleri).
     stellar: verilirse (Güneş varsayımı değilse) bu yıldızda hiçbir aranan periyotta geçiş olamayacak kadar
     uzun tekil düşüşler aramadan önce maskelenir (long_event_mask).
+    full_baseline_fallback: hiçbir şey bulunamazsa kısa periyotları tüm veride yeniden ara (ana arama için;
+    ek sinyal araması her yıldızda boş biter, orada kapalıdır).
     """
     t, f, dy = _arrays(flat_lc)
     if exclude_mask is not None:
@@ -665,45 +668,57 @@ def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None, 
               f"({int(long_mask.sum())} nokta, sınır {max_event_duration(stellar, max_period) * 24:.1f} sa).")
     sigma = _robust_std(f)
 
-    best = None
-    vetoed = np.zeros_like(t, dtype=bool)  # tekil olay baskın adaylardan maskelenen olaylar
-    for _round in range(SINGLE_EVENT_VETO_ROUNDS):
-        tk, fk, dyk = t[~vetoed], f[~vetoed], dy[~vetoed]
-        peaks = []
-        short_max = min(SHORT_BAND_MAX_PERIOD, max_period)
-        if short_max > min_period:
-            sel = tk <= tk[0] + SHORT_BAND_MAX_BASELINE
-            base_a = float(tk[sel][-1] - tk[sel][0])
-            grid = _period_grid(min_period, min(short_max, base_a / 2.0), base_a)
-            peaks += _top_peaks(tk[sel], fk[sel], dyk[sel], grid, SHORT_DURATIONS)
-        if max_period > SHORT_BAND_MAX_PERIOD:
-            tb, fb, dyb = _bin(tk, fk, dyk, LONG_BAND_BIN_DAYS)
-            grid = _period_grid(SHORT_BAND_MAX_PERIOD, max_period, baseline)
-            peaks += _top_peaks(tb, fb, dyb, grid, LONG_DURATIONS)
+    def _search_rounds(short_baseline, include_long):
+        best = None
+        vetoed = np.zeros_like(t, dtype=bool)  # tekil olay baskın adaylardan maskelenen olaylar
+        for _round in range(SINGLE_EVENT_VETO_ROUNDS):
+            tk, fk, dyk = t[~vetoed], f[~vetoed], dy[~vetoed]
+            peaks = []
+            short_max = min(SHORT_BAND_MAX_PERIOD, max_period)
+            if short_max > min_period:
+                sel = tk <= tk[0] + short_baseline
+                base_a = float(tk[sel][-1] - tk[sel][0])
+                grid = _period_grid(min_period, min(short_max, base_a / 2.0), base_a)
+                peaks += _top_peaks(tk[sel], fk[sel], dyk[sel], grid, SHORT_DURATIONS)
+            if include_long and max_period > SHORT_BAND_MAX_PERIOD:
+                tb, fb, dyb = _bin(tk, fk, dyk, LONG_BAND_BIN_DAYS)
+                grid = _period_grid(SHORT_BAND_MAX_PERIOD, max_period, baseline)
+                peaks += _top_peaks(tb, fb, dyb, grid, LONG_DURATIONS)
 
-        round_best, dominated = None, []
-        for period, duration in peaks:
-            cand = _refine(tk, fk, dyk, period, duration, baseline)
-            in_tr = transit_mask(tk, cand["period"], cand["t0"], cand["duration"])
-            cand["n_transits"] = int(np.unique(np.round((tk[in_tr] - cand["t0"]) / cand["period"])).size)
-            cand["ses_mes"] = _single_event_ratio(tk, fk, cand["period"], cand["t0"], cand["duration"], sigma)
-            min_tr = MIN_TRANSITS_LONG if cand["period"] > SHORT_BAND_MAX_PERIOD else MIN_TRANSITS_SHORT
-            cand["detected"] = bool(cand["snr"] >= SNR_THRESHOLD and cand["n_transits"] >= min_tr
-                                    and cand["depth"] > 0 and cand["ses_mes"] <= MAX_SES_TO_MES)
-            if cand["snr"] >= SNR_THRESHOLD and cand["ses_mes"] > MAX_SES_TO_MES:
-                dominated.append(cand)
-            if round_best is None or (cand["detected"], cand["snr"]) > (round_best["detected"], round_best["snr"]):
-                round_best = cand
-        if best is None or (round_best and (round_best["detected"], round_best["snr"]) > (best["detected"], best["snr"])):
-            best = round_best
-        if (best and best["detected"]) or not dominated:
-            break
-        # En güçlü tekil-olay-baskın adayın baskın olayını maskele ve aramayı tekrarla
-        worst = max(dominated, key=lambda c: c["snr"])
-        center = _strongest_event_time(tk, fk, worst["period"], worst["t0"], worst["duration"])
-        vetoed |= np.abs(t - center) < worst["duration"]
-        print(f"-> P={worst['period']:.3f} gün adayı tekil olaya dayanıyor (SES/MES={worst['ses_mes']:.2f}); "
-              f"t={center:.2f} olayı maskelenip arama tekrarlanıyor.")
+            round_best, dominated = None, []
+            for period, duration in peaks:
+                cand = _refine(tk, fk, dyk, period, duration, baseline)
+                in_tr = transit_mask(tk, cand["period"], cand["t0"], cand["duration"])
+                cand["n_transits"] = int(np.unique(np.round((tk[in_tr] - cand["t0"]) / cand["period"])).size)
+                cand["ses_mes"] = _single_event_ratio(tk, fk, cand["period"], cand["t0"], cand["duration"], sigma)
+                min_tr = MIN_TRANSITS_LONG if cand["period"] > SHORT_BAND_MAX_PERIOD else MIN_TRANSITS_SHORT
+                cand["detected"] = bool(cand["snr"] >= SNR_THRESHOLD and cand["n_transits"] >= min_tr
+                                        and cand["depth"] > 0 and cand["ses_mes"] <= MAX_SES_TO_MES)
+                if cand["snr"] >= SNR_THRESHOLD and cand["ses_mes"] > MAX_SES_TO_MES:
+                    dominated.append(cand)
+                if round_best is None or (cand["detected"], cand["snr"]) > (round_best["detected"], round_best["snr"]):
+                    round_best = cand
+            if best is None or (round_best and (round_best["detected"], round_best["snr"]) > (best["detected"], best["snr"])):
+                best = round_best
+            if (best and best["detected"]) or not dominated:
+                break
+            # En güçlü tekil-olay-baskın adayın baskın olayını maskele ve aramayı tekrarla
+            worst = max(dominated, key=lambda c: c["snr"])
+            center = _strongest_event_time(tk, fk, worst["period"], worst["t0"], worst["duration"])
+            vetoed |= np.abs(t - center) < worst["duration"]
+            print(f"-> P={worst['period']:.3f} gün adayı tekil olaya dayanıyor (SES/MES={worst['ses_mes']:.2f}); "
+                  f"t={center:.2f} olayı maskelenip arama tekrarlanıyor.")
+        return best
+
+    best = _search_rounds(SHORT_BAND_MAX_BASELINE, include_long=True)
+    # Yedek: hiçbir şey bulunamadıysa kısa periyotlar verinin tamamında yeniden aranır (hız için ilk geçişte
+    # yalnız ilk 400 gün kullanılır; tespit sınırındaki zayıf kısa periyotlu gezegen ancak tüm veride eşiği aşar)
+    if (full_baseline_fallback and (best is None or not best["detected"])
+            and baseline > SHORT_BAND_MAX_BASELINE and min(SHORT_BAND_MAX_PERIOD, max_period) > min_period):
+        print("-> Sinyal bulunamadı; kısa periyotlar verinin tamamında yeniden aranıyor.")
+        full = _search_rounds(np.inf, include_long=False)
+        if full is not None and full["detected"]:
+            best = full
 
     if best is None:
         return {"period": float("nan"), "t0": float("nan"), "duration": float("nan"), "depth": 0.0,
@@ -722,7 +737,7 @@ def find_additional_signals(flat_lc, known, max_signals=2, stellar=None):
     for _ in range(max_signals + 2):  # ilişkili (ikincil/alias) sinyaller için ek deneme hakkı
         if len(signals) >= max_signals:
             break
-        res = search_transit(flat_lc, exclude_mask=mask, stellar=stellar)
+        res = search_transit(flat_lc, exclude_mask=mask, stellar=stellar, full_baseline_fallback=False)
         if not res["detected"]:
             break
         keep = ~mask  # aramayla aynı maske: birincil gezegenin geçişleri testleri kirletmesin
