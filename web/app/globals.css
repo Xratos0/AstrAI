@@ -221,3 +221,44 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* uPlot charts: tokens instead of its stock grey/blue, tabular figures, no extra chrome. */
+.uplot {
+  font-family: inherit;
+  line-height: 1.4;
+}
+.uplot .u-legend {
+  margin-top: 0.5rem;
+  text-align: left;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.uplot .u-legend .u-series {
+  padding: 0.125rem 0.75rem 0.125rem 0;
+}
+.uplot .u-legend .u-series > * {
+  padding: 0 0.25rem 0 0;
+}
+.uplot .u-legend .u-value {
+  font-family: var(--font-mono);
+  min-width: 6ch;
+}
+.uplot .u-legend .u-marker {
+  border-radius: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+}
+.uplot .u-legend .u-off {
+  opacity: 0.45;
+}
+.uplot .u-cursor-x,
+.uplot .u-cursor-y {
+  border-color: var(--muted-foreground);
+}
+.uplot .u-select {
+  background: color-mix(in oklab, var(--chart-2) 14%, transparent);
+}
+.uplot .u-over {
+  touch-action: pan-y;
+}

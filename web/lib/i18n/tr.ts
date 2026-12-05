@@ -102,6 +102,25 @@ export const tr: Dict = {
     },
     lightCurve: {
       title: "Işık eğrisi",
+      seriesTitle: "Zamana göre parlaklık",
+      seriesDescription:
+        "Normalize akı, BKJD gün cinsinden zamana karşı: geçiş dışı {binned} kutulanmış nokta ve geçişlerin çevresinde {transit} tam çözünürlüklü nokta. Üst kenardaki kısa çizgiler {marks} geçiş merkezini gösterir. Yakınlaştırmak için grafiğin üzerinde sürükleyin, geri dönmek için çift tıklayın ya da Yakınlaştırmayı sıfırla düğmesini kullanın.",
+      seriesDescriptionNoTransits:
+        "Normalize akı, BKJD gün cinsinden zamana karşı: {binned} kutulanmış nokta. Yakınlaştırmak için grafiğin üzerinde sürükleyin, geri dönmek için çift tıklayın ya da Yakınlaştırmayı sıfırla düğmesini kullanın.",
+      foldedTitle: "Periyoda katlanmış",
+      foldedDescription:
+        "Normalize akı, geçiş ortasından itibaren saat cinsinden, {period} gün periyoduna katlanmış: {points} nokta ve uydurulan model eğrisi. Yakınlaştırmak için grafiğin üzerinde sürükleyin, geri dönmek için çift tıklayın ya da Yakınlaştırmayı sıfırla düğmesini kullanın.",
+      binnedInPhase: "fazda kutulanmış",
+      resetZoom: "Yakınlaştırmayı sıfırla",
+      timeAxis: "Zaman (BKJD)",
+      fluxAxis: "Normalize akı",
+      hoursAxis: "Geçiş ortasından saat",
+      legendBinned: "Kutulanmış",
+      legendTransit: "Geçişlerde",
+      legendObserved: "Gözlenen",
+      legendBinnedObserved: "Gözlenen (fazda kutulanmış)",
+      legendModel: "Model",
+      chartUnavailable: "Grafik çizilemedi.",
     },
     checks: {
       title: "Sahte pozitif testleri",

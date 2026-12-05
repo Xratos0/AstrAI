@@ -11,16 +11,30 @@ const TARGETS: DemoTarget[] = [
   { slug: "koi-1811", target: "KIC 3966262", mission: "Kepler", role: "background_source", status_code: "fp_suspect", generated_at: "2026-12-05T21:14:49Z" },
 ];
 
+// uPlot needs a real canvas; the charts have their own tests.
+vi.mock("@/components/charts/lightcurve-chart", () => ({
+  LightcurveChart: ({ lightcurve }: { lightcurve: { t: unknown[] } }) => (
+    <div data-testid="lightcurve-chart" data-points={lightcurve.t.length} />
+  ),
+}));
+vi.mock("@/components/charts/folded-chart", () => ({
+  FoldedChart: ({ periodDays }: { periodDays: number | null }) => (
+    <div data-testid="folded-chart" data-period={periodDays} />
+  ),
+}));
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("AnalysisView", () => {
-  it("renders only the verdict and the light-curve frame when there is no signal", () => {
+  it("renders only the verdict and the light curve (no folded chart) when there is no signal", () => {
     const errors = vi.spyOn(console, "error");
     renderWithI18n(<AnalysisView pkg={fixture("no-signal")} targets={TARGETS} />);
     expect(screen.getByRole("heading", { level: 1, name: "KIC 1" })).toBeInTheDocument();
     expect(screen.getByText("No significant signal")).toBeInTheDocument();
     const frame = screen.getByRole("region", { name: "Light curve" });
     expect(frame.textContent).toBe("Light curve");
+    expect(screen.getByTestId("lightcurve-chart")).toBeInTheDocument();
+    expect(screen.queryByTestId("folded-chart")).toBeNull();
     for (const name of ["False-positive checks", "Fitted parameters", "Classifier", "Star", "Downloads"]) {
       expect(screen.queryByRole("heading", { name })).toBeNull();
     }
@@ -33,6 +47,8 @@ describe("AnalysisView", () => {
       expect(screen.getByRole("heading", { name })).toBeInTheDocument();
     }
     expect(screen.getByRole("link", { name: /PDF/ })).toHaveAttribute("href", "/api/targets/kepler-10/files/pdf");
+    expect(screen.getByTestId("lightcurve-chart")).toBeInTheDocument();
+    expect(screen.getByTestId("folded-chart")).toBeInTheDocument();
   });
 
   for (const slug of DEMO_SLUGS) {

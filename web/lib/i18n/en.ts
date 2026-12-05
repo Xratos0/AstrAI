@@ -103,6 +103,25 @@ export const en = {
     },
     lightCurve: {
       title: "Light curve",
+      seriesTitle: "Brightness over time",
+      seriesDescription:
+        "Normalized flux against time in BKJD days: {binned} binned out-of-transit points and {transit} full-resolution points near transits. Short ticks along the top edge mark {marks} transit centres. Drag across the plot to zoom, double-click or use Reset zoom to return.",
+      seriesDescriptionNoTransits:
+        "Normalized flux against time in BKJD days: {binned} binned points. Drag across the plot to zoom, double-click or use Reset zoom to return.",
+      foldedTitle: "Folded on the period",
+      foldedDescription:
+        "Normalized flux against hours from mid-transit, folded on the {period} d period: {points} points and the fitted model curve. Drag across the plot to zoom, double-click or use Reset zoom to return.",
+      binnedInPhase: "binned in phase",
+      resetZoom: "Reset zoom",
+      timeAxis: "Time (BKJD)",
+      fluxAxis: "Normalized flux",
+      hoursAxis: "Hours from mid-transit",
+      legendBinned: "Binned",
+      legendTransit: "Near transits",
+      legendObserved: "Observed",
+      legendBinnedObserved: "Observed (phase-binned)",
+      legendModel: "Model",
+      chartUnavailable: "The chart could not be drawn.",
     },
     checks: {
       title: "False-positive checks",

@@ -136,20 +136,20 @@ export interface Ml {
 
 export interface LightCurve {
   /** Binned out-of-transit series. */
-  t: number[];
-  f: number[];
+  t: (number | null)[];
+  f: (number | null)[];
   /** Full-resolution points around each transit. */
-  transit_t: number[];
-  transit_f: number[];
-  transit_times: number[];
+  transit_t: (number | null)[];
+  transit_f: (number | null)[];
+  transit_times: (number | null)[];
 }
 
 export interface Folded {
   /** Phase offset from mid-transit, in days. */
-  t: number[];
-  f: number[];
-  model_t: number[] | null;
-  model_f: number[] | null;
+  t: (number | null)[];
+  f: (number | null)[];
+  model_t: (number | null)[] | null;
+  model_f: (number | null)[] | null;
   binned: boolean;
 }
 
