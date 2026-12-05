@@ -144,3 +144,55 @@ def test_alias_doubling_is_skipped_when_too_few_transits_remain():
 def _flat_arrays(lc):
     flat = ta.prepare_light_curve(lc)
     return flat.time.value, flat.flux.value
+
+
+# ---------- fiziksel olarak imkânsız uzunlukta tekil olaylar ----------
+
+SUN = {"radius_srad": 1.0, "mass_smass": 1.0, "is_fallback": False}
+
+
+def _add_wide_dips(lc, centers, depth, width):
+    out = lc
+    for c in centers:
+        out = _add_dip(out, c, depth, width)
+    return out
+
+
+def test_long_systematic_dips_do_not_hide_long_period_planet():
+    """Kepler-22 vakası: 1-3 gün süren, gezegenden 2-3 kat derin tekil sistematikler BLS'i ele geçiriyor ve tekil
+    olay vetosunun turları bitiyordu. Güneş benzeri yıldızda hiçbir periyotta geçiş bu kadar uzun süremez."""
+    lc = make_lc(290.0, 4.5e-4, 7.5, baseline=1400.0, noise=1e-4, seed=11, t0=60.0)
+    lc = _add_wide_dips(lc, [450.0, 455.0, 700.0, 1100.0, 1300.0, 1380.0], 1.2e-3, 2.5)
+    flat = ta.prepare_light_curve(lc)
+    res = ta.search_transit(flat, stellar=SUN)
+    assert res["detected"]
+    assert res["period"] == pytest.approx(290.0, rel=1e-3)
+
+
+def test_long_event_mask_keeps_real_transits_and_masks_wide_dips():
+    lc = make_lc(290.0, 4.5e-4, 7.5, baseline=1400.0, noise=1e-4, seed=11, t0=60.0)
+    lc = _add_wide_dips(lc, [700.0], 1.2e-3, 2.5)
+    t, f = lc.time.value, lc.flux.value
+    mask = ta.long_event_mask(t, f, max_duration=1.0)
+    assert mask[np.abs(t - 700.0) < 1.0].all()
+    for tc in (60.0, 350.0, 640.0, 930.0, 1220.0):
+        assert not mask[np.abs(t - tc) < 0.1].any(), f"gerçek geçiş t={tc} maskelendi"
+
+
+def test_long_transit_of_giant_star_is_not_masked():
+    """Dev yıldızda (R = 6 R_sun) 100 günlük yörüngede ~40 saatlik gerçek geçiş fizikseldir; maskelenmemeli."""
+    giant = {"radius_srad": 6.0, "mass_smass": 1.3, "is_fallback": False}
+    a_rs = ta.a_over_rstar(100.0, giant["mass_smass"], giant["radius_srad"])
+    dur_h = ta.t14_days(100.0, a_rs, 0.05, 0.2) * 24
+    assert dur_h > 30
+    lc = make_lc(100.0, 2.5e-3, dur_h, baseline=1000.0, noise=1e-4, seed=4, t0=30.0)
+    res = ta.search_transit(ta.prepare_light_curve(lc), stellar=giant)
+    assert res["detected"]
+    assert res["period"] == pytest.approx(100.0, rel=1e-3)
+
+
+def test_fallback_star_disables_long_event_mask():
+    assert ta.max_event_duration({"radius_srad": 1.0, "mass_smass": 1.0, "is_fallback": True}, 700.0) is None
+    assert ta.max_event_duration(None, 700.0) is None
+    assert ta.max_event_duration(SUN, 700.0) == pytest.approx(
+        1.5 * ta.t14_days(700.0, ta.a_over_rstar(700.0, 1.0, 1.0), 0.1, 0.0))

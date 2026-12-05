@@ -575,11 +575,79 @@ def transit_mask(time_vals, period, t0, duration):
     return np.abs(_phase(np.asarray(time_vals, dtype=float), period, t0)) < duration / 2.0
 
 
-def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None):
+LONG_EVENT_SNR = 7.0          # bu anlamlılığın altındaki geniş düşüşler maskelenmez
+LONG_EVENT_DURATION_MARGIN = 1.5  # merkezi geçiş süresine pay: eksantriklik ve yıldız yarıçapı belirsizliği
+
+
+def max_event_duration(stellar, max_period):
+    """Bu yıldızda aranan en uzun periyottaki merkezi geçişin süresi × pay (gün).
+
+    Yıldız parametresi yoksa ya da Güneş varsayımıysa None (sınır uygulanmaz: dev bir yıldızın uzun
+    geçişini yanlışlıkla maskelemek, sistematiği kaçırmaktan daha kötü)."""
+    if not stellar or stellar.get("is_fallback"):
+        return None
+    m, r = stellar.get("mass_smass"), stellar.get("radius_srad")
+    if not m or not r or not np.isfinite(m) or not np.isfinite(r) or max_period <= 0:
+        return None
+    a_rs = a_over_rstar(max_period, float(m), float(r))
+    return LONG_EVENT_DURATION_MARGIN * t14_days(max_period, a_rs, 0.1, 0.0)
+
+
+def long_event_mask(t, f, max_duration, snr_min=LONG_EVENT_SNR, step=0.05, bin_width=1.0 / 24.0):
+    """Fiziksel olarak hiçbir aranan periyotta geçiş olamayacak kadar uzun tekil düşüşleri işaretler.
+
+    Saatlik bloklarda her merkez ve kutu süresi için düşüş anlamlılığı hesaplanır; en anlamlıdan başlayarak
+    çakışmayan olaylar seçilir. Bir olaya en iyi uyan kutu max_duration'dan uzunsa olay sistematik sayılır
+    (Kepler-22: 1-3 günlük ısıl/odak düşüşleri). Gerçek bir geçişe en iyi kendi süresindeki kutu uyar.
+    """
+    t = np.asarray(t, dtype=float)
+    f = np.asarray(f, dtype=float)
+    mask = np.zeros(t.size, dtype=bool)
+    ok = np.isfinite(t) & np.isfinite(f)
+    if max_duration is None or ok.sum() < 10:
+        return mask
+    order = np.argsort(t[ok])
+    tt, ff = t[ok][order], f[ok][order]
+    sigma = _robust_std(ff)
+    if not np.isfinite(sigma) or sigma <= 0:
+        return mask
+    idx = np.floor((tt - tt[0]) / bin_width).astype(int)
+    n = np.bincount(idx)
+    keep = n > 0
+    tb = (np.bincount(idx, weights=tt)[keep]) / n[keep]
+    dsum = np.bincount(idx, weights=1.0 - ff)[keep]
+    nb = n[keep].astype(float)
+    cum_n = np.concatenate([[0.0], np.cumsum(nb)])
+    cum_d = np.concatenate([[0.0], np.cumsum(dsum)])
+    centers = np.arange(tb[0], tb[-1], step)
+    durations = np.geomspace(2.0 / 24.0, 3.0 * max_duration, 14)
+    events = []
+    for w in durations:
+        lo = np.searchsorted(tb, centers - w / 2.0, side="left")
+        hi = np.searchsorted(tb, centers + w / 2.0, side="right")
+        cnt = cum_n[hi] - cum_n[lo]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            snr = (cum_d[hi] - cum_d[lo]) / cnt / (sigma / np.sqrt(cnt))
+        good = (cnt >= 3) & (snr >= snr_min)
+        events += [(float(s), float(c), float(w)) for s, c in zip(snr[good], centers[good])]
+    events.sort(reverse=True)
+    picked = []
+    for s, c, w in events[:50000]:
+        if all(abs(c - c2) > (w + w2) / 2.0 for _, c2, w2 in picked):
+            picked.append((s, c, w))
+    for _, c, w in picked:
+        if w > max_duration:
+            mask |= np.abs(t - c) < w / 2.0
+    return mask
+
+
+def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None, stellar=None):
     """İki bantlı BLS periyot taraması + tespit kararı.
 
     Tespit: BLS derinlik SNR >= 7.1 ve yeterli sayıda (kısa: 2, uzun: 3) ayrı geçiş.
     exclude_mask: aramadan çıkarılacak noktalar (örn. daha önce bulunmuş gezegenin geçişleri).
+    stellar: verilirse (Güneş varsayımı değilse) bu yıldızda hiçbir aranan periyotta geçiş olamayacak kadar
+    uzun tekil düşüşler aramadan önce maskelenir (long_event_mask).
     """
     t, f, dy = _arrays(flat_lc)
     if exclude_mask is not None:
@@ -590,6 +658,11 @@ def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None):
     baseline = float(t[-1] - t[0]) if t.size > 1 else 30.0
     if max_period is None:
         max_period = baseline / 2.0
+    long_mask = long_event_mask(t, f, max_event_duration(stellar, max_period))
+    if long_mask.any():
+        t, f, dy = t[~long_mask], f[~long_mask], dy[~long_mask]
+        print(f"-> Fiziksel geçiş süresinden uzun tekil düşüşler aramadan çıkarıldı "
+              f"({int(long_mask.sum())} nokta, sınır {max_event_duration(stellar, max_period) * 24:.1f} sa).")
     sigma = _robust_std(f)
 
     best = None
@@ -638,7 +711,7 @@ def search_transit(flat_lc, min_period=0.4, max_period=None, exclude_mask=None):
     return best
 
 
-def find_additional_signals(flat_lc, known, max_signals=2):
+def find_additional_signals(flat_lc, known, max_signals=2, stellar=None):
     """Bilinen geçişleri (period, t0, duration) maskeleyip kalan veride yeni periyodik sinyal arar."""
     t, f_all, _ = _arrays(flat_lc)
     mask = np.zeros_like(t, dtype=bool)
@@ -649,7 +722,7 @@ def find_additional_signals(flat_lc, known, max_signals=2):
     for _ in range(max_signals + 2):  # ilişkili (ikincil/alias) sinyaller için ek deneme hakkı
         if len(signals) >= max_signals:
             break
-        res = search_transit(flat_lc, exclude_mask=mask)
+        res = search_transit(flat_lc, exclude_mask=mask, stellar=stellar)
         if not res["detected"]:
             break
         keep = ~mask  # aramayla aynı maske: birincil gezegenin geçişleri testleri kirletmesin
@@ -1128,13 +1201,16 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     m_star = float(stellar_data.get("mass_smass") or np.clip((10.0 ** (logg - 4.437)) * (r_star ** 2), 0.08, 10.0))
     u1, u2 = estimate_limb_darkening(teff)
 
+    # Uzun-olay sınırı için yıldız: yarıçap katalogdan gelmeliyse (yoksa sınır yok); kütle yoksa log g'den
+    star_for_search = ({"radius_srad": r_star, "mass_smass": m_star, "is_fallback": stellar_data.get("is_fallback")}
+                       if stellar_data.get("radius_srad") else None)
     lc = _stitch(segments)
 
     # 2. İki Aşamalı (Transit Maskeli) Temizleme ve BLS Periyodogram
     print("[2/8] Sinyal düzleştiriliyor (Transit-Koruyucu Filtre) ve BLS taraması yapılıyor...")
     clean_lc = _clean(lc)
     flat_lc_init = _flatten(clean_lc)
-    search = search_transit(flat_lc_init)
+    search = search_transit(flat_lc_init, stellar=star_for_search)
     best_period = search["period"]
     transit_time = search["t0"]
     transit_duration = search["duration"]
@@ -1182,7 +1258,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
 
     # Ek gezegen araması (birincil geçişler maskelenerek)
     print("[2b/8] Ek periyodik sinyaller aranıyor (birincil geçiş maskeli)...")
-    additional = find_additional_signals(flat_lc, [(best_period, transit_time, transit_duration)])
+    additional = find_additional_signals(flat_lc, [(best_period, transit_time, transit_duration)], stellar=star_for_search)
     for s in additional:
         print(f"-> Doğrulanmamış ek sinyal (TCE): P = {s['period']:.4f} gün, derinlik = {s['depth'] * 1e6:.0f} ppm, SNR = {s['snr']:.1f}")
 

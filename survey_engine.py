@@ -31,7 +31,8 @@ def _scan_single_target(raw_target):
         segments, mission = fetch_light_curves(target)
         clean_lc = _clean(_stitch(segments))
         flat = _flatten(clean_lc)
-        search = search_transit(flat)
+        stellar = get_stellar_parameters(target)
+        search = search_transit(flat, stellar=stellar)
         if not search["detected"]:
             return _row(target, "SİNYAL YOK", snr=f"{search['snr']:.1f}",
                         note=f"{mission}: en güçlü aday SNR {search['snr']:.1f}, {search['n_transits']} geçiş")
@@ -54,7 +55,6 @@ def _scan_single_target(raw_target):
             "secondary_verdict": secondary["verdict"], "secondary_status": secondary["status"],
             "centroid_status": centroid["status"],
         }
-        stellar = get_stellar_parameters(target)
         ml = evaluate_exoplanet_signal(transit_data, stellar)
         verdict = decide(transit_data, ml, known_planets=stellar.get("known_planets"))
         note = f"Rp ≈ {ml['estimated_radius_earth']} R⊕; " + "; ".join(verdict["reasons"][:2])
