@@ -1,5 +1,6 @@
 """benchmark.lc_store: akış modu indirme ve dev önbelleği (ağsız, sahte indirme)."""
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -133,7 +134,7 @@ def test_rmtree_retried_after_one_failure(monkeypatch, tmp_path):
     rec = []
     monkeypatch.setattr(lc_store, "fetch_light_curves", _make_fake(rec))
     monkeypatch.setattr(lc_store, "RMTREE_WAIT", 0)
-    real = lc_store.shutil.rmtree
+    real = shutil.rmtree
     calls = []
 
     def flaky(p, *a, **k):
@@ -142,7 +143,7 @@ def test_rmtree_retried_after_one_failure(monkeypatch, tmp_path):
             raise PermissionError("açık tutamaç")
         return real(p, *a, **k)
 
-    monkeypatch.setattr(lc_store.shutil, "rmtree", flaky)
+    monkeypatch.setattr(shutil, "rmtree", flaky)
     lc_store.get_segments(1, None)
     assert len(calls) == 2
     assert not os.path.exists(rec[0][1])
@@ -156,7 +157,7 @@ def test_rmtree_always_failing_warns_not_crashes(monkeypatch):
     def boom(p, *a, **k):
         raise PermissionError("kilitli")
 
-    monkeypatch.setattr(lc_store.shutil, "rmtree", boom)
+    monkeypatch.setattr(shutil, "rmtree", boom)
     try:
         with pytest.warns(UserWarning, match="silinemedi") as w:
             segs, _ = lc_store.get_segments(1, None)
@@ -164,7 +165,6 @@ def test_rmtree_always_failing_warns_not_crashes(monkeypatch):
         assert any(rec[0][1] in str(x.message) for x in w)
     finally:
         monkeypatch.undo()
-        import shutil
         shutil.rmtree(rec[0][1], ignore_errors=True)
 
 

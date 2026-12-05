@@ -11,7 +11,8 @@ KEYS = ["kepid", "kepoi_name", "split", "truth_class", "detected", "status", "pe
         "rp_rs", "rp_earth", "duration_hours", "impact_b", "impact_b_err", "inclination_deg", "snr",
         "ml_prob_physical", "ml_prob_legacy", "odd_even_verdict", "secondary_verdict", "centroid_status",
         "additional_periods", "star_is_fallback", "runtime_s", "error",
-        "t0", "a_rs", "a_rs_prior", "centroid_offset_arcsec", "centroid_z", "centroid_method", "n_transits", "ses_mes"]
+        "t0", "a_rs", "a_rs_prior", "centroid_offset_arcsec", "centroid_z", "centroid_method", "n_transits", "ses_mes",
+        "centroid_error"]
 
 
 def _csv(tmp_path, split="dev", n=3):
@@ -45,7 +46,8 @@ def calls(monkeypatch):
                 "odd_even_verdict": "OK", "secondary_verdict": "OK", "centroid_status": "OK",
                 "additional_signals": [{"period_days": 7.1}], "t0": np.float64(131.51234),
                 "a_rs": 9.1, "a_rs_prior": 8.7, "centroid_offset_arcsec": 7.9, "centroid_z": 31.0,
-                "centroid_method": "difference_image", "n_transits": 120, "ses_mes": np.float64(0.09)}
+                "centroid_method": "difference_image", "n_transits": 120, "ses_mes": np.float64(0.09),
+                "centroid_error": "RuntimeError('MAST yok')"}
 
     def ml(transit, stellar, output_dir=None, model="physical"):
         return {"planet_prob": 80.0 if model == "physical" else 70.0, "estimated_radius_earth": 3.3}
@@ -79,6 +81,7 @@ def test_row_schema_and_json_safe(tmp_path, calls):
     assert row["centroid_offset_arcsec"] == 7.9 and row["centroid_z"] == 31.0
     assert row["centroid_method"] == "difference_image" and row["n_transits"] == 120
     assert row["ses_mes"] == pytest.approx(0.09)
+    assert row["centroid_error"] == "RuntimeError('MAST yok')"  # sağlayıcı istisnası görünür
 
 
 def test_resume_skips_done_targets(tmp_path, calls):
@@ -209,7 +212,7 @@ def test_run_target_passes_centroid_provider(tmp_path, calls):
 
 @pytest.fixture
 def diffimg(monkeypatch):
-    rec = {"loads": [], "dirs": []}
+    rec = {"loads": [], "dirs": [], "measures": 0}
 
     def load(target, mission, download_dir=None, max_seasons=4):
         rec["loads"].append((target, mission))
@@ -218,6 +221,7 @@ def diffimg(monkeypatch):
         return ["cube"]
 
     def test(cubes, period, t0, duration, mission):
+        rec["measures"] += 1
         return {"status": "TEMİZ (ofset 0.3\")", "offset_arcsec": 0.3, "z": 1.2, "quarters_used": 4,
                 "method": "difference_image"}
 
@@ -230,17 +234,19 @@ def test_diffimg_cache_hit_skips_download(tmp_path, diffimg):
     prov = runner._centroid_provider(100, "Kepler", tmp_path)
     a = prov(2.5000012, 131.51234, 0.08333)
     b = prov(2.5000049, 131.5121, 0.0832)  # aynı yuvarlanmış efemeris
-    assert a == b and a["offset_arcsec"] == 0.3
+    assert a == b and a["offset_arcsec"] == 0.3 and a["status"].startswith("TEMİZ")
     assert diffimg["loads"] == [("KIC 100", "Kepler")]
-    assert (tmp_path / "KIC100_diffimg_v1.json").exists()
+    assert (tmp_path / "KIC100_diffimg_v2.json").exists()
     # yeni koşu (yeni sağlayıcı) da önbellekten okur
     runner._centroid_provider(100, "Kepler", tmp_path)(2.5000012, 131.51234, 0.08333)
     assert len(diffimg["loads"]) == 1
     # farklı efemeris -> yeni ölçüm, aynı dosyaya eklenir
     prov(5.0, 131.5, 0.1)
     assert len(diffimg["loads"]) == 2
-    data = json.loads((tmp_path / "KIC100_diffimg_v1.json").read_text(encoding="utf-8"))
+    data = json.loads((tmp_path / "KIC100_diffimg_v2.json").read_text(encoding="utf-8"))
     assert len(data) == 2
+    # önbellekte yalnızca ham ölçüm; karar (status) okuma anında hesaplanır
+    assert all(set(v) == {"offset_arcsec", "z", "quarters_used"} for v in data.values())
     # küplerin indiği geçici dizin silindi
     assert not any(__import__("os").path.exists(d) for d in diffimg["dirs"])
 
@@ -262,7 +268,26 @@ def test_diffimg_download_failure_not_cached(tmp_path, diffimg, monkeypatch):
     prov = runner._centroid_provider(100, "Kepler", tmp_path)
     with pytest.raises(RuntimeError):
         prov(2.5, 131.5, 0.08)
-    assert not (tmp_path / "KIC100_diffimg_v1.json").exists()
+    assert not (tmp_path / "KIC100_diffimg_v2.json").exists()
+
+
+def test_diffimg_status_computed_from_raw_cache(tmp_path, diffimg):
+    key = str((2.5, 131.5, 0.08))
+    (tmp_path / "KIC100_diffimg_v2.json").write_text(json.dumps({
+        key: {"offset_arcsec": 3.0, "z": 12.0, "quarters_used": 4}}), encoding="utf-8")
+    res = runner._centroid_provider(100, "Kepler", tmp_path)(2.5, 131.5, 0.08)
+    assert diffimg["loads"] == []  # isabet: indirme yok
+    assert res["status"].startswith("ŞÜPHELİ")  # 3.0" > 1.5", z > 5 — eşikten yeniden hesaplandı
+    assert res["offset_arcsec"] == 3.0 and res["z"] == 12.0 and res["method"] == "difference_image"
+
+
+def test_diffimg_v1_cache_ignored(tmp_path, diffimg):
+    key = str((2.5, 131.5, 0.08))
+    (tmp_path / "KIC100_diffimg_v1.json").write_text(json.dumps({
+        key: {"status": "ŞÜPHELİ (eski)", "offset_arcsec": 9.0, "z": 50.0, "quarters_used": 4}}), encoding="utf-8")
+    res = runner._centroid_provider(100, "Kepler", tmp_path)(2.5, 131.5, 0.08)
+    assert len(diffimg["loads"]) == 1  # v1 (hatalı algoritma) okunmadı
+    assert res["offset_arcsec"] == 0.3
 
 
 def test_parallel_workers_write_each_target_once(tmp_path):

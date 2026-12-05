@@ -10,10 +10,11 @@ import numpy as np
 import pandas as pd
 
 import vetting
-from benchmark.lc_store import _remove_tree, get_segments
+from benchmark.lc_store import get_segments
 from catalog_engine import get_stellar_parameters
 from ml_validator import evaluate_exoplanet_signal
-from transit_analyzer import analyze_segments, difference_image_test, load_tpf_cubes
+from transit_analyzer import (analyze_segments, diff_image_verdict, difference_image_test, load_tpf_cubes,
+                              remove_dir)
 
 DEV_CACHE_DIR = Path(__file__).resolve().parent / "cache"
 TARGETS_CSV = Path(__file__).resolve().parent / "targets.csv"
@@ -24,8 +25,9 @@ FIELDS = ["kepid", "kepoi_name", "split", "truth_class", "detected", "status", "
           "additional_periods", "star_is_fallback", "runtime_s", "error",
           # tur 1+: sonraki turların çevrimdışı puanlanabilmesi için (eski satırlarda yok; metrics bağımlı değil)
           "t0", "a_rs", "a_rs_prior", "centroid_offset_arcsec", "centroid_z", "centroid_method", "n_transits",
-          "ses_mes"]
-DIFFIMG_CACHE_VERSION = 1
+          "ses_mes", "centroid_error"]
+DIFFIMG_CACHE_VERSION = 2  # v1: tur 1'in hatalı (pul merkezine sapan) algoritması; yok sayılır
+DIFFIMG_RAW_KEYS = ("offset_arcsec", "z", "quarters_used")
 
 
 def _clean(v):
@@ -78,36 +80,36 @@ def _write_json_atomic(path: Path, data: dict) -> None:
 
 
 def _centroid_provider(kepid: int, mission: str, cache_dir: Path | None):
-    """Fark görüntüsü sağlayıcısı. dev (cache_dir verilmiş): sonuç efemerise göre JSON'da önbelleklenir.
+    """Fark görüntüsü sağlayıcısı. dev (cache_dir verilmiş): ölçüm efemerise göre JSON'da önbelleklenir.
 
+    Önbellekte yalnızca ham ölçüm (offset_arcsec, z, quarters_used) durur; status her okumada
+    diff_image_verdict ile hesaplanır, eşik değişince önbellek bayatlamaz.
     Iskada piksel küpleri geçici klasöre iner, ölçülür ve klasör silinir; küpler asla kalıcı diske yazılmaz.
-    İndirme hatası önbelleğe yazılmaz (istisna analyze_segments'e çıkar, orada ışık eğrisi sonucuna düşülür).
+    İndirme hatası önbelleğe yazılmaz (istisna analyze_segments'e çıkar, orada centroid_error olarak kaydedilir).
     """
     path = Path(cache_dir) / f"KIC{kepid}_diffimg_v{DIFFIMG_CACHE_VERSION}.json" if cache_dir is not None else None
 
     def provider(period, t0, duration):
         key = str((round(float(period), 5), round(float(t0), 3), round(float(duration), 3)))
         cache = _read_json(path) if path is not None and path.exists() else {}
-        if key in cache:
-            return cache[key]
-        tmp = tempfile.mkdtemp(prefix="astrai_tpf_")
-        try:
-            cubes = load_tpf_cubes(f"KIC {kepid}", mission, download_dir=tmp)
-            res = _clean_dict(difference_image_test(cubes, period, t0, duration, mission))
-        finally:
-            _remove_tree(tmp)
-        if path is not None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            cache = _read_json(path) if path.exists() else {}
-            cache[key] = res
-            _write_json_atomic(path, cache)
-        return res
+        raw = cache.get(key)
+        if not isinstance(raw, dict) or any(k not in raw for k in DIFFIMG_RAW_KEYS):
+            tmp = tempfile.mkdtemp(prefix="astrai_tpf_")
+            try:
+                cubes = load_tpf_cubes(f"KIC {kepid}", mission, download_dir=tmp)
+                res = difference_image_test(cubes, period, t0, duration, mission)
+            finally:
+                remove_dir(tmp)
+            raw = {k: _clean(res.get(k)) for k in DIFFIMG_RAW_KEYS}
+            if path is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                cache = _read_json(path) if path.exists() else {}
+                cache[key] = raw
+                _write_json_atomic(path, cache)
+        return {"status": diff_image_verdict(raw["offset_arcsec"], raw["z"], raw["quarters_used"], mission),
+                **raw, "method": "difference_image"}
 
     return provider
-
-
-def _clean_dict(d: dict) -> dict:
-    return {k: _clean(v) for k, v in d.items()}
 
 
 def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
@@ -126,7 +128,6 @@ def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
         detected = bool(transit.get("detected"))
         out["detected"] = detected
         out["snr"] = _num(transit, "snr")
-        out["n_transits"] = transit.get("n_transits")
         ml = None
         if detected:
             ml_phys = evaluate_exoplanet_signal(transit, stellar, model="physical")
@@ -153,6 +154,8 @@ def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
                 centroid_z=_num(transit, "centroid_z"),
                 centroid_method=transit.get("centroid_method"),
                 ses_mes=_num(transit, "ses_mes"),
+                n_transits=transit.get("n_transits"),
+                centroid_error=transit.get("centroid_error"),
                 additional_periods=[v for v in (_num(s, "period_days") for s in (transit.get("additional_signals") or []))
                                     if v is not None],
             )

@@ -18,54 +18,67 @@ def _run(cubes, mission="Kepler"):
 
 
 # ---------- algoritma ----------
+# Ofset, fark görüntüsünün ağırlık merkezinin geçiş dışı görüntünün ağırlık merkezine göre kaymasıdır
+# (Bryson ve ark. 2013); ikisi de en yüksek pencere-SNR'lı 5×5 bölgede ölçülür.
 
-def test_background_eclipse_is_flagged():
-    res = _run(make_tpf_cubes(on="neighbor", depth_total=1e-3))
+OFF_CENTRE = (1.5, 2.0)  # hedef pulun köşesine yakın (merkez dışı kırpma)
+
+
+@pytest.mark.parametrize("target_xy", [None, OFF_CENTRE])
+def test_background_eclipse_is_flagged(target_xy):
+    res = _run(make_tpf_cubes(on="neighbor", depth_total=1e-3, target_xy=target_xy))
     assert res["status"].startswith("ŞÜPHELİ")
-    assert res["offset_arcsec"] == pytest.approx(8.0, abs=1.5)  # 2 px × 3.98"
+    assert res["offset_arcsec"] > 3.0  # komşu 2 px (≈8") uzakta; geçiş dışı görüntü hedefe çekili
     assert res["z"] > 5
     assert res["quarters_used"] == 4
     assert res["method"] == "difference_image"
 
 
-def test_planet_on_target_is_clean():
-    res = _run(make_tpf_cubes(on="target", depth_total=1e-3))
+@pytest.mark.parametrize("depth", [3e-4, 1e-3])
+@pytest.mark.parametrize("target_xy", [None, OFF_CENTRE])
+def test_planet_on_target_is_clean(depth, target_xy):
+    # Kalabalık alan (komşu 2 px) ve merkez dışı kırpmada bile hedefteki geçiş ŞÜPHELİ olmamalı
+    res = _run(make_tpf_cubes(on="target", depth_total=depth, target_xy=target_xy))
     assert res["status"].startswith("TEMİZ")
-    assert res["offset_arcsec"] < 1.0
+    assert res["offset_arcsec"] < 1.5
     assert res["quarters_used"] == 4
 
 
-def test_low_snr_is_untested():
-    # Geçiş-içi kadans yok (veri geçişi kapsamıyor) ya da hiç küp yok -> karar verilemez.
-    # Not: sabit 3σ kapısı 121 pikselin maksimumuna uygulandığından saf gürültü bile genelde
-    # snr_q ≥ 3 verir; bu yüzden "sığ geçiş" dalı TEST EDİLEMEDİ değil TEMİZ döner (aşağıdaki test).
-    cubes = make_tpf_cubes(on="target", depth_total=1e-3, baseline=1.0)
-    cubes = [cubes[0], cubes[2], cubes[3]]  # 1 günlük küpler; geçişler (t=1.3, 4.3) yalnızca 2. küpte
-    res = _run(cubes)
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("target_xy", [None, OFF_CENTRE])
+def test_noise_only_is_untested(seed, target_xy):
+    res = _run(make_tpf_cubes(on="none", seed=seed, target_xy=target_xy))
     assert res["status"].startswith("TEST EDİLEMEDİ")
     assert res["offset_arcsec"] is None and res["z"] is None and res["quarters_used"] == 0
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_very_shallow_transit_is_untested(seed):
+    res = _run(make_tpf_cubes(on="target", depth_total=1e-6, seed=seed))
+    assert res["status"].startswith("TEST EDİLEMEDİ")
+
+
+def test_no_in_transit_coverage_is_untested():
+    cubes = make_tpf_cubes(on="target", depth_total=1e-3, baseline=1.0)
+    cubes = [cubes[0], cubes[2], cubes[3]]  # 1 günlük küpler; geçişler (t=1.3, 4.3) yalnızca 2. küpte
+    assert _run(cubes)["status"].startswith("TEST EDİLEMEDİ")
     assert _run([])["status"].startswith("TEST EDİLEMEDİ")
-
-
-@pytest.mark.parametrize("seed", range(4))
-def test_very_shallow_transit_is_not_flagged(seed):
-    res = _run(make_tpf_cubes(on="target", depth_total=1e-7, seed=seed))
-    assert not res["status"].startswith("ŞÜPHELİ")
 
 
 def test_rotating_offsets_do_not_cancel():
     # Komşu her çeyrekte farklı yönde: işaretli (vektörel) ortalama sıfıra yaklaşır, büyüklük ortalaması yaklaşmaz
     cubes = make_tpf_cubes(on="neighbor", depth_total=1e-3)
     singles = [_run([c])["offset_arcsec"] for c in cubes]
-    assert all(s > 6.0 for s in singles)
+    assert all(s > 3.0 for s in singles)
     res = _run(cubes)
-    assert res["offset_arcsec"] > 6.0
+    assert res["offset_arcsec"] > 3.0
     assert res["status"].startswith("ŞÜPHELİ")
 
 
 def test_tess_uses_tess_scale():
+    kep = _run(make_tpf_cubes(on="neighbor", depth_total=1e-3))
     res = _run(make_tpf_cubes(on="neighbor", depth_total=1e-3), mission="TESS")
-    assert res["offset_arcsec"] == pytest.approx(2.0 * 21.0, rel=0.2)
+    assert res["offset_arcsec"] == pytest.approx(kep["offset_arcsec"] * 21.0 / 3.98, rel=1e-3)
     assert res["status"].startswith("ŞÜPHELİ")
 
 
@@ -78,6 +91,25 @@ def test_nan_pixels_and_frames_are_tolerated():
         c["time"][::97] = np.nan
     res = _run(cubes)
     assert res["status"].startswith("ŞÜPHELİ")
+
+
+@pytest.mark.parametrize("offset, z, n, expected", [
+    (None, None, 0, "TEST EDİLEMEDİ"),
+    (9.0, 50.0, 0, "TEST EDİLEMEDİ"),
+    (1.5, 50.0, 4, "TEMİZ"),     # sınır: offset > 1.5 olmalı
+    (1.51, 50.0, 4, "ŞÜPHELİ"),
+    (3.0, 5.0, 4, "TEMİZ"),      # sınır: z > 5 olmalı
+    (3.0, 5.01, 4, "ŞÜPHELİ"),
+    (0.4, 80.0, 4, "TEMİZ"),
+])
+def test_diff_image_verdict_kepler_bounds(offset, z, n, expected):
+    assert ta.diff_image_verdict(offset, z, n, "Kepler").startswith(expected)
+
+
+def test_diff_image_verdict_tess_limit():
+    lim = 1.5 * 21.0 / 3.98
+    assert ta.diff_image_verdict(lim, 50.0, 2, "TESS").startswith("TEMİZ")
+    assert ta.diff_image_verdict(lim + 0.01, 50.0, 2, "TESS").startswith("ŞÜPHELİ")
 
 
 # ---------- analyze_segments entegrasyonu ----------
@@ -112,6 +144,7 @@ def test_provider_untested_keeps_light_curve_centroid():
     assert res["centroid_status"].startswith("TEMİZ")  # ışık eğrisi sonucu korunur
     assert res["centroid_method"] == "light_curve"
     assert res["centroid_offset_arcsec"] is None and res["centroid_z"] is None
+    assert res["centroid_error"] is None
     # JSONL için yeni alanlar
     assert res["t0"] == pytest.approx(1.3, abs=0.01)
     assert res["a_rs"] > 1 and res["a_rs_prior"] > 1
@@ -127,6 +160,14 @@ def test_provider_exception_does_not_crash_analysis():
     assert res["detected"]
     assert res["centroid_status"].startswith("TEMİZ")
     assert res["centroid_method"] == "light_curve"
+    assert "MAST zaman aşımı" in res["centroid_error"] and "RuntimeError" in res["centroid_error"]
+
+
+def test_provider_result_without_status_counts_as_untested():
+    res = ta.analyze_segments([_hj()], "Kepler", "SYN", dict(SUN), fast=True,
+                              centroid_provider=lambda period, t0, duration: {"offset_arcsec": 9.0})
+    assert res["centroid_status"].startswith("TEMİZ")
+    assert res["centroid_method"] == "light_curve" and res["centroid_error"] is None
 
 
 # ---------- load_tpf_cubes (sahte lightkurve, ağ yok) ----------

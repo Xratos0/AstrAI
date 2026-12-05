@@ -67,16 +67,18 @@ NEIGHBOR_DIRECTIONS = ((1, 0), (0, 1), (-1, 0), (0, -1))  # Kepler dönüşü: k
 
 
 def make_tpf_cubes(on="target", depth_total=1e-3, period=3.0, t0=1.3, dur_hours=3.0, baseline=90.0,
-                   noise=1.0, seed=0, size=11, target_flux=1e5, neighbor_flux=2e4, neighbor_sep=2.0, sigma_px=1.0):
+                   noise=1.0, seed=0, size=11, target_flux=1e5, neighbor_flux=2e4, neighbor_sep=2.0, sigma_px=1.0,
+                   target_xy=None):
     """Fark görüntüsü testi için sentetik piksel küpleri (çeyrek başına bir küp).
 
-    Hedef (5,5)'te; komşu yıldız hedeften neighbor_sep piksel uzakta ve yönü küpten küpe döner.
-    on="target": geçiş hedefte; on="neighbor": tutulma komşuda (arka plan örten çift).
+    Hedef target_xy'de (varsayılan pul merkezi (5,5); merkez dışı kırpma için örn. (1.5, 2.0));
+    komşu yıldız hedeften neighbor_sep piksel uzakta ve yönü küpten küpe döner.
+    on="target": geçiş hedefte; on="neighbor": tutulma komşuda (arka plan örten çift); on="none": geçiş yok.
     depth_total: diyaframdaki toplam akıda görülen kesirsel düşüş.
     """
     rng = np.random.default_rng(seed)
     yy, xx = np.indices((size, size)).astype(float)
-    c = (size - 1) / 2.0
+    cx, cy = target_xy if target_xy is not None else ((size - 1) / 2.0, (size - 1) / 2.0)
 
     def psf(x0, y0, flux):
         return flux * np.exp(-((xx - x0) ** 2 + (yy - y0) ** 2) / (2 * sigma_px ** 2)) / (2 * np.pi * sigma_px ** 2)
@@ -88,12 +90,12 @@ def make_tpf_cubes(on="target", depth_total=1e-3, period=3.0, t0=1.3, dur_hours=
         t = np.arange(0.0, baseline, CADENCE_DAYS) + q * baseline
         ph = ((t - t0 + 0.5 * period) % period) - 0.5 * period
         in_tr = (np.abs(ph) < dur / 2)[:, None, None]
-        target = psf(c, c, target_flux)[None]
-        neighbor = psf(c + neighbor_sep * dx, c + neighbor_sep * dy, neighbor_flux)[None]
+        target = psf(cx, cy, target_flux)[None]
+        neighbor = psf(cx + neighbor_sep * dx, cy + neighbor_sep * dy, neighbor_flux)[None]
         if on == "target":
             target = target * (1.0 - in_tr * depth_total * total / target_flux)
-        else:
+        elif on == "neighbor":
             neighbor = neighbor * (1.0 - in_tr * depth_total * total / neighbor_flux)
         flux = target + neighbor + rng.normal(0.0, noise, (t.size, size, size))
-        cubes.append({"time": t, "flux": flux.astype(np.float32), "target_xy": (c, c)})
+        cubes.append({"time": t, "flux": flux.astype(np.float32), "target_xy": (cx, cy)})
     return cubes

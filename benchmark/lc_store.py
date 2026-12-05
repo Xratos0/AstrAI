@@ -1,17 +1,13 @@
 """Akış modu: ham MAST indirmesini hemen siler; yalnızca dev yarısı sıkıştırılmış dizi olarak önbelleğe alınır."""
-import gc
 import os
-import shutil
 import tempfile
-import time
-import warnings
 from pathlib import Path
 
 import lightkurve as lk
 import numpy as np
 from astropy.utils.masked import Masked
 
-from transit_analyzer import fetch_light_curves
+from transit_analyzer import fetch_light_curves, remove_dir
 
 CACHE_VERSION = 1
 RMTREE_RETRIES = 5
@@ -93,22 +89,6 @@ def _load(path: Path):
         return {k: z[k] for k in z.files}
 
 
-def _remove_tree(path):
-    """Ham indirme klasörünü siler; Windows'ta açık tutamaçlar için yeniden dener, olmazsa uyarır."""
-    err = None
-    for attempt in range(RMTREE_RETRIES):
-        try:
-            shutil.rmtree(path)
-            return
-        except FileNotFoundError:
-            return
-        except OSError as e:
-            err = e
-            gc.collect()
-            time.sleep(RMTREE_WAIT)
-    warnings.warn(f"Ham indirme klasörü silinemedi, elle silin: {path} ({err})")
-
-
 def get_segments(kepid: int, cache_dir: Path | None):
     """(segmentler, misyon). Önbellek varsa oradan; yoksa geçici klasöre indirir ve klasörü her durumda siler.
 
@@ -130,4 +110,4 @@ def get_segments(kepid: int, cache_dir: Path | None):
         # önbellek yazıldıktan sonra yeniden yüklenmiş biçimle birebir aynı olsun
         return _unpack(data)
     finally:
-        _remove_tree(tmp)
+        remove_dir(tmp, retries=RMTREE_RETRIES, wait=RMTREE_WAIT)

@@ -813,29 +813,62 @@ def centroid_test(segments, period, t0, duration, mission):
             "segments_used": len(d_cols)}
 
 
-# Fark görüntüsü (difference image) centroid testi — Kepler DV yöntemi.
-# Eşikler tur 1'de dev bölümünde kalibre edildi; değiştirmeden önce benchmark/dev_log.md'ye bakın.
+# Fark görüntüsü (difference image) centroid testi — Kepler DV yöntemi (Bryson ve ark. 2013):
+# fark görüntüsünün ağırlık merkezi, aynı penceredeki geçiş dışı görüntünün ağırlık merkezine göre ölçülür.
+# Eşikler tur 1 düzeltmesinde dev bölümünün fark görüntüleri üzerinde çevrimdışı kalibre edildi.
 PSF_ARCSEC = {"Kepler": 4.0, "TESS": 21.0}
-DIFF_IMAGE_OFFSET_LIMIT = {"Kepler": 2.5, "TESS": 2.5 * 21.0 / 3.98}
-DIFF_IMAGE_MIN_SNR = 3.0
+DIFF_IMAGE_OFFSET_LIMIT = {"Kepler": 1.5, "TESS": 1.5 * 21.0 / 3.98}
+DIFF_IMAGE_WINDOW_HALF = 2       # 5×5 pencere
+DIFF_IMAGE_MIN_SNR = 5.0         # pencere SNR kapısı
 DIFF_IMAGE_Z_LIMIT = 5.0
 
 
-def difference_image_test(cubes, period, t0, duration, mission):
-    """Geçiş dışı − geçiş içi fark görüntüsünün ağırlık merkezini hedefin katalog konumuyla karşılaştırır.
+def _window_sum(a, h):
+    """Her piksel etrafındaki (2h+1)×(2h+1) pencerenin toplamı (kenarda kırpılır); integral görüntü ile."""
+    ny, nx = a.shape
+    c = np.zeros((ny + 1, nx + 1))
+    c[1:, 1:] = np.cumsum(np.cumsum(a, axis=0), axis=1)
+    y0, y1 = np.clip(np.arange(ny) - h, 0, ny), np.clip(np.arange(ny) + h + 1, 0, ny)
+    x0, x1 = np.clip(np.arange(nx) - h, 0, nx), np.clip(np.arange(nx) + h + 1, 0, nx)
+    return c[np.ix_(y1, x1)] - c[np.ix_(y0, x1)] - c[np.ix_(y1, x0)] + c[np.ix_(y0, x0)]
 
-    cubes: [{"time": (n,), "flux": (n, ny, nx), "target_xy": (x, y) piksel}] (çeyrek/sektör başına bir küp).
-    Ofset her küpte ayrı ölçülür (piksel eksenleri çeyrekten çeyreğe döner), büyüklükler snr² ağırlığıyla
-    birleştirilir; işaretli ortalama alınmaz.
+
+def _window_centroid(img, ys, xs):
+    """Pencere içinde clip(img, 0) ağırlıklı ağırlık merkezi (NaN -> 0); ağırlık yoksa None."""
+    w = np.clip(np.nan_to_num(img[ys, xs], nan=0.0, posinf=0.0, neginf=0.0), 0.0, None)
+    total = float(w.sum())
+    if total <= 0:
+        return None
+    yy, xx = np.mgrid[ys, xs]
+    return float(np.sum(w * xx) / total), float(np.sum(w * yy) / total)
+
+
+def diff_image_verdict(offset_arcsec, z, quarters_used, mission):
+    """Fark görüntüsü kararı (saf fonksiyon): TEST EDİLEMEDİ | ŞÜPHELİ | TEMİZ."""
+    if not quarters_used or offset_arcsec is None or z is None:
+        return f"{UNTESTED} (Fark görüntüsü: pencere SNR ≥ {DIFF_IMAGE_MIN_SNR:.0f} olan çeyrek/sektör yok)"
+    limit = DIFF_IMAGE_OFFSET_LIMIT.get(mission, DIFF_IMAGE_OFFSET_LIMIT["TESS"])
+    label = f"Fark görüntüsü ofseti: {offset_arcsec:.2f}\" [{z:.1f}σ, {quarters_used} çeyrek/sektör]"
+    if offset_arcsec > limit and z > DIFF_IMAGE_Z_LIMIT:
+        return f"ŞÜPHELİ ({label} - Kaynak hedef yıldız değil, arka plan örten çift riski)"
+    return f"TEMİZ ({label} - Hedef Yıldız Üzerinde)"
+
+
+def difference_image_test(cubes, period, t0, duration, mission):
+    """Geçiş dışı − geçiş içi fark görüntüsünün ağırlık merkezini geçiş dışı görüntününkiyle karşılaştırır.
+
+    cubes: [{"time": (n,), "flux": (n, ny, nx), "target_xy": (x, y)}] (çeyrek/sektör başına bir küp;
+    target_xy karar için kullanılmaz). Her küpte en yüksek pencere-SNR'lı 5×5 bölge seçilir; ofset o pencerede
+    fark ve geçiş dışı ağırlık merkezleri arasındadır. Küp ofsetlerinin büyüklükleri snr² ağırlığıyla birleştirilir
+    (piksel eksenleri çeyrekten çeyreğe döndüğü için işaretli ortalama alınmaz).
     """
     plate_scale = PLATE_SCALE_ARCSEC.get(mission, 21.0)
     psf_arcsec = PSF_ARCSEC.get(mission, 21.0)
-    limit = DIFF_IMAGE_OFFSET_LIMIT.get(mission, DIFF_IMAGE_OFFSET_LIMIT["TESS"])
+    h = DIFF_IMAGE_WINDOW_HALF
     offsets, weights = [], []
     for cube in cubes or []:
         t = np.asarray(cube["time"], dtype=float)
         flux = np.asarray(cube["flux"], dtype=float)
-        tx, ty = (float(v) for v in cube["target_xy"])
         ph = ((t - t0 + period / 2.0) % period) - period / 2.0
         i_in = np.abs(ph) < 0.4 * duration
         i_out = (np.abs(ph) > 0.75 * duration) & (np.abs(ph) < 2.0 * duration)
@@ -844,35 +877,33 @@ def difference_image_test(cubes, period, t0, duration, mission):
             continue
         with warnings.catch_warnings(), np.errstate(invalid="ignore", divide="ignore"):
             warnings.simplefilter("ignore", RuntimeWarning)  # tamamı NaN pikseller
-            diff = np.nanmedian(flux[i_out], axis=0) - np.nanmedian(flux[i_in], axis=0)
+            oot = np.nanmedian(flux[i_out], axis=0)
+            diff = oot - np.nanmedian(flux[i_in], axis=0)
             noise = np.nanstd(flux[i_out], axis=0) * np.sqrt(1.0 / n_in + 1.0 / n_out)
-        ok_noise = np.isfinite(diff) & np.isfinite(noise) & (noise > 0)
-        if not np.any(ok_noise):
+        ok = np.isfinite(noise)
+        num = _window_sum(np.where(ok, np.nan_to_num(diff, nan=0.0, posinf=0.0, neginf=0.0), 0.0), h)
+        den = np.sqrt(_window_sum(np.where(ok, noise, 0.0) ** 2, h))
+        snr = np.full(num.shape, -np.inf)
+        np.divide(num, den, out=snr, where=den > 0)
+        py, px = np.unravel_index(int(np.argmax(snr)), snr.shape)
+        snr_q = float(snr[py, px])
+        if not np.isfinite(snr_q) or snr_q < DIFF_IMAGE_MIN_SNR:
+            continue  # ölçülemedi
+        ys = slice(max(0, py - h), min(diff.shape[0], py + h + 1))
+        xs = slice(max(0, px - h), min(diff.shape[1], px + h + 1))
+        c_diff, c_oot = _window_centroid(diff, ys, xs), _window_centroid(oot, ys, xs)
+        if c_diff is None or c_oot is None:
             continue
-        snr_q = float(np.max(diff[ok_noise] / noise[ok_noise]))
-        pos = np.isfinite(diff) & (diff > 0)
-        w = diff[pos]
-        if not np.isfinite(snr_q) or snr_q < DIFF_IMAGE_MIN_SNR or w.sum() <= 0:
-            continue
-        yy, xx = np.indices(diff.shape)
-        cx = float(np.sum(w * xx[pos]) / w.sum())
-        cy = float(np.sum(w * yy[pos]) / w.sum())
-        offsets.append(float(np.hypot(cx - tx, cy - ty)) * plate_scale)
+        offsets.append(float(np.hypot(c_diff[0] - c_oot[0], c_diff[1] - c_oot[1])) * plate_scale)
         weights.append(snr_q ** 2)
 
     if not offsets:
-        return {"status": f"{UNTESTED} (Fark görüntüsü: SNR ≥ {DIFF_IMAGE_MIN_SNR:.0f} olan çeyrek/sektör yok)",
-                "offset_arcsec": None, "z": None, "quarters_used": 0, "method": "difference_image"}
+        return {"status": diff_image_verdict(None, None, 0, mission), "offset_arcsec": None, "z": None,
+                "quarters_used": 0, "method": "difference_image"}
     w = np.asarray(weights)
-    off = float(np.sum(w * np.asarray(offsets)) / np.sum(w))
-    err = psf_arcsec / float(np.sqrt(np.sum(w)))
-    z = off / err
-    label = f"Fark görüntüsü ofseti: {off:.2f}\" [{z:.1f}σ, {len(offsets)} çeyrek/sektör]"
-    if off > limit and z > DIFF_IMAGE_Z_LIMIT:
-        status = f"ŞÜPHELİ ({label} - Kaynak hedef yıldız değil, arka plan örten çift riski)"
-    else:
-        status = f"TEMİZ ({label} - Hedef Yıldız Üzerinde)"
-    return {"status": status, "offset_arcsec": round(off, 3), "z": round(z, 2),
+    off_raw = float(np.sum(w * np.asarray(offsets)) / np.sum(w))
+    off, z = round(off_raw, 3), round(off_raw / (psf_arcsec / float(np.sqrt(np.sum(w)))), 2)
+    return {"status": diff_image_verdict(off, z, len(offsets), mission), "offset_arcsec": off, "z": z,
             "quarters_used": len(offsets), "method": "difference_image"}
 
 
@@ -886,8 +917,10 @@ def _plain_array(x, dtype):
     return out
 
 
-def _remove_dir(path, retries=5, wait=0.2):
-    """İndirme klasörünü siler; Windows'ta açık tutamaçlar için yeniden dener, olmazsa uyarır."""
+def remove_dir(path, retries=5, wait=0.2):
+    """Geçici indirme klasörünü siler; Windows'ta açık tutamaçlar için yeniden dener, olmazsa uyarır (çökmez).
+
+    Paylaşılan yardımcı: benchmark.lc_store ve benchmark.runner da bunu kullanır."""
     err = None
     for _ in range(retries):
         try:
@@ -899,7 +932,7 @@ def _remove_dir(path, retries=5, wait=0.2):
             err = e
             gc.collect()
             time.sleep(wait)
-    _say(f"[!] Geçici piksel klasörü silinemedi, elle silin: {path} ({err})")
+    warnings.warn(f"Geçici indirme klasörü silinemedi, elle silin: {path} ({err})")
 
 
 def _sequence_numbers(search):
@@ -978,7 +1011,7 @@ def load_tpf_cubes(target, mission, download_dir=None, max_seasons=4):
                         sys.stderr = _restore(saved_err, sys.__stderr__)
                     if tpf is not None:
                         break
-                    _remove_dir(sub)  # yarım/bozuk dosya yeniden okunmasın
+                    remove_dir(sub)  # yarım/bozuk dosya yeniden okunmasın
                 if tpf is None:
                     raise RuntimeError(f"HATA: '{target}' piksel dosyası #{seq} indirilemedi ({err}).")
                 try:
@@ -988,10 +1021,10 @@ def load_tpf_cubes(target, mission, download_dir=None, max_seasons=4):
                     if hdu is not None and hasattr(hdu, "close"):
                         hdu.close()
                     del tpf, hdu
-                    _remove_dir(sub)
+                    remove_dir(sub)
     finally:
         if own_dir:
-            _remove_dir(root)
+            remove_dir(root)
     _say(f"-> {mission}: fark görüntüsü için {len(cubes)} piksel küpü hazırlandı.")
     return cubes
 
@@ -1109,22 +1142,25 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     print("[4/8] 2D Piksel Ağırlık Merkezi (Centroid) astrometrik kayma analizi...")
     centroid = centroid_test(segments, best_period, transit_time, transit_duration, mission_name)
     centroid_status = centroid["status"]
-    centroid_method, centroid_offset, centroid_z = "light_curve", None, None
+    centroid_method, centroid_offset, centroid_z, centroid_error = "light_curve", None, None, None
     if centroid_provider is not None:
         print("[4b/8] Fark görüntüsü (difference image) centroid testi...")
         try:
-            diff_img = centroid_provider(best_period, transit_time, transit_duration)
+            diff_img = centroid_provider(best_period, transit_time, transit_duration) or {}
         except Exception as err:
-            _say(f"[!] Fark görüntüsü testi yapılamadı ({err}); ışık eğrisi centroid sonucu kullanılıyor.")
-            diff_img = None
-        if diff_img and not str(diff_img.get("status", "")).startswith(UNTESTED):
-            centroid_status = diff_img["status"]
+            centroid_error = f"{type(err).__name__}: {err}"[:300]
+            _say(f"[!] Fark görüntüsü testi yapılamadı ({centroid_error}); ışık eğrisi centroid sonucu kullanılıyor.")
+            diff_img = {}
+        di_status = diff_img.get("status")
+        if di_status and not str(di_status).startswith(UNTESTED):
+            centroid_status = str(di_status)
             centroid_method = diff_img.get("method", "difference_image")
             centroid_offset, centroid_z = diff_img.get("offset_arcsec"), diff_img.get("z")
             _say(f"-> {centroid_status}")
-        elif diff_img:
-            # TEST EDİLEMEDİ ışık eğrisi sonucunu ezmez (vetting'in ADAY kısıtı boşuna tetiklenmesin)
-            _say(f"-> {diff_img.get('status')}; ışık eğrisi centroid sonucu korunuyor.")
+        elif centroid_error is None:
+            # TEST EDİLEMEDİ (ya da durumsuz sonuç) ışık eğrisi sonucunu ezmez:
+            # vetting'in ADAY kısıtı boşuna tetiklenmesin
+            _say(f"-> {di_status or UNTESTED}; ışık eğrisi centroid sonucu korunuyor.")
 
     # 5. Tek-Çift Derinlik Testi
     print("[5/8] NASA Standardı: Tek-Çift Transit Derinlik Testi (Odd-Even Test)...")
@@ -1274,6 +1310,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         "centroid_offset_arcsec": centroid_offset,
         "centroid_z": centroid_z,
         "centroid_method": centroid_method,
+        "centroid_error": centroid_error,
         "t0": round(float(transit_time + fit_t0), 5),
         "a_rs": round(float(fit["a_rs"]), 3) if fit.get("a_rs") is not None else None,
         "a_rs_prior": round(float(fit["a_rs_prior"]), 3) if fit.get("a_rs_prior") is not None else None,
