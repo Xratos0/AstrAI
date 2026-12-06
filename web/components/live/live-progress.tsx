@@ -71,6 +71,7 @@ export function LiveProgress({ jobId }: { jobId: string }) {
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const stopped = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
   // The polling effect must depend on the job id only, so the router is read through a ref.
   const routerRef = useRef(router);
@@ -89,7 +90,7 @@ export function LiveProgress({ jobId }: { jobId: string }) {
     let failures = 0;
     const finish = () => {
       stopped.current = true;
-      clearInterval(timer);
+      clearInterval(timerRef.current);
     };
     const poll = async () => {
       if (inFlight || stopped.current) return;
@@ -117,11 +118,11 @@ export function LiveProgress({ jobId }: { jobId: string }) {
         inFlight = false;
       }
     };
-    const timer = setInterval(() => void poll(), POLL_MS);
+    timerRef.current = setInterval(() => void poll(), POLL_MS);
     void poll();
     return () => {
       stopped.current = true;
-      clearInterval(timer);
+      clearInterval(timerRef.current);
     };
   }, [jobId, apply]);
 
@@ -138,8 +139,18 @@ export function LiveProgress({ jobId }: { jobId: string }) {
     setCancelling(true);
     try {
       const job = await cancelLive(jobId);
-      if (job) apply(job);
-      else setView({ kind: "untracked" });
+      if (job) {
+        // A poll already in flight may still answer "running": stop polling so it is dropped.
+        if (job.state !== "running") {
+          stopped.current = true;
+          clearInterval(timerRef.current);
+        }
+        apply(job);
+      } else {
+        stopped.current = true;
+        clearInterval(timerRef.current);
+        setView({ kind: "untracked" });
+      }
     } catch {
       setActionError(t.cancelFailed);
     } finally {

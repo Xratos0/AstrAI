@@ -172,6 +172,23 @@ describe("LiveProgress", () => {
     expect(screen.getByText("Analysis cancelled.")).toBeInTheDocument();
   });
 
+  it("ignores a poll answer that arrives after a successful cancel", async () => {
+    let late!: (j: LiveJob) => void;
+    getLiveJob.mockResolvedValueOnce(job()).mockReturnValueOnce(new Promise<LiveJob>((r) => (late = r))).mockResolvedValue(job());
+    cancelLive.mockResolvedValue(job({ state: "cancelled", error_code: "cancelled" }));
+    await mount();
+    await advance(1000); // second poll is now in flight
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    expect(screen.getByText("Analysis cancelled.")).toBeInTheDocument();
+    await act(async () => late(job()));
+    expect(screen.getByText("Analysis cancelled.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await advance(5000);
+    expect(getLiveJob).toHaveBeenCalledTimes(2);
+  });
+
   it("shows the cancelled state with a link back to the targets", async () => {
     getLiveJob.mockResolvedValue(job({ state: "cancelled", error_code: "cancelled" }));
     await mount();
