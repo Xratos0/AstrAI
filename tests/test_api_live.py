@@ -148,3 +148,56 @@ def test_main_stays_light():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        cwd=Path(__file__).resolve().parents[1])
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_lazy_jobs_single_instance_under_concurrency(tmp_path, monkeypatch):
+    import threading
+    import api.main as m
+    built = []
+    real = m.LiveJobs
+
+    def slow(*a, **kw):
+        time.sleep(0.2)  # yarış penceresini genişlet
+        j = real(*a, command=_fake("sleep"), **{k: v for k, v in kw.items() if k != "command"})
+        built.append(j)
+        return j
+
+    monkeypatch.setattr(m, "LiveJobs", slow)
+    client = TestClient(create_app(tmp_path / "demo", tmp_path / "live"))
+    codes = []
+
+    def go(i):
+        codes.append(client.post("/api/live", json={"target": f"Kepler {i}"}).status_code)
+
+    ts = [threading.Thread(target=go, args=(i,)) for i in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    try:
+        assert len(built) == 1
+        assert sorted(codes) == [202, 409, 409, 409, 409]
+    finally:
+        if built and built[0]._current:
+            built[0].cancel(built[0]._current)
+
+
+def test_malformed_package_does_not_break_listing(env):
+    client, live, _ = env("ok")
+    for name, pkg in (("live-good", _package("Good", "2026-01-01T00:00:00Z")),
+                      ("live-badgen", _package("Bad", 12345)),
+                      ("live-badtarget", {"meta": {"target": ["x"], "generated_at": "2026-01-01"}}),
+                      ("live-nometa", {"x": 1})):
+        (live / name).mkdir(parents=True)
+        (live / name / "package.json").write_text(json.dumps(pkg), encoding="utf-8")
+    r = client.get("/api/targets")
+    assert r.status_code == 200
+    assert [i["slug"] for i in r.json() if i["source"] == "live"] == ["live-good"]
+
+
+def test_start_oserror_is_500_internal(tmp_path):
+    def boom(target, slug, events):
+        return [str(tmp_path / "yok-boyle-bir-program")]
+    jobs = LiveJobs(tmp_path / "live", tmp_path / "events", command=boom)
+    client = TestClient(create_app(tmp_path / "demo", tmp_path / "live", jobs))
+    r = client.post("/api/live", json={"target": "Kepler 5"})
+    assert r.status_code == 500
+    assert r.json() == {"detail": "internal"}

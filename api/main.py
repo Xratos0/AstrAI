@@ -4,6 +4,7 @@ Bilerek hafif: bilim modüllerini içe aktarmaz, yalnızca JSON okur ve PDF/TeX 
 """
 import json
 import re
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -36,9 +37,14 @@ def create_app(demo_root: Path | None = None, live_root: Path | None = None,
     live = live.resolve()
     holder = {"jobs": jobs}  # LiveJobs ilk canlı istekte kurulur (açılışta dizin oluşturmasın)
 
+    jobs_lock = threading.Lock()
+
     def _jobs() -> LiveJobs:
+        # çift kurulum yarışı: kilit içinde yeniden denetlenir
         if holder["jobs"] is None:
-            holder["jobs"] = LiveJobs(live, live / ".jobs")
+            with jobs_lock:
+                if holder["jobs"] is None:
+                    holder["jobs"] = LiveJobs(live, live / ".jobs")
         return holder["jobs"]
 
     def _unknown_job():
@@ -87,16 +93,25 @@ def create_app(demo_root: Path | None = None, live_root: Path | None = None,
             if d.name.startswith(".") or not (_SLUG_RE.fullmatch(d.name) and d.name.startswith("live-")):
                 continue
             try:
+                if not d.resolve().is_relative_to(live):  # sembolik bağ: ayrıntı uç noktasıyla tutarlı
+                    continue
+            except OSError:
+                continue
+            try:
                 pkg = json.loads((d / "package.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
             meta = pkg.get("meta") if isinstance(pkg, dict) else None
             if not isinstance(meta, dict):
                 continue
-            items.append({"slug": d.name, "target": meta.get("target"), "mission": meta.get("mission"),
+            target, gen, mission = meta.get("target"), meta.get("generated_at"), meta.get("mission")
+            # bozuk tek paket listeyi düşürmesin: beklenen alanlar metin değilse atla
+            if not isinstance(target, str) or not isinstance(gen, str)                     or not (mission is None or isinstance(mission, str)):
+                continue
+            items.append({"slug": d.name, "target": target, "mission": mission,
                           "role": None, "source": "live", "status_code": "ok",
-                          "generated_at": meta.get("generated_at")})
-        items.sort(key=lambda e: e["generated_at"] or "", reverse=True)
+                          "generated_at": gen})
+        items.sort(key=lambda e: e["generated_at"], reverse=True)
         return items
 
     @app.get("/api/health")
@@ -118,6 +133,9 @@ def create_app(demo_root: Path | None = None, live_root: Path | None = None,
             summary = _jobs().start(name, slug)
         except BusyError as exc:
             return JSONResponse(status_code=409, content={"detail": "busy", "job_id": exc.job_id})
+        except OSError:
+            # süreç başlatılamadı: izsiz 500
+            return JSONResponse(status_code=500, content={"detail": "internal"})
         return {"job_id": summary["job_id"], "slug": slug}
 
     @app.get("/api/live/{job_id}")
