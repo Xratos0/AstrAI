@@ -34,10 +34,10 @@ function baseUrl(): string {
 const GATEWAY_DOWN = new Set([502, 503, 504]);
 
 /** Resolves to null on 404 so callers can render "not found" instead of an error. */
-async function request<T>(path: string): Promise<T | null> {
+async function request<T>(path: string, signal?: AbortSignal): Promise<T | null> {
   let res: Response;
   try {
-    res = await fetch(`${baseUrl()}${path}`, { cache: "no-store" });
+    res = await fetch(`${baseUrl()}${path}`, { cache: "no-store", signal });
   } catch (err) {
     throw new ApiUnavailableError(err);
   }
@@ -66,12 +66,22 @@ export function getBenchmark(): Promise<BenchmarkSummary | null> {
   return request<BenchmarkSummary>("/api/benchmark");
 }
 
-/** Health never throws: null means the API is not reachable. */
+/** The header waits at most this long for /api/health before rendering without the demo badge. */
+export const HEALTH_TIMEOUT_MS = 1500;
+
+/**
+ * Health never throws: null means the API is not reachable or did not answer (body included) within
+ * HEALTH_TIMEOUT_MS, so a hung API cannot hold up every page render.
+ */
 export async function getHealth(): Promise<Health | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException("health check timed out", "TimeoutError")), HEALTH_TIMEOUT_MS);
   try {
-    return await request<Health>("/api/health");
+    return await request<Health>("/api/health", controller.signal);
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

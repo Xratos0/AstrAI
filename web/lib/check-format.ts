@@ -71,8 +71,8 @@ export function formatCheckValue(check: Check): string | null {
     case "odd_even":
     case "secondary":
       return formatSigma(v);
-    case "snr":
-      return `${fixed(v, 1)}σ`;
+    case "snr": // a plain ratio, shown the same way as in the header and the parameters table
+      return fixed(v, 1);
     case "radius":
       return formatREarth(v);
     case "a_rs":
@@ -141,7 +141,7 @@ function limitText(check: Check, words: LimitWords, centroidMethod: Centroid["me
     case "a_rs":
       return `≥ ${plain(t)}`;
     case "snr":
-      return `≥ ${plain(t)}σ`;
+      return `≥ ${plain(t)}`;
     case "ml_prob":
       return `≥ ${plain(t)}%`;
     default:
@@ -149,12 +149,28 @@ function limitText(check: Check, words: LimitWords, centroidMethod: Centroid["me
   }
 }
 
+export type SecondaryNote = { kind: "shallow"; pct: string } | { kind: "noDip" };
+
+/**
+ * What a passed secondary-eclipse value means when the bare number could mislead. The check fails only when
+ * the eclipse is both significant (>= threshold[0] sigma) and deep (>= threshold[1] of the primary), so a pass
+ * at or above the sigma limit means the eclipse was significant but shallow. A negative value is a brightening
+ * at phase 0.5, not a dip.
+ */
+export function secondaryNote(check: Check): SecondaryNote | null {
+  if (check.code !== "secondary" || check.result !== "pass" || !finite(check.value)) return null;
+  if (check.value < 0) return { kind: "noDip" };
+  const t = check.threshold;
+  if (Array.isArray(t) && check.value >= t[0]) return { kind: "shallow", pct: plain(t[1] * 100) };
+  return null;
+}
+
 /** A bare limit for sentences ("10σ", "50%"). */
 export function formatBareLimit(check: Check): string | null {
   const t = check.threshold;
   if (typeof t !== "number") return null;
   if (check.code === "ml_prob") return `${plain(t)}%`;
-  if (check.code === "snr" || check.code === "odd_even") return `${plain(t)}σ`;
+  if (check.code === "odd_even") return `${plain(t)}σ`;
   if (check.code === "centroid") return `${plain(t)}″`;
   return plain(t);
 }

@@ -3,6 +3,16 @@ import type { ChartColors } from "./uplot-chart";
 
 const LABEL_SIZE = 18;
 
+/**
+ * Live legend readout that stays empty until the cursor is on a data index, so before any hover the legend is a
+ * plain key of series names (uPlot would print "--"). Also empty where this series has no point at the hovered x.
+ * Decimal point is always ".", as everywhere else on the page.
+ */
+export function legendValue(format: (v: number) => string) {
+  return (_u: uPlot, v: number | null, _seriesIdx: number, dataIdx: number | null): string =>
+    dataIdx == null || v == null || !Number.isFinite(v) ? "" : format(v);
+}
+
 /** Thin axes, quiet grid, tabular figures from the mono face. */
 export function axis(colors: ChartColors, label: string, side: "x" | "y"): uPlot.Axis {
   const font = `11px ${colors.font}`;

@@ -128,6 +128,18 @@ export const CHECK_COPY: Record<CheckCode, Record<Lang, CheckText>> = {
   },
 };
 
+/** Qualifiers for a passed secondary-eclipse value (check-format secondaryNote). {pct} is the depth limit. */
+export const SECONDARY_NOTE: Record<Lang, { shallow: string; noDip: string }> = {
+  en: {
+    shallow: "Significant, but shallower than {pct}% of the transit depth",
+    noDip: "No dip at phase 0.5",
+  },
+  tr: {
+    shallow: "Anlamlı, ancak geçiş derinliğinin %{pct}'undan sığ",
+    noDip: "Faz 0.5'te düşüş yok",
+  },
+};
+
 /** Name of the centroid check when the pipeline measured an in-transit shift (no difference image). */
 export const CENTROID_SHIFT_NAME: Record<Lang, string> = {
   en: "Centroid shift",

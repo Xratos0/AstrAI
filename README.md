@@ -102,11 +102,11 @@ docker compose up --build -d
 
 ## Web arayüzü
 
-Web arayüzü, gerçek analizlerin kaydedilmiş bir demosudur: altı hedefin ışık eğrisi, yanlış pozitif kontrolleri, uyum parametreleri ve 200 hedefli kör ölçüt sonuçları `demo/` altındaki kayıtlı paketlerden okunur. Çalıştırmak için API anahtarı gerekmez.
+Web arayüzü, gerçek analizlerin kaydedilmiş bir demosudur: altı hedefin ışık eğrisi, sahte pozitif testleri, uydurulan parametreleri ve 200 hedefli kör ölçüt sonuçları `demo/` altındaki kayıtlı paketlerden okunur. Çalıştırmak için API anahtarı gerekmez.
 
 ![Kepler-22 analizi](docs/images/web-analysis-kepler22.png)
 
-![KOI-1811 analizi: merkez kayması kontrolü](docs/images/web-analysis-koi1811.png)
+![KOI-1811 analizi: centroid ofseti testinin belirlediği sahte pozitif şüphesi](docs/images/web-analysis-koi1811.png)
 
 ![Ölçüt sonuçları sayfası](docs/images/web-benchmark.png)
 
@@ -115,8 +115,9 @@ Web arayüzü, gerçek analizlerin kaydedilmiş bir demosudur: altı hedefin ı�
 ### Yerelde çalıştırma
 
 ```bash
-# 1. Python bağımlılıkları (kök dizinde)
-pip install -r requirements.txt
+# 1. Python bağımlılıkları (kök dizinde). Demo için yalnızca bu ikisi yeterli;
+#    analiz de çalıştırmak için bunun yerine `pip install -r requirements.txt` kullanın.
+pip install fastapi uvicorn
 
 # 2. Web bağımlılıkları
 cd web && npm install
@@ -124,6 +125,8 @@ cd web && npm install
 # 3. Python servisini (8765) ve arayüzü (3000) birlikte başlat
 npm run dev
 ```
+
+`npm run dev`, API'yi `python` komutuyla başlatır. `python` komutunun bulunmayabildiği ya da Python 2'yi gösterebildiği macOS ve Linux'ta önce bir sanal ortamı etkinleştirin (`python3 -m venv .venv && source .venv/bin/activate`) ya da `python` komutunu Python 3'e yönlendirin.
 
 Ardından http://localhost:3000 adresini açın. Arayüzden canlı analiz çalıştırmak bu sürümün kapsamında değildir (ikinci aşama). Yeni analiz çalıştırmak için Gradio uygulaması (`python app.py`) hâlâ kullanılabilir.
 

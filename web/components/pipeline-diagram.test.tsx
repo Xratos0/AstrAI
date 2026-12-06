@@ -22,6 +22,19 @@ describe("PipelineDiagram", () => {
     expect(within(side).getAllByRole("listitem")).toHaveLength(2);
     expect(within(side).getAllByText("Advisory")).toHaveLength(2);
   });
+
+  it("calls the language-model branch commentary, never a summary", () => {
+    const { container } = render(
+      <>
+        <PipelineDiagram dict={en} />
+        <PipelineSteps dict={en} />
+      </>,
+    );
+    const side = screen.getByRole("list", { name: "Advisory side branches" });
+    expect(side).toHaveTextContent("Language model commentary");
+    expect(container).toHaveTextContent("Nobody reviews that text, it cannot change the status");
+    expect(container.textContent).not.toMatch(/summary/i);
+  });
 });
 
 describe("PipelineSteps", () => {

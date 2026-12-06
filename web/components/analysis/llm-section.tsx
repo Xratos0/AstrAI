@@ -47,7 +47,10 @@ const COMPONENTS: Components = {
   ),
 };
 
-/** The Gemini text, collapsed by default and labelled as unable to change the status. */
+/**
+ * The Gemini text, collapsed by default. The note under the heading stays visible while collapsed: the text is
+ * unreviewed, may contradict the checks and cannot change the status.
+ */
 export function LlmSection({ llm }: { llm: Llm | null }) {
   const { dict, lang } = useI18n();
   const [open, setOpen] = useState(false);
@@ -59,7 +62,7 @@ export function LlmSection({ llm }: { llm: Llm | null }) {
     <section aria-labelledby="llm-title" className="border-t pt-6">
       <Collapsible open={open} onOpenChange={setOpen}>
         <h2 id="llm-title" className="text-lg font-semibold tracking-tight">
-          <CollapsibleTrigger className="group -mx-2 inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring active:bg-accent sm:min-h-9">
+          <CollapsibleTrigger aria-describedby="llm-note" className="group -mx-2 inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring active:bg-accent sm:min-h-9">
             <span
               aria-hidden="true"
               className="inline-block w-3 font-mono text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
@@ -74,7 +77,9 @@ export function LlmSection({ llm }: { llm: Llm | null }) {
             </span>
           )}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t.note}</p>
+        <p id="llm-note" className="mt-1 max-w-prose text-sm text-muted-foreground">
+          {t.note}
+        </p>
         <CollapsibleContent>
           <div lang={llm.lang} className="mt-4 max-w-[70ch] text-sm">
             <Markdown components={COMPONENTS} remarkPlugins={REMARK_PLUGINS} skipHtml>

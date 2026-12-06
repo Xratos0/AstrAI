@@ -249,6 +249,14 @@
   width: 0.5rem;
   height: 0.5rem;
 }
+/* The x readout (time, hours, round) has no marker: hide its label until the cursor gives it a value. */
+.uplot .u-legend .u-series:first-child:has(.u-value:empty) {
+  visibility: hidden;
+}
+/* Before hover the legend is a key of series names: no "Binned:" colon in front of an empty value. */
+.uplot .u-legend.u-live .u-series:has(.u-value:empty) th::after {
+  content: none;
+}
 .uplot .u-legend .u-off {
   opacity: 0.45;
 }

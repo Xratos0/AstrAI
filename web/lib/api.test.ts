@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, ApiUnavailableError, getBenchmark, getHealth, getPackage, getTargets } from "./api";
+import { ApiError, ApiUnavailableError, getBenchmark, getHealth, getPackage, getTargets, HEALTH_TIMEOUT_MS } from "./api";
 
 function respond(status: number, body: unknown = {}) {
   return vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
@@ -62,5 +62,36 @@ describe("api client", () => {
     await expect(getHealth()).resolves.toEqual({ ok: true, mode: "demo" });
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
     await expect(getHealth()).resolves.toBeNull();
+  });
+
+  it("gives up on a hung health check after HEALTH_TIMEOUT_MS and reports it as unavailable", async () => {
+    vi.useFakeTimers();
+    try {
+      // A server that accepts the connection and never answers: the promise settles only on abort.
+      const fetchMock = vi.fn<typeof fetch>(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      let settled: unknown = "pending";
+      const health = getHealth().then((h) => (settled = h));
+      await vi.advanceTimersByTimeAsync(HEALTH_TIMEOUT_MS - 1);
+      expect(settled).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+      await health;
+      expect(settled).toBeNull();
+      expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not time out the other requests", async () => {
+    const fetchMock = respond(200, []);
+    vi.stubGlobal("fetch", fetchMock);
+    await getTargets();
+    expect(fetchMock.mock.calls[0][1]?.signal).toBeUndefined();
   });
 });

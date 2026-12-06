@@ -1,8 +1,8 @@
 "use client";
 
 import { useI18n } from "@/components/i18n-provider";
-import { CHECK_COPY } from "@/lib/check-copy";
-import { fixed, formatCheckLimit, formatCheckValue } from "@/lib/check-format";
+import { CHECK_COPY, SECONDARY_NOTE } from "@/lib/check-copy";
+import { fixed, formatCheckLimit, formatCheckValue, secondaryNote } from "@/lib/check-format";
 import { checkTone } from "@/lib/status";
 import type { Check, Package } from "@/lib/types";
 import { checkName, determiningCheck, failureRole } from "@/lib/verdict";
@@ -47,6 +47,13 @@ export function ChecksList({ pkg }: { pkg: Package }) {
     return { label, text };
   }
 
+  function qualifier(c: Check): string | null {
+    const note = secondaryNote(c);
+    if (!note) return null;
+    const copy = SECONDARY_NOTE[lang];
+    return note.kind === "noDip" ? copy.noDip : copy.shallow.replace("{pct}", note.pct);
+  }
+
   return (
     <section aria-labelledby="checks-title">
       <h2 id="checks-title" className="text-lg font-semibold tracking-tight">
@@ -64,6 +71,7 @@ export function ChecksList({ pkg }: { pkg: Package }) {
             centroid: t.centroidLimit,
           }, pkg.centroid.method);
           const effect = effectLabel(c);
+          const note = qualifier(c);
           const isDecisive = decisive === c;
           return (
             <li
@@ -85,6 +93,7 @@ export function ChecksList({ pkg }: { pkg: Package }) {
                 <p className="mt-0.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
                   {CHECK_COPY[c.code][lang].why}
                 </p>
+                {note && <p className="mt-1.5 text-sm text-foreground">{note}</p>}
                 {(effect || isDecisive) && (
                   <p className="mt-1.5 text-xs text-muted-foreground">
                     {isDecisive && <span className="font-medium text-foreground">{t.determines}</span>}

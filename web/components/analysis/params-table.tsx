@@ -1,10 +1,10 @@
 "use client";
 
 import { useI18n } from "@/components/i18n-provider";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { timeSystem } from "@/lib/check-format";
 import { formatValue } from "@/lib/format";
 import type { Package, ValueWithError } from "@/lib/types";
+import { SolarMark } from "./solar-mark";
 import { hasUncertainty, Uncertainty } from "./value-error";
 
 interface Row {
@@ -17,26 +17,6 @@ interface Row {
   fit?: ValueWithError;
   /** Depends on the stellar parameters, so a solar fallback propagates into it. */
   solar?: boolean;
-}
-
-/** The solar symbol marks values that inherit the solar-fallback assumption. */
-function SolarMark({ label }: { label: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          className="ml-1.5 inline-flex size-6 items-center justify-center rounded-sm align-middle text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring active:bg-accent"
-        >
-          <span aria-hidden="true" className="text-sm leading-none">
-            ☉
-          </span>
-        </button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 export function ParamsTable({ pkg }: { pkg: Package }) {

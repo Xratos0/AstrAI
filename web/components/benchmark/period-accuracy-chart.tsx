@@ -42,7 +42,8 @@ export function PeriodAccuracyChart({ rows }: { rows: readonly BenchmarkRow[] })
     const xMax = xs.length ? Math.max(...xs) * 1.5 : 1000;
     const yMin = Math.min(0.25, ...ys.map((v) => v / 1.5));
     const yMax = Math.max(4, ...ys.map((v) => v * 1.5));
-    const fmt = (v: number | null) => (v == null ? "--" : String(Number(v.toPrecision(6))));
+    // Empty before hover, so the legend starts as a plain key (no "--").
+    const fmt = (v: number | null) => (v == null ? "" : String(Number(v.toPrecision(6))));
 
     return (c: ChartColors) => ({
       scales: {

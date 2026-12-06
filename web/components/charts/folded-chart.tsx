@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useI18n } from "@/components/i18n-provider";
 import { mergeSeries, toHours } from "@/lib/chart-data";
 import type { Folded } from "@/lib/types";
-import { axis } from "./axes";
+import { axis, legendValue } from "./axes";
 import { UPlotChart, type BuildOptions, type ChartColors } from "./uplot-chart";
 
 /** Phase-folded data (points) and the fitted model (line), x in hours from mid-transit. */
@@ -23,15 +23,23 @@ export function FoldedChart({ folded, periodDays }: { folded: Folded; periodDays
       scales: { x: { time: false } },
       axes: [axis(c, d.hoursAxis, "x"), axis(c, d.fluxAxis, "y")],
       series: [
-        { label: "h" },
+        { label: "h", value: legendValue((v) => v.toFixed(2)) },
         {
           label: binned ? d.legendBinnedObserved : d.legendObserved,
           stroke: c.observed,
           fill: c.observed,
           paths: () => null,
           points: { show: true, size: 3, width: 0, stroke: c.observed, fill: c.observed },
+          value: legendValue((v) => v.toFixed(5)),
         },
-        { label: d.legendModel, stroke: c.model, width: 2, spanGaps: true, points: { show: false } },
+        {
+          label: d.legendModel,
+          stroke: c.model,
+          width: 2,
+          spanGaps: true,
+          points: { show: false },
+          value: legendValue((v) => v.toFixed(5)),
+        },
       ],
       cursor: { drag: { x: true, y: false, setScale: true } },
       legend: { live: true },

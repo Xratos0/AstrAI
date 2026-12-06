@@ -4,8 +4,9 @@ import { useI18n } from "@/components/i18n-provider";
 import { formatPeriod, formatREarth } from "@/lib/check-format";
 import { formatValue } from "@/lib/format";
 import { statusTone } from "@/lib/status";
-import type { Package } from "@/lib/types";
+import type { ErrPair, Package } from "@/lib/types";
 import { verdictSentence } from "@/lib/verdict";
+import { SolarMark } from "./solar-mark";
 import { StatusBadge } from "./status-badge";
 import { Uncertainty } from "./value-error";
 
@@ -26,7 +27,7 @@ export function VerdictHeader({ pkg }: { pkg: Package }) {
     : fill(t.provenanceNoCommit, { date });
 
   const depth = formatValue(params.depth_ppm.value, 0);
-  const numbers =
+  const numbers: { label: string; value: string | null; err?: ErrPair | null; solar?: boolean }[] =
     status === "no_signal"
       ? []
       : [
@@ -36,7 +37,8 @@ export function VerdictHeader({ pkg }: { pkg: Package }) {
             value: depth && `${depth} ppm`,
             err: params.depth_ppm.err,
           },
-          { label: t.planetRadius, value: formatREarth(params.rp_earth) },
+          // Rp depends on the stellar radius, so it carries the same solar-fallback mark as in the parameters table.
+          { label: t.planetRadius, value: formatREarth(params.rp_earth), solar: pkg.star.is_fallback },
           { label: t.snr, value: formatValue(detection.snr, 1) },
         ];
 
@@ -73,6 +75,7 @@ export function VerdictHeader({ pkg }: { pkg: Package }) {
               <span className="mt-0.5 flex items-center gap-1.5 font-mono text-xl tabular-nums">
                 {n.value ?? <span className="font-sans text-base text-muted-foreground">{dict.common.notMeasured}</span>}
                 {n.value && n.err ? <Uncertainty err={n.err} digits={0} /> : null}
+                {n.value && n.solar ? <SolarMark label={t.params.solarWarning} /> : null}
               </span>
             </li>
           ))}

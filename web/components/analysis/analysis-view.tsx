@@ -31,6 +31,7 @@ function LightCurveSection({ pkg }: { pkg: Package }) {
             transit_f: lightcurve.transit_f,
             transit_times: lightcurve.transit_times,
           }}
+          mission={pkg.meta.mission}
         />
         {folded && <FoldedChart folded={folded} periodDays={params.period_days} />}
       </div>

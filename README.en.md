@@ -96,7 +96,7 @@ The web interface is a recorded demo of real analyses: the light curves, false-p
 
 ![Kepler-22 analysis](docs/images/web-analysis-kepler22.png)
 
-![KOI-1811 analysis: centroid offset check](docs/images/web-analysis-koi1811.png)
+![KOI-1811 analysis: suspected false positive, set by the centroid offset check](docs/images/web-analysis-koi1811.png)
 
 ![Benchmark results page](docs/images/web-benchmark.png)
 
@@ -105,8 +105,9 @@ The web interface is a recorded demo of real analyses: the light curves, false-p
 ### Run locally
 
 ```bash
-# 1. Python dependencies (repository root)
-pip install -r requirements.txt
+# 1. Python dependencies (repository root). The demo needs only these two;
+#    use `pip install -r requirements.txt` instead to run analyses as well.
+pip install fastapi uvicorn
 
 # 2. Web dependencies
 cd web && npm install
@@ -114,6 +115,8 @@ cd web && npm install
 # 3. Start the Python service (8765) and the interface (3000) together
 npm run dev
 ```
+
+`npm run dev` starts the API with the `python` command. On macOS and Linux, where `python` may be missing or point to Python 2, activate a virtual environment first (`python3 -m venv .venv && source .venv/bin/activate`) or make `python` point to Python 3.
 
 Then open http://localhost:3000. Running a live analysis from the interface is not part of this version (phase 2). To run a new analysis, the Gradio app (`python app.py`) still works.
 

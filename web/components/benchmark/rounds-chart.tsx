@@ -60,14 +60,15 @@ export function RoundsChart({ rounds }: { rounds: BenchmarkSummary["rounds"] }) 
         },
       ],
       series: [
-        { label: t.round, value: (_u: uPlot, v: number | null) => (v == null ? "--" : long(layout.runs[v] ?? null)) },
+        // Empty before hover, so the legend starts as a plain key (no "--").
+        { label: t.round, value: (_u: uPlot, v: number | null) => (v == null ? "" : long(layout.runs[v] ?? null)) },
         ...SERIES.map((s) => ({
           label: t[s.label],
           stroke: c[s.color] as string,
           width: 1.5,
           dash: s.dash,
           points: { show: false },
-          value: (_u: uPlot, v: number | null) => (v == null ? "--" : `${(v * 100).toFixed(1)}%`),
+          value: (_u: uPlot, v: number | null) => (v == null ? "" : `${(v * 100).toFixed(1)}%`),
         })),
       ],
       cursor: { drag: { x: false, y: false, setScale: false }, points: { show: false } },

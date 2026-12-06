@@ -85,4 +85,45 @@ describe("ChecksList", () => {
     expect(secondary).toHaveTextContent("11.4σ");
     expect(secondary).toHaveTextContent("< 3σ or depth < 10% of primary");
   });
+
+  it("says a significant secondary eclipse passed because it is shallow (Kepler-7, 11.4σ)", () => {
+    renderWithI18n(<ChecksList pkg={demoPackage("kepler-7")} />);
+    const secondary = row("Secondary eclipse");
+    expect(secondary).toHaveTextContent("Significant, but shallower than 10% of the transit depth");
+    expect(secondary).not.toHaveTextContent("No dip at phase 0.5");
+  });
+
+  it("says there is no dip when the secondary-eclipse value is negative (KOI-754, −3.66σ)", () => {
+    renderWithI18n(<ChecksList pkg={demoPackage("koi-754")} />);
+    const secondary = row("Secondary eclipse");
+    expect(secondary).toHaveTextContent("−3.66σ");
+    expect(secondary).toHaveTextContent("No dip at phase 0.5");
+    expect(secondary).not.toHaveTextContent("Significant, but shallower");
+  });
+
+  it("adds no qualifier to an ordinary secondary-eclipse pass (Kepler-10, 2.47σ)", () => {
+    renderWithI18n(<ChecksList pkg={demoPackage("kepler-10")} />);
+    const secondary = row("Secondary eclipse");
+    expect(secondary).toHaveTextContent("2.47σ");
+    expect(secondary).not.toHaveTextContent("Significant, but shallower");
+    expect(secondary).not.toHaveTextContent("No dip at phase 0.5");
+  });
+
+  it("uses the Turkish secondary-eclipse qualifiers", () => {
+    const { unmount } = renderWithI18n(<ChecksList pkg={demoPackage("kepler-7")} />, "tr");
+    expect(screen.getByRole("listitem", { name: "İkincil tutulma" })).toHaveTextContent(
+      "Anlamlı, ancak geçiş derinliğinin %10'undan sığ",
+    );
+    unmount();
+    renderWithI18n(<ChecksList pkg={demoPackage("koi-754")} />, "tr");
+    expect(screen.getByRole("listitem", { name: "İkincil tutulma" })).toHaveTextContent("Faz 0.5'te düşüş yok");
+  });
+
+  it("shows SNR as a plain number with a plain limit, no σ", () => {
+    renderWithI18n(<ChecksList pkg={demoPackage("koi-1811")} />);
+    const snr = row("Signal-to-noise");
+    expect(snr).toHaveTextContent("149.9");
+    expect(snr).toHaveTextContent("≥ 10");
+    expect(snr.textContent).not.toContain("σ");
+  });
 });

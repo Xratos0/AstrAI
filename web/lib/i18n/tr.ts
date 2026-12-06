@@ -104,15 +104,15 @@ export const tr: Dict = {
       title: "Işık eğrisi",
       seriesTitle: "Zamana göre parlaklık",
       seriesDescription:
-        "Normalize akı, BKJD gün cinsinden zamana karşı: geçiş dışı {binned} kutulanmış nokta ve geçişlerin çevresinde {transit} tam çözünürlüklü nokta. Üst kenardaki kısa çizgiler {marks} geçiş merkezini gösterir. Yakınlaştırmak için grafiğin üzerinde sürükleyin, geri dönmek için çift tıklayın ya da Yakınlaştırmayı sıfırla düğmesini kullanın.",
+        "Normalize akı, zamana ({system}) karşı: geçiş dışı {binned} kutulanmış nokta ve geçişlerin çevresinde {transit} tam çözünürlüklü nokta. Üst kenardaki kısa çizgiler {marks} geçiş merkezini gösterir. Yakınlaştırmak için grafiğin üzerinde sürükleyin, geri dönmek için çift tıklayın ya da Yakınlaştırmayı sıfırla düğmesini kullanın.",
       seriesDescriptionNoTransits:
-        "Normalize akı, BKJD gün cinsinden zamana karşı: {binned} kutulanmış nokta. Yakınlaştırmak için grafiğin üzerinde sürükleyin, geri dönmek için çift tıklayın ya da Yakınlaştırmayı sıfırla düğmesini kullanın.",
+        "Normalize akı, zamana ({system}) karşı: {binned} kutulanmış nokta. Yakınlaştırmak için grafiğin üzerinde sürükleyin, geri dönmek için çift tıklayın ya da Yakınlaştırmayı sıfırla düğmesini kullanın.",
       foldedTitle: "Periyoda katlanmış",
       foldedDescription:
         "Normalize akı, geçiş ortasından itibaren saat cinsinden, {period} gün periyoduna katlanmış: {points} nokta ve uydurulan model eğrisi. Yakınlaştırmak için grafiğin üzerinde sürükleyin, geri dönmek için çift tıklayın ya da Yakınlaştırmayı sıfırla düğmesini kullanın.",
       binnedInPhase: "fazda kutulanmış",
       resetZoom: "Yakınlaştırmayı sıfırla",
-      timeAxis: "Zaman (BKJD)",
+      timeAxis: "Zaman ({system})",
       fluxAxis: "Normalize akı",
       hoursAxis: "Geçiş ortasından saat",
       legendBinned: "Kutulanmış",
@@ -180,8 +180,8 @@ export const tr: Dict = {
       },
     },
     llm: {
-      title: "Dil modeli özeti",
-      note: "Yukarıdaki sonuçlardan bir dil modeli tarafından yazıldı. Statüyü değiştiremez.",
+      title: "Dil modeli yorumu",
+      note: "Yukarıdaki sonuçlardan bir dil modelinin ürettiği, gözden geçirilmemiş metin. Kesinliği abartabilir ya da testlerle çelişebilir; statüyü değiştiremez.",
       lang: {
         en: "İngilizce",
         tr: "Türkçe",
@@ -190,7 +190,9 @@ export const tr: Dict = {
     downloads: {
       title: "İndirmeler",
       pdf: "İnceleme notu (PDF)",
-      tex: "LaTeX kaynağı",
+      tex: "LaTeX kaynağı (şekiller dahil değil)",
+      pdfLang: "Türkçe",
+      texLang: "İngilizce metin, Türkçe sonuç etiketleri",
     },
   },
   benchmark: {
@@ -245,7 +247,7 @@ export const tr: Dict = {
     },
     rounds: {
       title: "Turdan tura",
-      description: "Geliştirme turları 0, 2, 3, 4 ve 5 ile test yarısına ilk ve ikinci bakış için periyot eşleşmesi, yakalanan sahte pozitifler ve sahte pozitif denen gezegenler. Tur 1 özette yok. Değerleri okumak için bir sütunun üzerine gelin.",
+      description: "Geliştirme turları 0, 2, 3, 4 ve 5 ile test yarısına ilk ve ikinci bakış için periyot eşleşmesi, yakalanan sahte pozitifler ve sahte pozitif denen gezegenler. Test yarısına ilk bakış tur 2 kodunda (313fdca), ikinci bakış tur 3 kodunda (1b5b4d5) çalıştı; tur 4 ve 5 test yarısında hiç çalışmadı. Fark görüntüsü centroid testini ekleyen tur 1 gösterilmiyor, çünkü tur 2 yeni karar kuralları tur 1'in ölçümlerine uygulanarak puanlandı; tur 2 sütunu tur 1'in değişikliğini zaten içeriyor. Değerleri okumak için bir sütunun üzerine gelin.",
       inSampleNote: "İçi boş işaret: yalnız dev, örneklem içi",
       period: "Periyot eşleşmesi",
       fpCaught: "Yakalanan SP",
@@ -395,8 +397,8 @@ export const tr: Dict = {
         body: "KOI kataloğuyla eğitilmiş bir XGBoost modeli SHAP katkılarıyla birlikte bir gezegen olasılığı verir. %{value}'nin altında statüyü yalnızca Aday ile sınırlayabilir; asla yükseltmez.",
       },
       llm: {
-        name: "Dil modeli özeti",
-        body: "Bir dil modeli sonuçların sade bir özetini yazabilir. Statüyü değiştiremez ve analiz o olmadan da çalışır.",
+        name: "Dil modeli yorumu",
+        body: "Bir dil modeli sonuçlar hakkında yorum yazabilir. Bu metni kimse gözden geçirmez, statüyü değiştiremez ve analiz o olmadan da çalışır.",
       },
     },
   },
