@@ -34,11 +34,11 @@ def client(demo_root):
 def test_health(client):
     r = client.get("/api/health")
     assert r.status_code == 200
-    assert r.json() == {"ok": True, "mode": "demo"}
+    assert r.json() == {"ok": True, "mode": "demo", "live": True}
 
 
 def test_targets_list(client):
-    assert client.get("/api/targets").json() == INDEX
+    assert client.get("/api/targets").json() == [{**e, "source": "demo"} for e in INDEX]
 
 
 def test_targets_list_without_index(tmp_path):
