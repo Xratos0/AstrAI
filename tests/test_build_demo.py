@@ -68,7 +68,7 @@ def test_llm_success_is_recorded(tmp_path):
     def run(query):
         return {"target": query, "mission": "Kepler", "detected": True}, {}, {"planet_prob": 50.0}, None, None, None
 
-    build_one(SPEC, out, run=run, llm_fn=lambda *a: "rapor")
+    build_one(SPEC, out, run=run, with_llm=True, llm_fn=lambda *a: "rapor")
     pkg = json.loads((out / "x-1" / "package.json").read_text(encoding="utf-8"))
     assert pkg["llm"] == {"text": "rapor", "lang": "tr", "model": None}
 

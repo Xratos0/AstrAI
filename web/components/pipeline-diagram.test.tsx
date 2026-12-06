@@ -6,7 +6,7 @@ import { tr } from "@/lib/i18n/tr";
 import { PipelineDiagram, PipelineSteps } from "./pipeline-diagram";
 
 describe("PipelineDiagram", () => {
-  it("draws the six steps in order and the two advisory side branches", () => {
+  it("draws the six steps in order and the advisory classifier branch", () => {
     render(<PipelineDiagram dict={en} />);
     const list = screen.getByRole("list", { name: "Pipeline steps" });
     const names = within(list).getAllByRole("listitem").map((li) => li.querySelector("[data-step-name]")?.textContent);
@@ -19,21 +19,8 @@ describe("PipelineDiagram", () => {
       "Rule-based status",
     ]);
     const side = screen.getByRole("list", { name: "Advisory side branches" });
-    expect(within(side).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(side).getAllByText("Advisory")).toHaveLength(2);
-  });
-
-  it("calls the language-model branch commentary, never a summary", () => {
-    const { container } = render(
-      <>
-        <PipelineDiagram dict={en} />
-        <PipelineSteps dict={en} />
-      </>,
-    );
-    const side = screen.getByRole("list", { name: "Advisory side branches" });
-    expect(side).toHaveTextContent("Language model commentary");
-    expect(container).toHaveTextContent("Nobody reviews that text, it cannot change the status");
-    expect(container.textContent).not.toMatch(/summary/i);
+    expect(within(side).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(side).getAllByText("Advisory")).toHaveLength(1);
   });
 });
 

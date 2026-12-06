@@ -1,7 +1,8 @@
 """Demo hedefleri için gerçek hattı bir kez çalıştırıp `demo/<slug>/` paketlerini üretir.
 
-Kullanım: python -m scripts.build_demo [--only SLUG ...] [--force] [--no-llm]
+Kullanım: python -m scripts.build_demo [--only SLUG ...] [--force] [--with-llm]
 Betik devam ettirilebilir: package.json zaten varsa hedef atlanır (Gemini kotası boşa gitmesin).
+Dil modeli metni varsayılan olarak üretilmez (paket `llm=null` yazılır); `--with-llm` ile açılır.
 """
 import argparse
 import json
@@ -68,7 +69,7 @@ def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def build_one(spec, out_root, run=_run_pipeline, with_llm=True, llm_fn=_default_llm, force=False):
+def build_one(spec, out_root, run=_run_pipeline, with_llm=False, llm_fn=_default_llm, force=False):
     """Tek hedefi üretir; package.json en son yazılır, varlığı hedefin tamam olduğunu gösterir."""
     out_root = Path(out_root)
     slug = spec["slug"]
@@ -125,7 +126,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Demo analiz paketlerini üretir.")
     ap.add_argument("--only", nargs="+", metavar="SLUG", help="yalnızca bu slug'ları üret")
     ap.add_argument("--force", action="store_true", help="var olan paketlerin üzerine yaz")
-    ap.add_argument("--no-llm", action="store_true", help="LLM raporunu üretme")
+    ap.add_argument("--with-llm", action="store_true", help="LLM raporunu da üret (varsayılan: üretme)")
     args = ap.parse_args(argv)
 
     specs = [t for t in DEMO_TARGETS if not args.only or t["slug"] in args.only]
@@ -138,7 +139,7 @@ def main(argv=None):
     results = []
     for spec in specs:
         print(f"== {spec['slug']} ({spec['query']})")
-        results.append(build_one(spec, DEMO_DIR, with_llm=not args.no_llm, force=args.force))
+        results.append(build_one(spec, DEMO_DIR, with_llm=args.with_llm, force=args.force))
     write_index(DEMO_DIR)
 
     print(f"\n{'slug':<12}{'status_code':<16}{'beklenen':<10}atlandı")

@@ -179,14 +179,6 @@ export const tr: Dict = {
         koi_srad: "Yıldız yarıçapı",
       },
     },
-    llm: {
-      title: "Dil modeli yorumu",
-      note: "Yukarıdaki sonuçlardan bir dil modelinin ürettiği, gözden geçirilmemiş metin. Kesinliği abartabilir ya da testlerle çelişebilir; statüyü değiştiremez.",
-      lang: {
-        en: "İngilizce",
-        tr: "Türkçe",
-      },
-    },
     downloads: {
       title: "İndirmeler",
       pdf: "İnceleme notu (PDF)",
@@ -345,7 +337,6 @@ export const tr: Dict = {
     sideLabel: "Danışma amaçlı yan dallar",
     advisory: "Danışma amaçlı",
     feedsStatus: "Statüye girdi verir",
-    afterStatus: "Statüden sonra",
     stepsTitle: "Adımlar ve eşikleri",
     keplerNote: "Eşikler koddaki Kepler değerleridir; TESS daha büyük pikselleri için daha geniş centroid sınırları kullanır.",
     more: "{benchmark} sayfası bu kuralların kataloglanmış 200 hedefteki sonucunu gösterir. Yöntem ve geçmişi repodaki {file} dosyasında.",
@@ -395,10 +386,6 @@ export const tr: Dict = {
       ml: {
         name: "Sınıflandırıcı",
         body: "KOI kataloğuyla eğitilmiş bir XGBoost modeli SHAP katkılarıyla birlikte bir gezegen olasılığı verir. %{value}'nin altında statüyü yalnızca Aday ile sınırlayabilir; asla yükseltmez.",
-      },
-      llm: {
-        name: "Dil modeli yorumu",
-        body: "Bir dil modeli sonuçlar hakkında yorum yazabilir. Bu metni kimse gözden geçirmez, statüyü değiştiremez ve analiz o olmadan da çalışır.",
       },
     },
   },

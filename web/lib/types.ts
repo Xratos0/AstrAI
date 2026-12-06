@@ -153,12 +153,6 @@ export interface Folded {
   binned: boolean;
 }
 
-export interface Llm {
-  text: string;
-  lang: string;
-  model: string | null;
-}
-
 export interface Package {
   schema: number;
   meta: {
@@ -178,7 +172,6 @@ export interface Package {
   ml: Ml | null;
   lightcurve: LightCurve;
   folded: Folded | null;
-  llm: Llm | null;
   /** File names when present; download through /api/targets/{slug}/files/{pdf|tex}. */
   files: { pdf: string | null; tex: string | null };
 }

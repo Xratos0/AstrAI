@@ -73,10 +73,6 @@
     "model_f": [1.0, null, 1.0],
     "binned": true
   },
-  "llm": {
-    "text": "## 🧭 SİSTEM KARARI (KURAL TABANLI): BİLİNEN GEZEGEN\n\nPeriyot katalogdaki **Kepler-10 b** ile eşleşiyor.\n\n### 🏛️ AJAN 1: TEORİSYEN\n\n* Yörünge $a \\approx 0.0169$ AU.\n",
-    "lang": "tr",
-    "model": null
-  },
+  "llm": null,
   "files": { "pdf": "note.pdf", "tex": "note.tex" }
 }

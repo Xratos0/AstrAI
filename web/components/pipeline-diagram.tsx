@@ -75,7 +75,6 @@ export function PipelineDiagram({ dict }: { dict: Dict }) {
       </ol>
       <ul aria-label={h.sideLabel} className="grid gap-3 sm:grid-cols-2 lg:col-span-3 lg:col-start-4">
         <SideBranch name={h.side.ml.name} relation={h.feedsStatus} advisory={h.advisory} />
-        <SideBranch name={h.side.llm.name} relation={h.afterStatus} advisory={h.advisory} />
       </ul>
     </div>
   );
@@ -131,14 +130,12 @@ export function PipelineSteps({ dict }: { dict: Dict }) {
           </li>
         );
       })}
-      {(["ml", "llm"] as const).map((key) => (
-        <li key={key} className="grid gap-x-8 gap-y-2 py-5 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-          <h3 className="text-base font-semibold">
-            {h.side[key].name} <AdvisoryTag label={h.advisory} />
-          </h3>
-          <p className="max-w-[70ch] text-sm leading-relaxed">{fill(h.side[key].body, { value: PIPELINE.rules.mlProbCap })}</p>
-        </li>
-      ))}
+      <li className="grid gap-x-8 gap-y-2 py-5 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+        <h3 className="text-base font-semibold">
+          {h.side.ml.name} <AdvisoryTag label={h.advisory} />
+        </h3>
+        <p className="max-w-[70ch] text-sm leading-relaxed">{fill(h.side.ml.body, { value: PIPELINE.rules.mlProbCap })}</p>
+      </li>
     </ol>
   );
 }

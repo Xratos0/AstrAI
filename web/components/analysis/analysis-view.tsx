@@ -6,7 +6,6 @@ import { FoldedChart } from "@/components/charts/folded-chart";
 import { LightcurveChart } from "@/components/charts/lightcurve-chart";
 import { ChecksList } from "./checks-list";
 import { Downloads } from "./downloads";
-import { LlmSection } from "./llm-section";
 import { MlPanel } from "./ml-panel";
 import { ParamsTable } from "./params-table";
 import { StarCard } from "./star-card";
@@ -67,8 +66,6 @@ export function AnalysisView({ pkg, targets }: { pkg: Package; targets: DemoTarg
           </div>
         </div>
       )}
-
-      {detected && <LlmSection llm={pkg.llm} />}
     </div>
   );
 }

@@ -35,7 +35,7 @@ describe("determiningCheck", () => {
 describe("verdictSentence", () => {
   it("names the source offset for a difference-image centroid failure", () => {
     expect(verdictSentence(fixture("fp-suspect-centroid"), "en")).toBe(
-      "The dimming is centred 4.3″ from the target star, so the signal likely comes from another source.",
+      "In the difference image the dimming is centred 4.3″ from the target star; the limit for this check is 1.5″.",
     );
   });
 
@@ -72,9 +72,9 @@ describe("verdictSentence", () => {
     expect(verdictSentence(pkg, "tr")).toBe("Başarısız olan ya da test edilemeyen hiçbir test yok.");
   });
 
-  it("reports the odd/even difference as a significance", () => {
+  it("reports the odd/even difference with its limit", () => {
     expect(verdictSentence(demoPackage("koi-754"), "en")).toBe(
-      "Odd and even transits differ in depth at 5.19σ significance, a sign of an eclipsing binary at twice the period.",
+      "Odd and even transit depths differ at 5.19σ; the limit for this check is 3σ.",
     );
   });
 });

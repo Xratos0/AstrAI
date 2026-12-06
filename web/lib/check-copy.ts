@@ -1,6 +1,7 @@
-// Scientific copy for the vetting checks and the one-sentence verdict. Kept apart from the UI
-// dictionaries because every sentence makes a physical claim the project owner reviews.
-// Rules: one sentence each, plain and modest, no emoji, no em dash, never "confirmed".
+// Copy for the vetting checks and the one-sentence verdict. Kept apart from the UI dictionaries
+// because the project owner reviews every sentence. The sentences are objective statements: what
+// each check measures, the threshold, and what the rule does with the result.
+// Rules: one sentence each, plain and modest, no emoji, no em dash, no claim of confirmation.
 
 import type { Lang } from "./i18n";
 import type { CheckCode } from "./types";
@@ -21,7 +22,7 @@ export const CHECK_CODES: readonly CheckCode[] = [
 
 export interface CheckText {
   name: string;
-  /** One sentence: what a failure of this check would mean physically. */
+  /** One sentence: what the check measures and what the rule does with it. */
   why: string;
 }
 
@@ -29,101 +30,101 @@ export const CHECK_COPY: Record<CheckCode, Record<Lang, CheckText>> = {
   known_match: {
     en: {
       name: "Catalogue match",
-      why: "If the period matches a planet already catalogued for this star, the signal is most likely that known planet.",
+      why: "Compares the detected period with the periods of planets catalogued for this star (NASA Exoplanet Archive); a match within 0.5% marks the signal as a known planet.",
     },
     tr: {
       name: "Katalog eşleşmesi",
-      why: "Periyot bu yıldız için kataloglanmış bir gezegeninkiyle eşleşiyorsa, sinyal büyük olasılıkla o bilinen gezegendir.",
+      why: "Bulunan periyodu bu yıldız için kataloglanmış gezegenlerin periyotlarıyla (NASA Exoplanet Archive) karşılaştırır; %0.5 içinde eşleşme sinyali bilinen gezegen olarak işaretler.",
     },
   },
   odd_even: {
     en: {
       name: "Odd/even depth",
-      why: "A significant depth difference between odd and even transits points to an eclipsing binary whose true period is twice the detected one.",
+      why: "Compares the mean depths of odd- and even-numbered transits; a difference of 3σ or more is the rule's criterion for an eclipsing binary at twice the period.",
     },
     tr: {
       name: "Tek-çift derinlik",
-      why: "Tek ve çift numaralı geçişler arasında anlamlı bir derinlik farkı, gerçek periyodu bulunanın iki katı olan bir örten çift yıldıza işaret eder.",
+      why: "Tek ve çift numaralı geçişlerin ortalama derinliklerini karşılaştırır; 3σ veya üzeri fark, kuralda periyodun iki katında bir örten çift ölçütüdür.",
     },
   },
   half_period: {
     en: {
       name: "Half-period alias",
-      why: "A signal in only every other transit window means the true period may be twice as long as the detected one.",
+      why: "Checks whether the signal appears in only half of the transit windows; if so, the true period may be twice as long and the status is limited to Candidate.",
     },
     tr: {
       name: "Yarım periyot",
-      why: "Sinyalin her iki geçiş penceresinden yalnızca birinde görünmesi, gerçek periyodun bulunanın iki katı olabileceği anlamına gelir.",
+      why: "Sinyalin geçiş pencerelerinin yalnızca yarısında görünüp görünmediğini denetler; öyleyse gerçek periyot iki kat olabilir ve statü Aday ile sınırlanır.",
     },
   },
   secondary: {
     en: {
       name: "Secondary eclipse",
-      why: "An eclipse at phase 0.5 deeper than 10% of the transit means the companion gives off substantial light of its own, as a star does.",
+      why: "Searches for an eclipse at phase 0.5; one of 3σ or more and deeper than 10% of the transit depth is the rule's criterion for a self-luminous companion.",
     },
     tr: {
       name: "İkincil tutulma",
-      why: "Faz 0.5'te geçiş derinliğinin %10'undan derin bir tutulma, yoldaşın bir yıldız gibi kayda değer miktarda kendi ışığını yaydığını gösterir.",
+      why: "Faz 0.5'te ikincil tutulma arar; 3σ veya üzeri ve geçiş derinliğinin %10'undan derin bir tutulma, kuralda ışık yayan bir yoldaş ölçütüdür.",
     },
   },
   centroid: {
     en: {
       name: "Centroid offset",
-      why: "If the dimming is located away from the target star, in the difference image or as a centroid shift during transit, the signal most likely comes from a nearby star.",
+      why: "Measures where on the detector the dimming occurs (difference image, or centroid shift during transit); an offset beyond the limit is the rule's criterion for a signal from a nearby star.",
     },
     tr: {
       name: "Centroid ofseti",
-      why: "Sönükleşme fark görüntüsünde ya da geçiş sırasındaki ışık merkezi kaymasında hedef yıldızdan uzakta görünüyorsa, sinyal büyük olasılıkla yakındaki başka bir yıldızdan gelir.",
+      why: "Sönükleşmenin dedektörde nerede olduğunu ölçer (fark görüntüsü ya da geçiş sırasında ışık merkezi kayması); sınırı aşan ofset, kuralda komşu bir yıldızdan gelen sinyal ölçütüdür.",
     },
   },
   radius: {
     en: {
       name: "Planet radius",
-      why: "A radius above 25 R⊕ (about 2.2 Jupiter radii) exceeds even the most inflated known planets and suggests a stellar-size companion.",
+      why: "Compares the estimated radius with 25 R⊕ (about 2.2 Jupiter radii); larger values are the rule's criterion for a stellar-size companion.",
     },
     tr: {
       name: "Gezegen yarıçapı",
-      why: "25 R⊕'yi (yaklaşık 2.2 Jüpiter yarıçapı) aşan bir yarıçap, bilinen en şişkin gezegenlerden bile büyüktür ve yıldız boyutunda bir yoldaşa işaret eder.",
+      why: "Tahmin edilen yarıçapı 25 R⊕ (yaklaşık 2.2 Jüpiter yarıçapı) ile karşılaştırır; daha büyük değerler kuralda yıldız boyutunda bir yoldaş ölçütüdür.",
     },
   },
   kepler_year: {
     en: {
       name: "Kepler orbital year",
-      why: "A period close to Kepler's 372.5-day orbit around the Sun can come from instrumental systematics that repeat once per spacecraft orbit.",
+      why: "Flags periods between 330 and 400 days, around Kepler's 372.5-day orbit, where instrumental systematics repeat.",
     },
     tr: {
       name: "Kepler yörünge yılı",
-      why: "Kepler'in Güneş çevresindeki 372.5 günlük yörüngesine yakın bir periyot, her uydu yörüngesinde bir kez tekrarlayan aletsel sistematiklerden kaynaklanabilir.",
+      why: "Kepler'in 372.5 günlük yörüngesi çevresinde, 330 ile 400 gün arasındaki periyotları işaretler; bu aralıkta aletsel sistematikler tekrarlar.",
     },
   },
   a_rs: {
     en: {
       name: "Orbit scale a/R*",
-      why: "An a/R* below 1.5 puts the orbit almost at the stellar surface, which fits a contact binary better than a planet.",
+      why: "Compares the fitted a/R* with 1.5; smaller values place the orbit near the stellar surface and are the rule's criterion for a contact binary.",
     },
     tr: {
       name: "Yörünge ölçeği a/R*",
-      why: "1.5'in altındaki bir a/R*, yörüngeyi neredeyse yıldız yüzeyine yerleştirir; bu, bir gezegenden çok temas eden bir çift yıldızla uyumludur.",
+      why: "Uydurulan a/R* değerini 1.5 ile karşılaştırır; daha küçük değerler yörüngeyi yıldız yüzeyine yaklaştırır ve kuralda temas eden çift yıldız ölçütüdür.",
     },
   },
   snr: {
     en: {
       name: "Signal-to-noise",
-      why: "Below a signal-to-noise ratio of 10 the transit is too weak to characterise robustly, so the status cannot rise above Candidate.",
+      why: "Compares the transit signal-to-noise ratio with 10; below it the status is limited to Candidate.",
     },
     tr: {
       name: "Sinyal-gürültü oranı",
-      why: "Sinyal-gürültü oranı 10'un altındayken geçiş güvenilir biçimde nitelendirilemeyecek kadar zayıftır, bu yüzden statü Aday'ın üstüne çıkamaz.",
+      why: "Geçişin sinyal-gürültü oranını 10 ile karşılaştırır; altında statü Aday ile sınırlanır.",
     },
   },
   ml_prob: {
     en: {
       name: "Classifier probability",
-      why: "A planet probability below 50% means the classifier disagrees; it is advisory and can only limit the status to Candidate.",
+      why: "Reports the XGBoost classifier's planet probability; below 50% the status is limited to Candidate, and the classifier cannot set any other status.",
     },
     tr: {
       name: "Sınıflandırıcı olasılığı",
-      why: "%50'nin altındaki bir gezegen olasılığı sınıflandırıcının katılmadığını gösterir; danışma niteliğindedir ve statüyü en fazla Aday ile sınırlayabilir.",
+      why: "XGBoost sınıflandırıcısının gezegen olasılığını bildirir; %50'nin altında statü Aday ile sınırlanır, sınıflandırıcı başka bir statü belirleyemez.",
     },
   },
 };
@@ -153,37 +154,37 @@ export const CENTROID_SHIFT_NAME: Record<Lang, string> = {
  */
 export const VERDICT_COPY: Record<Lang, Record<string, string>> = {
   en: {
-    known_planet: "Period matches the catalogued planet {planet}.",
+    known_planet: "The period matches the catalogued planet {planet} within 0.5%.",
     strong_candidate: "No check failed or went untested.",
     no_signal: "No periodic transit was found above the detection threshold (SNR ≥ 7.1).",
-    odd_even: "Odd and even transits differ in depth at {value} significance, a sign of an eclipsing binary at twice the period.",
-    secondary: "A secondary eclipse at phase 0.5 ({value}) points to a self-luminous companion rather than a planet.",
-    centroid: "The dimming is centred {value} from the target star, so the signal likely comes from another source.",
-    centroid_shift: "The light centroid shifts by {value} during transit, so the signal may come from a nearby star.",
-    radius: "The estimated radius of {value} is too large for a planet and suggests a stellar-size companion.",
-    kepler_year: "The period of {value} is close to Kepler's 372.5-day orbit, where instrumental systematics repeat.",
-    a_rs: "The fitted a/R* of {value} puts the orbit almost at the stellar surface, as in a contact binary.",
-    half_period: "Only every other transit window shows a signal, so the true period may be twice as long and the status stays at Candidate.",
-    snr: "The signal-to-noise ratio of {value} is below {limit}, too weak to characterise robustly, so the status stays at Candidate.",
-    ml_prob: "No false-positive check failed, but the classifier's planet probability of {value} is below {limit}, which limits the status to Candidate.",
-    untested: "The {check} check could not be run, so the status stays at Candidate.",
+    odd_even: "Odd and even transit depths differ at {value}; the limit for this check is {limit}.",
+    secondary: "An eclipse at phase 0.5 was measured at {value}, deeper than 10% of the transit depth; the limits for this check are 3σ and 10%.",
+    centroid: "In the difference image the dimming is centred {value} from the target star; the limit for this check is {limit}.",
+    centroid_shift: "The light centroid shifts {value} during transit; the limit for this check is {limit}.",
+    radius: "The estimated planet radius is {value}; the limit for this check is {limit} R⊕.",
+    kepler_year: "The period is {value}, inside the 330–400 d band around Kepler's 372.5-day orbit.",
+    a_rs: "The fitted a/R* is {value}; the lower limit for this check is {limit}.",
+    half_period: "The signal appears in only half of the transit windows; this check limits the status to Candidate.",
+    snr: "The signal-to-noise ratio is {value}, below the {limit} limit; this check limits the status to Candidate.",
+    ml_prob: "No false-positive check failed; the classifier's planet probability is {value}, below the {limit} limit, which limits the status to Candidate.",
+    untested: "The {check} check could not be run; this limits the status to Candidate.",
     generic: "The rule-based checks set the status to {status}.",
   },
   tr: {
-    known_planet: "Periyot, kataloglanmış {planet} gezegeninin periyoduyla eşleşiyor.",
+    known_planet: "Periyot, kataloglanmış {planet} gezegeninin periyoduyla %0.5 içinde eşleşiyor.",
     strong_candidate: "Başarısız olan ya da test edilemeyen hiçbir test yok.",
     no_signal: "Tespit eşiğinin (SNR ≥ 7.1) üzerinde periyodik bir geçiş bulunamadı.",
-    odd_even: "Tek ve çift geçişlerin derinlikleri {value} anlamlılıkla farklı; bu, periyodun iki katında bir örten çift belirtisidir.",
-    secondary: "Faz 0.5'teki ikincil tutulma ({value}), gezegen yerine kendi ışığını yayan bir yoldaşa işaret ediyor.",
-    centroid: "Sönükleşmenin merkezi hedef yıldızdan {value} uzakta, bu yüzden sinyal büyük olasılıkla başka bir kaynaktan geliyor.",
-    centroid_shift: "Işık merkezi geçiş sırasında {value} kayıyor; sinyal yakındaki bir yıldızdan geliyor olabilir.",
-    radius: "Tahmin edilen {value} yarıçap bir gezegen için fazla büyük ve yıldız boyutunda bir yoldaşa işaret ediyor.",
-    kepler_year: "{value} periyot, Kepler'in 372.5 günlük yörüngesine yakın; bu aralıkta aletsel sistematikler tekrarlar.",
-    a_rs: "Uydurulan a/R* = {value}, yörüngeyi neredeyse yıldız yüzeyine yerleştiriyor; bu, temas eden bir çift yıldıza benziyor.",
-    half_period: "Her iki geçiş penceresinden yalnızca birinde sinyal var; gerçek periyot iki kat uzun olabilir ve statü Aday'da kalıyor.",
-    snr: "Sinyal-gürültü oranı {value}, {limit} sınırının altında; güvenilir nitelendirme için zayıf olduğundan statü Aday'da kalıyor.",
-    ml_prob: "Sahte pozitif testlerinin hiçbiri başarısız olmadı, ancak sınıflandırıcının gezegen olasılığı {value} ile {limit} sınırının altında ve statüyü Aday ile sınırlıyor.",
-    untested: "{check} testi yapılamadı, bu yüzden statü Aday'da kalıyor.",
+    odd_even: "Tek ve çift geçiş derinlikleri {value} düzeyinde farklı; bu testin sınırı {limit}.",
+    secondary: "Faz 0.5'te {value} düzeyinde, geçiş derinliğinin %10'undan derin bir tutulma ölçüldü; bu testin sınırları 3σ ve %10.",
+    centroid: "Fark görüntüsünde sönükleşmenin merkezi hedef yıldızdan {value} uzakta; bu testin sınırı {limit}.",
+    centroid_shift: "Işık merkezi geçiş sırasında {value} kayıyor; bu testin sınırı {limit}.",
+    radius: "Tahmin edilen gezegen yarıçapı {value}; bu testin sınırı {limit} R⊕.",
+    kepler_year: "Periyot {value}; bu, Kepler'in 372.5 günlük yörüngesi çevresindeki 330–400 günlük aralığın içinde.",
+    a_rs: "Uydurulan a/R* {value}; bu testin alt sınırı {limit}.",
+    half_period: "Sinyal geçiş pencerelerinin yalnızca yarısında görülüyor; bu test statüyü Aday ile sınırlıyor.",
+    snr: "Sinyal-gürültü oranı {value}, {limit} sınırının altında; bu test statüyü Aday ile sınırlıyor.",
+    ml_prob: "Hiçbir sahte pozitif testi başarısız olmadı; sınıflandırıcının gezegen olasılığı {value}, {limit} sınırının altında ve bu, statüyü Aday ile sınırlıyor.",
+    untested: "{check} testi çalıştırılamadı; bu, statüyü Aday ile sınırlıyor.",
     generic: "Kural tabanlı testler statüyü {status} olarak belirledi.",
   },
 };

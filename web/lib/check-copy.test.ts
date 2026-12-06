@@ -39,14 +39,20 @@ describe("check copy", () => {
     }
   });
 
+  it("states measurements and rules, never an inference", () => {
+    for (const text of [...strings(CHECK_COPY), ...strings(VERDICT_COPY)]) {
+      expect(text).not.toMatch(/points to|suggests|a sign of|likely|probably|büyük olasılıkla|işaret eder/i);
+    }
+  });
+
   it("verdict templates exist in both languages with the same keys", () => {
     expect(Object.keys(VERDICT_COPY.tr).sort()).toEqual(Object.keys(VERDICT_COPY.en).sort());
   });
 
   it("uses the reviewed Turkish wording", () => {
-    expect(CHECK_COPY.half_period.tr.why).toContain("her iki geçiş penceresinden yalnızca birinde");
-    expect(VERDICT_COPY.tr.half_period).toContain("Her iki geçiş penceresinden yalnızca birinde");
-    expect(VERDICT_COPY.tr.ml_prob).toMatch(/^Sahte pozitif testlerinin hiçbiri başarısız olmadı/);
-    expect(VERDICT_COPY.en.radius).toContain("estimated radius");
+    expect(CHECK_COPY.half_period.tr.why).toContain("yalnızca yarısında görünüp görünmediğini");
+    expect(VERDICT_COPY.tr.half_period).toContain("yalnızca yarısında görülüyor");
+    expect(VERDICT_COPY.tr.ml_prob).toMatch(/^Hiçbir sahte pozitif testi başarısız olmadı/);
+    expect(VERDICT_COPY.en.radius).toContain("estimated planet radius");
   });
 });
