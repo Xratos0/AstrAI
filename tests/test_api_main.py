@@ -28,7 +28,7 @@ def demo_root(tmp_path):
 
 @pytest.fixture
 def client(demo_root):
-    return TestClient(create_app(demo_root))
+    return TestClient(create_app(demo_root, demo_root.parent / "live"))
 
 
 def test_health(client):
@@ -42,7 +42,7 @@ def test_targets_list(client):
 
 
 def test_targets_list_without_index(tmp_path):
-    c = TestClient(create_app(tmp_path / "yok"))
+    c = TestClient(create_app(tmp_path / "yok", tmp_path / "live"))
     assert c.get("/api/targets").json() == []
 
 
@@ -65,7 +65,7 @@ def test_benchmark(client):
 
 
 def test_benchmark_missing(tmp_path):
-    r = TestClient(create_app(tmp_path)).get("/api/benchmark")
+    r = TestClient(create_app(tmp_path, tmp_path / "live")).get("/api/benchmark")
     assert r.status_code == 404
     assert r.json() == {"detail": "benchmark_unavailable"}
 
@@ -88,7 +88,7 @@ def test_file_missing(client, demo_root):
 
 
 def test_cache_reads_once(demo_root):
-    c = TestClient(create_app(demo_root))
+    c = TestClient(create_app(demo_root, demo_root.parent / "live"))
     assert c.get("/api/targets/toi-700").json() == PACKAGE
     (demo_root / "toi-700" / "package.json").write_text("{}", encoding="utf-8")
     assert c.get("/api/targets/toi-700").json() == PACKAGE
