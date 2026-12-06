@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, ApiUnavailableError, getBenchmark, getHealth, getPackage, getTargets, HEALTH_TIMEOUT_MS } from "./api";
+import {
+  ApiError,
+  ApiUnavailableError,
+  cancelLive,
+  getBenchmark,
+  getHealth,
+  getLiveJob,
+  getPackage,
+  getTargets,
+  HEALTH_TIMEOUT_MS,
+  startLive,
+} from "./api";
 
 function respond(status: number, body: unknown = {}) {
   return vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
@@ -93,5 +104,58 @@ describe("api client", () => {
     vi.stubGlobal("fetch", fetchMock);
     await getTargets();
     expect(fetchMock.mock.calls[0][1]?.signal).toBeUndefined();
+  });
+});
+
+describe("live client", () => {
+  it("startLive posts the target and returns job_id and slug on 202", async () => {
+    const fetchMock = respond(202, { job_id: "abc", slug: "live-kepler-5" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(startLive("Kepler-5")).resolves.toEqual({ job_id: "abc", slug: "live-kepler-5" });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://127.0.0.1:8765/api/live");
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toMatchObject({ "Content-Type": "application/json" });
+    expect(JSON.parse(String(init?.body))).toEqual({ target: "Kepler-5" });
+  });
+
+  it("startLive maps 409 busy to { busy: job_id }", async () => {
+    vi.stubGlobal("fetch", respond(409, { detail: "busy", job_id: "run-1" }));
+    await expect(startLive("Kepler-5")).resolves.toEqual({ busy: "run-1" });
+  });
+
+  it("startLive throws ApiError(422) for an invalid target", async () => {
+    vi.stubGlobal("fetch", respond(422, { detail: "invalid_target" }));
+    const err = await startLive("!!").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(422);
+  });
+
+  it("startLive throws ApiError for 500 and ApiUnavailableError for network errors and 503", async () => {
+    vi.stubGlobal("fetch", respond(500, { detail: "internal" }));
+    expect(((await startLive("x").catch((e: unknown) => e)) as ApiError).status).toBe(500);
+    vi.stubGlobal("fetch", respond(503));
+    await expect(startLive("x")).rejects.toBeInstanceOf(ApiUnavailableError);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
+    await expect(startLive("x")).rejects.toBeInstanceOf(ApiUnavailableError);
+  });
+
+  it("getLiveJob returns the summary, or null on 404", async () => {
+    const job = { job_id: "abc", state: "running" };
+    const fetchMock = respond(200, job);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getLiveJob("abc")).resolves.toEqual(job);
+    expect(fetchMock.mock.calls[0][0]).toBe("http://127.0.0.1:8765/api/live/abc");
+    vi.stubGlobal("fetch", respond(404, { detail: "unknown_job" }));
+    await expect(getLiveJob("nope")).resolves.toBeNull();
+  });
+
+  it("cancelLive sends DELETE and returns the summary, or null on 404", async () => {
+    const fetchMock = respond(200, { job_id: "abc", state: "cancelled" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(cancelLive("abc")).resolves.toMatchObject({ state: "cancelled" });
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("DELETE");
+    vi.stubGlobal("fetch", respond(404, { detail: "unknown_job" }));
+    await expect(cancelLive("nope")).resolves.toBeNull();
   });
 });

@@ -8,6 +8,8 @@ export const en = {
   common: {
     recordedDemo: "Recorded demo",
     recordedDemoHint: "Results come from analyses recorded earlier, not from a live run.",
+    liveMode: "Live mode",
+    liveModeHint: "Recorded analyses are listed. Any other target name can be analyzed live, which downloads data and runs the pipeline.",
     notMeasured: "Not measured",
     notTested: "Not tested",
     notApplicable: "Not applicable",
@@ -77,10 +79,18 @@ export const en = {
     notFound: "There is no recorded analysis for this target.",
     picker: {
       label: "Target",
-      search: "Search recorded targets",
+      search: "Search or enter a target name",
       empty: "No recorded target matches.",
       current: "Shown",
       loading: "Opening…",
+      starting: "Starting…",
+      recordedGroup: "Recorded analyses",
+      liveGroup: "Live analyses",
+      liveTag: "Live",
+      analyzeLive: "Analyze “{name}” live",
+      analyzeLiveAnyway: "Run “{name}” live anyway",
+      invalidName: "Use letters, digits, spaces and . _ + - (up to 40 characters).",
+      startFailed: "The analysis could not be started.",
     },
     role: {
       small_rocky: "Small rocky planet",

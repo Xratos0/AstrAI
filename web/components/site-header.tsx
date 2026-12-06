@@ -24,7 +24,7 @@ export async function SiteHeader() {
         <MainNav />
 
         <div className="ml-auto flex items-center gap-2">
-          {health?.mode === "demo" && (
+          {health && (health.live || health.mode === "demo") && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Badge
@@ -32,10 +32,10 @@ export async function SiteHeader() {
                   tabIndex={0}
                   className="h-6 rounded-sm px-2 font-normal text-muted-foreground"
                 >
-                  {dict.common.recordedDemo}
+                  {health.live ? dict.common.liveMode : dict.common.recordedDemo}
                 </Badge>
               </TooltipTrigger>
-              <TooltipContent>{dict.common.recordedDemoHint}</TooltipContent>
+              <TooltipContent>{health.live ? dict.common.liveModeHint : dict.common.recordedDemoHint}</TooltipContent>
             </Tooltip>
           )}
           <LanguageToggle />

@@ -7,8 +7,8 @@ import type { DemoTarget } from "@/lib/types";
 import { AnalysisView } from "./analysis-view";
 
 const TARGETS: DemoTarget[] = [
-  { slug: "kepler-10", target: "Kepler-10", mission: "Kepler", role: "small_rocky", status_code: "known_planet", generated_at: "2026-12-05T20:52:23Z" },
-  { slug: "koi-1811", target: "KIC 3966262", mission: "Kepler", role: "background_source", status_code: "fp_suspect", generated_at: "2026-12-05T21:14:49Z" },
+  { slug: "kepler-10", target: "Kepler-10", mission: "Kepler", role: "small_rocky", source: "demo", status_code: "known_planet", generated_at: "2026-12-05T20:52:23Z" },
+  { slug: "koi-1811", target: "KIC 3966262", mission: "Kepler", role: "background_source", source: "demo", status_code: "fp_suspect", generated_at: "2026-12-05T21:14:49Z" },
 ];
 
 // uPlot needs a real canvas; the charts have their own tests.

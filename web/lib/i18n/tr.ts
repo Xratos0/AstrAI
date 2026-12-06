@@ -7,6 +7,8 @@ export const tr: Dict = {
   common: {
     recordedDemo: "Kayıtlı demo",
     recordedDemoHint: "Sonuçlar canlı bir çalıştırmadan değil, daha önce kaydedilmiş analizlerden gelir.",
+    liveMode: "Canlı mod",
+    liveModeHint: "Kayıtlı analizler listelenir. Başka bir hedef adı canlı analiz edilebilir; bu, veriyi indirir ve hattı çalıştırır.",
     notMeasured: "Ölçülmedi",
     notTested: "Test edilmedi",
     notApplicable: "Uygulanamaz",
@@ -76,10 +78,18 @@ export const tr: Dict = {
     notFound: "Bu hedef için kayıtlı bir analiz yok.",
     picker: {
       label: "Hedef",
-      search: "Kayıtlı hedeflerde ara",
+      search: "Hedef ara veya hedef adı gir",
       empty: "Eşleşen kayıtlı hedef yok.",
       current: "Gösterilen",
       loading: "Açılıyor…",
+      starting: "Başlatılıyor…",
+      recordedGroup: "Kayıtlı analizler",
+      liveGroup: "Canlı analizler",
+      liveTag: "Canlı",
+      analyzeLive: "“{name}” için canlı analiz başlat",
+      analyzeLiveAnyway: "“{name}” için yine de canlı analiz başlat",
+      invalidName: "Harf, rakam, boşluk ve . _ + - kullanın (en fazla 40 karakter).",
+      startFailed: "Analiz başlatılamadı.",
     },
     role: {
       small_rocky: "Küçük kayalık gezegen",

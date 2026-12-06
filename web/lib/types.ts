@@ -161,7 +161,7 @@ export interface Package {
     mission: Mission;
     generated_at: string;
     code_commit: string | null;
-    mode: "recorded";
+    mode: "recorded" | "live";
   };
   star: Star;
   verdict: Verdict;
@@ -190,14 +190,37 @@ export interface DemoTarget {
   slug: string;
   target: string;
   mission: Mission;
+  /** Live items carry no role. */
   role: DemoRole | null;
-  status_code: StatusCode;
+  /** "demo": recorded index entry. "live": a package produced by a live run. */
+  source: "demo" | "live";
+  /** Live items arrive with "ok"; only demo items carry a vetting status. */
+  status_code: StatusCode | "ok";
   generated_at: string;
 }
 
 export interface Health {
   ok: boolean;
-  mode: "demo" | "live";
+  mode: "demo";
+  live?: boolean;
+}
+
+// ------------------------------------------------------------------ live jobs (api/live_jobs.py)
+
+export type StepCode = "star" | "download" | "search" | "checks" | "difference_image" | "fit" | "classify" | "note";
+
+export type StepState = "pending" | "running" | "done" | "skipped";
+
+export type LiveErrorCode = "not_found" | "network" | "cancelled" | "timeout" | "internal";
+
+export interface LiveJob {
+  job_id: string;
+  target: string;
+  slug: string;
+  state: "running" | "done" | "failed" | "cancelled";
+  started_at: string;
+  steps: { code: StepCode; state: StepState }[];
+  error_code: LiveErrorCode | null;
 }
 
 // ------------------------------------------------------------------ benchmark summary
