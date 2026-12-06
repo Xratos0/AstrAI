@@ -100,6 +100,35 @@ docker compose up --build -d
 
 ---
 
+## Web arayüzü
+
+Web arayüzü, gerçek analizlerin kaydedilmiş bir demosudur: altı hedefin ışık eğrisi, yanlış pozitif kontrolleri, uyum parametreleri ve 200 hedefli kör ölçüt sonuçları `demo/` altındaki kayıtlı paketlerden okunur. Çalıştırmak için API anahtarı gerekmez.
+
+![Kepler-22 analizi](docs/images/web-analysis-kepler22.png)
+
+![KOI-1811 analizi: merkez kayması kontrolü](docs/images/web-analysis-koi1811.png)
+
+![Ölçüt sonuçları sayfası](docs/images/web-benchmark.png)
+
+![Nasıl çalışır sayfası](docs/images/web-how-it-works.png)
+
+### Yerelde çalıştırma
+
+```bash
+# 1. Python bağımlılıkları (kök dizinde)
+pip install -r requirements.txt
+
+# 2. Web bağımlılıkları
+cd web && npm install
+
+# 3. Python servisini (8765) ve arayüzü (3000) birlikte başlat
+npm run dev
+```
+
+Ardından http://localhost:3000 adresini açın. Arayüzden canlı analiz çalıştırmak bu sürümün kapsamında değildir (ikinci aşama). Yeni analiz çalıştırmak için Gradio uygulaması (`python app.py`) hâlâ kullanılabilir.
+
+---
+
 ## ⚙️ Çevre Değişkenleri (.env)
 
 | Değişken | Açıklama |

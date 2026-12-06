@@ -90,6 +90,35 @@ docker compose up --build -d
 
 ---
 
+## Web interface
+
+The web interface is a recorded demo of real analyses: the light curves, false-positive checks and fitted parameters for six targets, and the 200-target blind benchmark results, are read from the saved packages under `demo/`. No API key is needed to run it.
+
+![Kepler-22 analysis](docs/images/web-analysis-kepler22.png)
+
+![KOI-1811 analysis: centroid offset check](docs/images/web-analysis-koi1811.png)
+
+![Benchmark results page](docs/images/web-benchmark.png)
+
+![How it works page](docs/images/web-how-it-works.png)
+
+### Run locally
+
+```bash
+# 1. Python dependencies (repository root)
+pip install -r requirements.txt
+
+# 2. Web dependencies
+cd web && npm install
+
+# 3. Start the Python service (8765) and the interface (3000) together
+npm run dev
+```
+
+Then open http://localhost:3000. Running a live analysis from the interface is not part of this version (phase 2). To run a new analysis, the Gradio app (`python app.py`) still works.
+
+---
+
 ## ⚙️ Environment variables (`.env`)
 
 | Variable | Description |
