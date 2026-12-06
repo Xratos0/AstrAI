@@ -86,7 +86,7 @@ describe("TargetPicker", () => {
     renderWithI18n(<TargetPicker current="kepler-10" targets={TARGETS} />);
     await openAndType("Kepler-5");
     await userEvent.click(await screen.findByRole("option", { name: /Analyze/ }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/live/j9"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/live/j9?busy=1"));
   });
 
   it("shows the busy state while starting", async () => {

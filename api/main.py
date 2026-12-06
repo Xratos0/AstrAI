@@ -5,6 +5,7 @@ Bilerek hafif: bilim modüllerini içe aktarmaz, yalnızca JSON okur ve PDF/TeX 
 import json
 import re
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -49,7 +50,14 @@ def create_app(demo_root: Path | None = None, live_root: Path | None = None,
 
     def _unknown_job():
         return HTTPException(status_code=404, detail="unknown_job")
-    app = FastAPI(title="AstrAI demo API")
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        yield
+        if holder["jobs"] is not None:  # kapanışta çalışan analiz süreci yetim kalmasın
+            holder["jobs"].shutdown()
+
+    app = FastAPI(title="AstrAI demo API", lifespan=lifespan)
     cache: dict = {}  # ilk istekte okunur, bellekte tutulur
 
     def _read(key: str, path: Path):

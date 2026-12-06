@@ -1,7 +1,7 @@
 """live_jobs testleri için sahte çalışan süreç.
 
 Kullanım: python fake_live_worker.py <mod> <olay_dosyası>
-Modlar: ok, error, crash, sleep, spawn_child_sleep
+Modlar: ok, error, crash, sleep, spawn_child_sleep, done_sleep
 """
 import json
 import subprocess
@@ -40,6 +40,10 @@ def main():
             return 3
         if mode == "sleep":
             write({"event": "step", "code": "star", "state": "start"})
+            time.sleep(60)
+            return 0
+        if mode == "done_sleep":  # bitiş olayını yazar ama süreç çıkmaz
+            write({"event": "done", "slug": "fake"})
             time.sleep(60)
             return 0
         if mode == "spawn_child_sleep":

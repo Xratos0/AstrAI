@@ -23,6 +23,7 @@ _STEP_STATES = {"start": "running", "done": "done", "skipped": "skipped"}
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _IS_WINDOWS = os.name == "nt"
 _KILL_WAIT_S = 10
+_EXIT_GRACE_S = 5  # son olay okunduktan sonra sürecin kendiliğinden çıkması için bekleme
 
 
 class BusyError(RuntimeError):
@@ -161,6 +162,13 @@ class LiveJobs:
         - live_root/.old-<slug>-<pid>: <slug>/ yoksa önceki sonuç geri konur, varsa silinir.
         - events_root/*/tmp: öldürülmüş işçilerin indirme önbelleği, silinir.
         """
+        self._sweep_live_stale()
+        for tmp in self.events_root.glob("*/tmp"):
+            if tmp.is_dir():
+                _rmtree_retry(tmp)
+
+    def _sweep_live_stale(self):
+        """live_root altındaki .tmp-* (silinir) ve .old-<slug>-<pid> (geri konur ya da silinir) artıkları."""
         for p in sorted(self.live_root.iterdir()):
             if not p.is_dir():
                 continue
@@ -175,14 +183,6 @@ class LiveJobs:
                         continue
                     except OSError:
                         pass
-                _rmtree_retry(p)
-        for tmp in self.events_root.glob("*/tmp"):
-            if tmp.is_dir():
-                _rmtree_retry(tmp)
-
-    def _sweep_live_tmp(self):
-        for p in self.live_root.glob(".tmp-*"):
-            if p.is_dir():
                 _rmtree_retry(p)
 
     def start(self, target, slug):
@@ -229,8 +229,25 @@ class LiveJobs:
                 return None
             self._refresh(job)
             if job.state == "running":
-                self._kill(job, "cancelled", "cancelled")
+                if job._terminal is not None:
+                    # Bitiş olayı okundu: iş gerçekte bitti, iptal edilmiş sayılmaz
+                    state, code = job._terminal
+                    try:
+                        job.proc.wait(timeout=_EXIT_GRACE_S)
+                    except subprocess.TimeoutExpired:
+                        self._kill(job, state, code)
+                    else:
+                        self._refresh(job)
+                else:
+                    self._kill(job, "cancelled", "cancelled")
             return job.summary()
+
+    def shutdown(self):
+        """Sunucu kapanırken çalışan işi (varsa) süreç ağacıyla öldürür."""
+        with self._lock:
+            cur = self._jobs.get(self._current) if self._current else None
+        if cur is not None:
+            self.cancel(cur.job_id)
 
     def _refresh(self, job):
         """Durumu olaylardan, süreç çıkışından ve süreden türetir. Bitmiş durum değişmez."""
@@ -248,8 +265,8 @@ class LiveJobs:
         _kill_tree(job.proc)
         job.read_events()
         # Sert öldürme işçinin finally'sini atlar; aynı anda tek iş çalıştığından
-        # live_root/.tmp-* artıkları yalnızca bu işe aittir
-        self._sweep_live_tmp()
+        # live_root/.tmp-* ve .old-* artıkları yalnızca bu işe aittir
+        self._sweep_live_stale()
         self._finish(job, state, code)
 
     def _finish(self, job, state, code):

@@ -78,7 +78,8 @@ export const en = {
   live: {
     pageTitle: "Live analysis",
     loading: "Checking the analysis…",
-    usualDuration: "Live analyses usually take 1–3 minutes.",
+    usualDuration: "A live analysis takes a few minutes, depending on the target and the machine.",
+    busyNotice: "An analysis is already running: {target}.",
     elapsed: "Elapsed",
     stepsLabel: "Analysis steps",
     cancel: "Cancel",
@@ -101,6 +102,7 @@ export const en = {
       running: "Running",
       done: "Done",
       skipped: "Skipped",
+      stopped: "Stopped",
     },
     step: {
       star: "Star parameters",

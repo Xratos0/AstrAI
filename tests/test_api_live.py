@@ -203,3 +203,13 @@ def test_start_oserror_is_500_internal(tmp_path):
     r = client.post("/api/live", json={"target": "Kepler 5"})
     assert r.status_code == 500
     assert r.json() == {"detail": "internal"}
+
+
+def test_shutdown_cancels_running_job(env):
+    client, _live, jobs = env("sleep")
+    with client:
+        job_id = client.post("/api/live", json={"target": "Kepler-5"}).json()["job_id"]
+        proc = jobs._jobs[job_id].proc
+        assert proc.poll() is None
+    assert proc.poll() is not None
+    assert jobs.get(job_id)["state"] == "cancelled"

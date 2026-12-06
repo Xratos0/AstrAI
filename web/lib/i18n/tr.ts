@@ -77,7 +77,8 @@ export const tr: Dict = {
   live: {
     pageTitle: "Canlı analiz",
     loading: "Analiz durumu denetleniyor…",
-    usualDuration: "Canlı analizler genellikle 1–3 dakika sürer.",
+    usualDuration: "Canlı analiz, hedefe ve bilgisayara göre birkaç dakika sürer.",
+    busyNotice: "Zaten çalışan bir analiz var: {target}.",
     elapsed: "Geçen süre",
     stepsLabel: "Analiz adımları",
     cancel: "İptal",
@@ -100,6 +101,7 @@ export const tr: Dict = {
       running: "Çalışıyor",
       done: "Bitti",
       skipped: "Atlandı",
+      stopped: "Durdu",
     },
     step: {
       star: "Yıldız parametreleri",

@@ -246,3 +246,30 @@ def test_startup_restores_orphaned_old(tmp_path):
     LiveJobs(live, tmp_path / "events", command=_fake("ok"))
     assert (live / "kepler-10" / "package.json").read_text() == "prev"
     assert sorted(p.name for p in live.iterdir()) == ["kepler-10", "toi-700"]
+
+
+def test_cancel_after_terminal_event_keeps_real_state(make_jobs, monkeypatch):
+    import api.live_jobs as lj
+    monkeypatch.setattr(lj, "_EXIT_GRACE_S", 0.3)
+    jobs = make_jobs("done_sleep")
+    job_id = jobs.start("x", "x")["job_id"]
+    _wait(lambda: any(e["event"] == "done" for e in _events(jobs, job_id)))
+    job = jobs.cancel(job_id)
+    assert job["state"] == "done"
+    assert job["error_code"] is None
+    assert not _alive(jobs._jobs[job_id].proc.pid)
+    assert jobs.get(job_id)["state"] == "done"
+
+
+def test_cancel_restores_orphaned_old(make_jobs):
+    jobs = make_jobs("sleep")
+    job_id = jobs.start("x", "x")["job_id"]
+    old = jobs.live_root / ".old-kepler-10-4321"
+    old.mkdir()
+    (old / "package.json").write_text("prev")
+    dup = jobs.live_root / ".old-toi-700-55"  # sonucu yerinde olan slug: silinir
+    dup.mkdir()
+    (jobs.live_root / "toi-700").mkdir()
+    jobs.cancel(job_id)
+    assert (jobs.live_root / "kepler-10" / "package.json").read_text() == "prev"
+    assert not old.exists() and not dup.exists()

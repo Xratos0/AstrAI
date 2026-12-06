@@ -39,7 +39,7 @@ describe("RunLiveButton", () => {
     startLive.mockResolvedValue({ busy: "j3" });
     renderWithI18n(<RunLiveButton target="Kepler-9" mode="live" />);
     await userEvent.click(screen.getByRole("button", { name: "Run again" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/live/j3"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/live/j3?busy=1"));
   });
 
   it("reports start failures", async () => {

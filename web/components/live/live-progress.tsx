@@ -28,8 +28,15 @@ function parseStart(iso: string): number {
 }
 
 /** Neutral marker per step state: empty circle, filled dot, check, dash. No motion, no status colours. */
-function Marker({ state }: { state: StepState }) {
+function Marker({ state }: { state: StepState | "stopped" }) {
   const base = "inline-flex size-4 shrink-0 items-center justify-center";
+  if (state === "stopped") {
+    return (
+      <span aria-hidden="true" className={`${base} text-sm leading-none text-muted-foreground`}>
+        ■
+      </span>
+    );
+  }
   if (state === "running") {
     return (
       <span aria-hidden="true" className={base}>
@@ -61,7 +68,7 @@ function Marker({ state }: { state: StepState }) {
 type View = { kind: "loading" } | { kind: "job"; job: LiveJob } | { kind: "untracked" } | { kind: "unavailable" };
 
 /** Progress page body for a live analysis: polls the job once a second until it ends. */
-export function LiveProgress({ jobId }: { jobId: string }) {
+export function LiveProgress({ jobId, busy = false }: { jobId: string; busy?: boolean }) {
   const { dict } = useI18n();
   const t = dict.live;
   const router = useRouter();
@@ -163,7 +170,7 @@ export function LiveProgress({ jobId }: { jobId: string }) {
     setRetrying(true);
     try {
       const res = await startLive(target);
-      router.push(`/live/${encodeURIComponent("busy" in res ? res.busy : res.job_id)}`);
+      router.push("busy" in res ? `/live/${encodeURIComponent(res.busy)}?busy=1` : `/live/${encodeURIComponent(res.job_id)}`);
     } catch (err) {
       setActionError(err instanceof ApiUnavailableError ? dict.apiUnavailable.title : err instanceof ApiError && err.status === 422 ? dict.analysis.picker.invalidName : t.startFailed);
       setRetrying(false);
@@ -219,17 +226,23 @@ export function LiveProgress({ jobId }: { jobId: string }) {
         </p>
       </div>
 
+      {busy && job.state === "running" && <p className="text-sm">{t.busyNotice.replace("{target}", job.target)}</p>}
+
       {job.state === "running" && <p className="text-sm">{t.usualDuration}</p>}
 
       <div aria-live="polite">
         <ol aria-label={t.stepsLabel} className="divide-y border-y">
-          {job.steps.map((step) => (
-            <li key={step.code} className="flex min-h-11 items-center gap-3 py-2">
-              <Marker state={step.state} />
-              <span className={step.state === "skipped" ? "flex-1 text-muted-foreground" : "flex-1"}>{t.step[step.code]}</span>
-              <span className="text-sm text-muted-foreground">{t.stepState[step.state]}</span>
-            </li>
-          ))}
+          {job.steps.map((step) => {
+            // A step still marked running after the job ended was stopped, not running.
+            const shown = step.state === "running" && job.state !== "running" ? "stopped" : step.state;
+            return (
+              <li key={step.code} className="flex min-h-11 items-center gap-3 py-2">
+                <Marker state={shown} />
+                <span className={shown === "skipped" ? "flex-1 text-muted-foreground" : "flex-1"}>{t.step[step.code]}</span>
+                <span className="text-sm text-muted-foreground">{t.stepState[shown]}</span>
+              </li>
+            );
+          })}
         </ol>
       </div>
 

@@ -21,7 +21,7 @@ export function RunLiveButton({ target, mode }: { target: string; mode: "recorde
     setStarting(true);
     try {
       const res = await startLive(target);
-      router.push(`/live/${encodeURIComponent("busy" in res ? res.busy : res.job_id)}`);
+      router.push("busy" in res ? `/live/${encodeURIComponent(res.busy)}?busy=1` : `/live/${encodeURIComponent(res.job_id)}`);
     } catch (err) {
       if (err instanceof ApiUnavailableError) setError(dict.apiUnavailable.title);
       else if (err instanceof ApiError && err.status === 422) setError(dict.analysis.picker.invalidName);

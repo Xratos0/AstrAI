@@ -58,9 +58,9 @@ export function TargetPicker({ current, targets }: { current: string; targets: D
     setStarting(true);
     try {
       const res = await startLive(name);
-      const id = "busy" in res ? res.busy : res.job_id;
+      const href = "busy" in res ? `/live/${encodeURIComponent(res.busy)}?busy=1` : `/live/${encodeURIComponent(res.job_id)}`;
       setQuery("");
-      startTransition(() => router.push(`/live/${encodeURIComponent(id)}`));
+      startTransition(() => router.push(href));
     } catch (err) {
       if (err instanceof ApiUnavailableError) setError(dict.apiUnavailable.title);
       else if (err instanceof ApiError && err.status === 422) setError(t.picker.invalidName);

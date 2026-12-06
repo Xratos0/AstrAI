@@ -7,8 +7,9 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: dict.live.pageTitle };
 }
 
-export default async function LivePage({ params }: PageProps<"/live/[jobId]">) {
+export default async function LivePage({ params, searchParams }: PageProps<"/live/[jobId]">) {
   const { jobId } = await params;
+  const { busy } = await searchParams;
   // key: a new job id (Try again, Run again) starts from a clean polling state.
-  return <LiveProgress key={jobId} jobId={jobId} />;
+  return <LiveProgress key={jobId} jobId={jobId} busy={busy === "1"} />;
 }

@@ -59,7 +59,7 @@ describe("LiveProgress", () => {
     await mount();
     expect(screen.getByRole("heading", { level: 1, name: /Kepler-9/ })).toBeInTheDocument();
     expect(screen.getByText("0:47")).toBeInTheDocument();
-    expect(screen.getByText("Live analyses usually take 1–3 minutes.")).toBeInTheDocument();
+    expect(screen.getByText("A live analysis takes a few minutes, depending on the target and the machine.")).toBeInTheDocument();
     const items = within(screen.getByRole("list", { name: "Analysis steps" })).getAllByRole("listitem");
     expect(items.map((li) =>
         Array.from(li.querySelectorAll(":scope > span:not([aria-hidden])"))
@@ -129,6 +129,35 @@ describe("LiveProgress", () => {
     expect(getLiveJob).toHaveBeenCalledTimes(1);
   });
 
+  it("shows steps of a failed job as stopped, never running", async () => {
+    getLiveJob.mockResolvedValue(job({ state: "failed", error_code: "not_found" }, { star: "done", download: "running" }));
+    await mount();
+    const list = within(screen.getByRole("list", { name: "Analysis steps" }));
+    expect(list.queryByText("Running")).toBeNull();
+    expect(list.getByText("Stopped")).toBeInTheDocument();
+  });
+
+  it("shows steps of a cancelled job as stopped in Turkish", async () => {
+    getLiveJob.mockResolvedValue(job({ state: "cancelled", error_code: "cancelled" }, { download: "running" }));
+    await mount("tr");
+    const list = within(screen.getByRole("list", { name: "Analiz adımları" }));
+    expect(list.queryByText("Çalışıyor")).toBeNull();
+    expect(list.getByText("Durdu")).toBeInTheDocument();
+  });
+
+  it("shows the busy line when opened after a busy answer", async () => {
+    getLiveJob.mockResolvedValue(job({ target: "Kepler-5" }, { star: "running" }));
+    renderWithI18n(<LiveProgress jobId="j1" busy />);
+    await advance(0);
+    expect(screen.getByText("An analysis is already running: Kepler-5.")).toBeInTheDocument();
+  });
+
+  it("has no busy line without the busy flag", async () => {
+    getLiveJob.mockResolvedValue(job());
+    await mount();
+    expect(screen.queryByText(/already running/)).toBeNull();
+  });
+
   it("Try again starts the same target and opens the new job", async () => {
     getLiveJob.mockResolvedValue(job({ state: "failed", error_code: "network" }));
     startLive.mockResolvedValue({ job_id: "j2", slug: "live-kepler-9" });
@@ -147,7 +176,7 @@ describe("LiveProgress", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     });
-    expect(push).toHaveBeenCalledWith("/live/j9");
+    expect(push).toHaveBeenCalledWith("/live/j9?busy=1");
   });
 
   it("says so when Try again cannot start the analysis", async () => {

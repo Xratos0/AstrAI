@@ -1447,8 +1447,6 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
 
     t_model = np.linspace(-phase_window, phase_window, 1000)
     f_model = fit["f0"] * limb_darkened_transit_flux(t_model, fit_t0, fit_rp_rs, fit_dur, fit_b, u1, u2)
-    emit("fit", "done")
-
     # Statik Matplotlib Çizimi
     if not fast:
         print(f"[8/8] Grafikler birleştiriliyor -> {plot_filename}")
@@ -1483,6 +1481,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         plt.tight_layout()
         plt.savefig(plot_filename, dpi=150)
         plt.close()
+    emit("fit", "done")
 
     return {
         "target": clean_target,
