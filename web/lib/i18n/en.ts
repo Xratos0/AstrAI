@@ -248,7 +248,7 @@ export const en = {
     },
     rounds: {
       title: "Round by round",
-      description: "Period match, false positives caught and planets called false positive for development rounds 0, 2, 3, 4 and 5, then the first and second look at the test half. The first test look ran on round-2 code (313fdca) and the second on round-3 code (1b5b4d5); rounds 4 and 5 never ran on the test half. Round 1, which added the difference-image centroid check, is not shown because round 2 was scored by applying new decision rules to round 1's measurements, so the round-2 column already includes it. Hover a column to read its values.",
+      description: "Period match, false positives caught and planets called false positive for development rounds 0, 2, 3, 4 and 5, then the first and second look at the test half. The first test look ran on round-2 code (313fdca) and the second on round-3 code (1b5b4d5); rounds 4 and 5 never ran on the test half; round 1 (the difference-image centroid check) is left out because round 2 was scored by applying new decision rules to round 1's measurements, so its column already includes that change. Hover a column to read its values.",
       inSampleNote: "Hollow marker: dev only, in-sample",
       period: "Period match",
       fpCaught: "FP caught",

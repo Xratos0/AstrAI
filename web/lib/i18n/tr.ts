@@ -247,7 +247,7 @@ export const tr: Dict = {
     },
     rounds: {
       title: "Turdan tura",
-      description: "Geliştirme turları 0, 2, 3, 4 ve 5 ile test yarısına ilk ve ikinci bakış için periyot eşleşmesi, yakalanan sahte pozitifler ve sahte pozitif denen gezegenler. Test yarısına ilk bakış tur 2 kodunda (313fdca), ikinci bakış tur 3 kodunda (1b5b4d5) çalıştı; tur 4 ve 5 test yarısında hiç çalışmadı. Fark görüntüsü centroid testini ekleyen tur 1 gösterilmiyor, çünkü tur 2 yeni karar kuralları tur 1'in ölçümlerine uygulanarak puanlandı; tur 2 sütunu tur 1'in değişikliğini zaten içeriyor. Değerleri okumak için bir sütunun üzerine gelin.",
+      description: "Geliştirme turları 0, 2, 3, 4 ve 5 ile test yarısına ilk ve ikinci bakış için periyot eşleşmesi, yakalanan sahte pozitifler ve sahte pozitif denen gezegenler. Test yarısına ilk bakış tur 2 kodunda (313fdca), ikinci bakış tur 3 kodunda (1b5b4d5) çalıştı; tur 4 ve 5 test yarısında hiç çalışmadı; tur 1 (fark görüntüsü centroid testi) gösterilmiyor, çünkü tur 2 yeni karar kuralları tur 1'in ölçümlerine uygulanarak puanlandı ve sütunu bu değişikliği zaten içeriyor. Değerleri okumak için bir sütunun üzerine gelin.",
       inSampleNote: "İçi boş işaret: yalnız dev, örneklem içi",
       period: "Periyot eşleşmesi",
       fpCaught: "Yakalanan SP",
