@@ -43,6 +43,22 @@ def _now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _rmtree_retry(path, tries=5, delay=0.2):
+    """Dizini siler; Windows dosya kilitleri için kısa aralıklarla yeniden dener.
+    Hâlâ duruyorsa uyarı stderr'e yazılır (sessiz kalmaz). Silindiyse True."""
+    path = Path(path)
+    for i in range(tries):
+        if not path.exists():
+            return True
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            return True
+        if i < tries - 1:
+            time.sleep(delay)
+    print(f"live_jobs: silinemedi: {path}", file=sys.stderr)
+    return False
+
+
 def _kill_tree(proc):
     """Süreci ve tüm alt süreçlerini öldürür, çıkışını bekler."""
     if proc.poll() is None:
@@ -139,10 +155,35 @@ class LiveJobs:
         self._sweep_stale()
 
     def _sweep_stale(self):
-        """Açılışta hiçbir çalışan işe ait olamayan .tmp-*/.old-* dizinlerini siler."""
-        for p in self.live_root.iterdir():
-            if p.is_dir() and (p.name.startswith(".tmp-") or p.name.startswith(".old-")):
-                shutil.rmtree(p, ignore_errors=True)
+        """Açılışta hiçbir çalışan işe ait olamayan artıkları temizler.
+
+        - live_root/.tmp-*: yarım kalmış yayın hazırlığı, silinir.
+        - live_root/.old-<slug>-<pid>: <slug>/ yoksa önceki sonuç geri konur, varsa silinir.
+        - events_root/*/tmp: öldürülmüş işçilerin indirme önbelleği, silinir.
+        """
+        for p in sorted(self.live_root.iterdir()):
+            if not p.is_dir():
+                continue
+            if p.name.startswith(".tmp-"):
+                _rmtree_retry(p)
+            elif p.name.startswith(".old-"):
+                slug = p.name[len(".old-"):].rsplit("-", 1)[0]
+                final = self.live_root / slug
+                if slug and not final.exists():
+                    try:
+                        os.replace(p, final)  # yer değiştirme yarıda kalmış: eski sonucu koru
+                        continue
+                    except OSError:
+                        pass
+                _rmtree_retry(p)
+        for tmp in self.events_root.glob("*/tmp"):
+            if tmp.is_dir():
+                _rmtree_retry(tmp)
+
+    def _sweep_live_tmp(self):
+        for p in self.live_root.glob(".tmp-*"):
+            if p.is_dir():
+                _rmtree_retry(p)
 
     def start(self, target, slug):
         with self._lock:
@@ -206,10 +247,13 @@ class LiveJobs:
     def _kill(self, job, state, code):
         _kill_tree(job.proc)
         job.read_events()
-        shutil.rmtree(job.tmp_dir, ignore_errors=True)  # sert öldürme işçinin finally'sini atlar
+        # Sert öldürme işçinin finally'sini atlar; aynı anda tek iş çalıştığından
+        # live_root/.tmp-* artıkları yalnızca bu işe aittir
+        self._sweep_live_tmp()
         self._finish(job, state, code)
 
     def _finish(self, job, state, code):
+        _rmtree_retry(job.tmp_dir)  # her bitiş durumunda indirme önbelleği kalmasın
         job.state = state
         job.error_code = code
         if self._current == job.job_id:
