@@ -104,12 +104,15 @@ def create_app(demo_root: Path | None = None, live_root: Path | None = None,
             meta = pkg.get("meta") if isinstance(pkg, dict) else None
             if not isinstance(meta, dict):
                 continue
+            verdict = pkg.get("verdict")
+            status = verdict.get("status_code") if isinstance(verdict, dict) else None
             target, gen, mission = meta.get("target"), meta.get("generated_at"), meta.get("mission")
             # bozuk tek paket listeyi düşürmesin: beklenen alanlar metin değilse atla
-            if not isinstance(target, str) or not isinstance(gen, str)                     or not (mission is None or isinstance(mission, str)):
+            if not (isinstance(target, str) and isinstance(gen, str) and isinstance(status, str)
+                    and (mission is None or isinstance(mission, str))):
                 continue
             items.append({"slug": d.name, "target": target, "mission": mission,
-                          "role": None, "source": "live", "status_code": "ok",
+                          "role": None, "source": "live", "status_code": status,
                           "generated_at": gen})
         items.sort(key=lambda e: e["generated_at"], reverse=True)
         return items

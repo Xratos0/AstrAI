@@ -20,8 +20,8 @@ def _fake(mode):
     return command
 
 
-def _package(target="Kepler 5", generated_at="2026-02-01T00:00:00Z"):
-    return {"meta": {"slug": "x", "target": target, "mission": "Kepler",
+def _package(target="Kepler 5", generated_at="2026-02-01T00:00:00Z", status="fp_suspect"):
+    return {"verdict": {"status_code": status}, "meta": {"slug": "x", "target": target, "mission": "Kepler",
                      "generated_at": generated_at, "mode": "live"}}
 
 
@@ -64,7 +64,7 @@ def test_start_poll_and_listing(env):
     items = client.get("/api/targets").json()
     live_items = [i for i in items if i["source"] == "live"]
     assert live_items == [{"slug": "live-kepler-5", "target": "Kepler 5", "mission": "Kepler",
-                           "role": None, "source": "live", "status_code": "ok",
+                           "role": None, "source": "live", "status_code": "fp_suspect",
                            "generated_at": "2026-02-01T00:00:00Z"}]
     assert client.get("/api/targets/live-kepler-5").json() == _package()
 
@@ -185,7 +185,9 @@ def test_malformed_package_does_not_break_listing(env):
     for name, pkg in (("live-good", _package("Good", "2026-01-01T00:00:00Z")),
                       ("live-badgen", _package("Bad", 12345)),
                       ("live-badtarget", {"meta": {"target": ["x"], "generated_at": "2026-01-01"}}),
-                      ("live-nometa", {"x": 1})):
+                      ("live-nometa", {"x": 1}),
+                      ("live-nostatus", {"verdict": {}, "meta": _package()["meta"]}),
+                      ("live-badstatus", {"verdict": {"status_code": 3}, "meta": _package()["meta"]})):
         (live / name).mkdir(parents=True)
         (live / name / "package.json").write_text(json.dumps(pkg), encoding="utf-8")
     r = client.get("/api/targets")
