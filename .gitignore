@@ -11,3 +11,5 @@ observations/
 .pytest_cache/
 benchmark/results/
 benchmark/cache/
+
+live/

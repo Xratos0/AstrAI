@@ -114,11 +114,11 @@ def build_summary(data_dir: Path, targets: pd.DataFrame, n_boot: int = 2000) -> 
     table = [row for run in TABLE_RUNS for row in _table(run, results[run], targets)]
 
     # Yerel içe aktarma: scripts paketi yalnızca derleme zamanında gerekir
-    from scripts.build_demo import _code_commit, _now
+    from api.pipeline_run import code_commit, now_iso
     return _clean({
         "headline": headline,
         "first_look": first_look,
         "rounds": rounds,
         "targets": table,
-        "provenance": {"generated_at": _now(), "code_commit": _code_commit()},
+        "provenance": {"generated_at": now_iso(), "code_commit": code_commit()},
     })

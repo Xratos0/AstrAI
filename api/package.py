@@ -186,7 +186,7 @@ def _additional(signals):
     return out
 
 
-def build_package(transit, stellar, ml, llm, meta, files=None):
+def build_package(transit, stellar, ml, llm, meta, files=None, mode="recorded"):
     """Tek analiz koşusundan dilden bağımsız paket sözlüğü üretir."""
     stellar = stellar or {}
     detected = bool(transit.get("detected"))
@@ -223,7 +223,7 @@ def build_package(transit, stellar, ml, llm, meta, files=None):
         "schema": PACKAGE_SCHEMA,
         "meta": {"slug": meta.get("slug"), "target": transit.get("target"),
                  "mission": transit.get("mission"), "generated_at": meta.get("generated_at"),
-                 "code_commit": meta.get("code_commit"), "mode": "recorded"},
+                 "code_commit": meta.get("code_commit"), "mode": mode},
         "star": _star(stellar),
         "verdict": _clean(verdict),
         "detection": {"detected": detected, "snr": _num(transit.get("snr")),

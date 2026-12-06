@@ -7,13 +7,11 @@ Dil modeli metni varsayılan olarak üretilmez (paket `llm=null` yazılır); `--
 import argparse
 import json
 import shutil
-import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 from api.package import build_package, to_json
-from api.pipeline_run import run_pipeline
+from api.pipeline_run import code_commit, now_iso, run_pipeline
 
 DEMO_DIR = Path(__file__).resolve().parent.parent / "demo"
 
@@ -35,19 +33,6 @@ def _default_llm(transit, stellar, ml, verdict):
     transit["ml_decision"] = ml["decision"]
     transit["ml_confidence"] = ml["planet_prob"]
     return generate_astrophysics_report(transit, ml_results=ml, stellar_data=stellar, verdict=verdict)
-
-
-def _code_commit():
-    try:
-        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
-                           cwd=Path(__file__).resolve().parent.parent, timeout=10)
-        return r.stdout.strip() or None if r.returncode == 0 else None
-    except Exception:
-        return None
-
-
-def _now():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def build_one(spec, out_root, run=run_pipeline, with_llm=False, llm_fn=_default_llm, force=False):
@@ -79,7 +64,7 @@ def build_one(spec, out_root, run=run_pipeline, with_llm=False, llm_fn=_default_
             shutil.copyfile(src, target_dir / name)
             files[key] = name
 
-    meta = {"slug": slug, "generated_at": _now(), "code_commit": _code_commit()}
+    meta = {"slug": slug, "generated_at": now_iso(), "code_commit": code_commit()}
     pkg = build_package(transit, stellar, ml, llm, meta, files=files)
     pkg_path.write_text(to_json(pkg), encoding="utf-8")  # en son: devam ettirme işareti
     code = pkg["verdict"]["status_code"]

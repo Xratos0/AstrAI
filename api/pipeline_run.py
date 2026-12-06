@@ -1,4 +1,21 @@
 """Gerçek analiz hattı tek yerde: build_demo ve canlı mod aynı çağrıyı kullanır."""
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def code_commit():
+    """Çalışan kodun kısa git özeti; git yoksa None."""
+    try:
+        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                           cwd=Path(__file__).resolve().parent.parent, timeout=10)
+        return r.stdout.strip() or None if r.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def run_pipeline(query, progress=None):
