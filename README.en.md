@@ -118,7 +118,7 @@ npm run dev
 
 `npm run dev` starts the API with the `python` command. On macOS and Linux, where `python` may be missing or point to Python 2, activate a virtual environment first (`python3 -m venv .venv && source .venv/bin/activate`) or make `python` point to Python 3.
 
-Then open http://localhost:3000. Running a live analysis from the interface is not part of this version (phase 2). To run a new analysis, the Gradio app (`python app.py`) still works.
+Then open http://localhost:3000. A new analysis can also be started from the interface: type a target name in the target picker and choose the live analysis item. No API key is needed, but internet access to the NASA MAST archive is. Results are stored under `live/` (not tracked by git), and a run takes a few minutes depending on the machine and the target. The Gradio app (`python app.py`) remains available.
 
 ---
 

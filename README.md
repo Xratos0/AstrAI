@@ -128,7 +128,7 @@ npm run dev
 
 `npm run dev`, API'yi `python` komutuyla başlatır. `python` komutunun bulunmayabildiği ya da Python 2'yi gösterebildiği macOS ve Linux'ta önce bir sanal ortamı etkinleştirin (`python3 -m venv .venv && source .venv/bin/activate`) ya da `python` komutunu Python 3'e yönlendirin.
 
-Ardından http://localhost:3000 adresini açın. Arayüzden canlı analiz çalıştırmak bu sürümün kapsamında değildir (ikinci aşama). Yeni analiz çalıştırmak için Gradio uygulaması (`python app.py`) hâlâ kullanılabilir.
+Ardından http://localhost:3000 adresini açın. Yeni bir analiz arayüzden de başlatılabilir: hedef seçiciye bir hedef adı yazıp "canlı analiz" öğesini seçmeniz yeterlidir. API anahtarı gerekmez, ancak NASA MAST arşivine erişmek için internet bağlantısı gerekir. Sonuçlar `live/` altında saklanır (git'e eklenmez); bir çalıştırma bilgisayara ve hedefe göre birkaç dakika sürer. Gradio uygulaması (`python app.py`) de kullanılabilir durumdadır.
 
 ---
 
