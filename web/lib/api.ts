@@ -106,7 +106,8 @@ export async function startLive(target: string): Promise<{ job_id: string; slug:
   });
   if (GATEWAY_DOWN.has(res.status)) throw new ApiUnavailableError(`HTTP ${res.status}`);
   if (res.status === 409) {
-    const body = (await res.json()) as { job_id: string };
+    const body = (await res.json().catch(() => null)) as { job_id?: unknown } | null;
+    if (typeof body?.job_id !== "string") throw new ApiError(409, path);
     return { busy: body.job_id };
   }
   if (!res.ok) throw new ApiError(res.status, path);

@@ -15,7 +15,7 @@ vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api"
 const TARGETS: DemoTarget[] = [
   { slug: "kepler-10", target: "Kepler-10", mission: "Kepler", role: "small_rocky", source: "demo", status_code: "known_planet", generated_at: "2026-12-05T20:52:23Z" },
   { slug: "koi-754", target: "KIC 10848459", mission: "Kepler", role: "eclipsing_binary", source: "demo", status_code: "false_positive", generated_at: "2026-12-05T21:09:47Z" },
-  { slug: "live-kepler-9", target: "Kepler-9", mission: "Kepler", role: null, source: "live", status_code: "ok", generated_at: "2026-12-06T10:00:00Z" },
+  { slug: "live-kepler-9", target: "Kepler-9", mission: "Kepler", role: null, source: "live", status_code: "candidate", generated_at: "2026-12-06T10:00:00Z" },
 ];
 
 async function openAndType(text: string) {
@@ -39,13 +39,13 @@ describe("TargetPicker", () => {
     expect(option).toHaveTextContent("Eclipsing binary");
   });
 
-  it("lists live targets in their own group with a Live tag and no status badge", async () => {
+  it("lists live targets in their own group with their real status and a Live tag", async () => {
     renderWithI18n(<TargetPicker current="kepler-10" targets={TARGETS} />);
     await userEvent.click(screen.getByRole("combobox", { name: /target/i }));
     expect(await screen.findByText("Live analyses")).toBeInTheDocument();
     const option = screen.getByRole("option", { name: /Kepler-9/ });
     expect(option).toHaveTextContent("Live");
-    expect(option).not.toHaveTextContent(/ok/i);
+    expect(option).toHaveTextContent("Candidate");
   });
 
   it("offers a live item for an unmatched name and starts it on click", async () => {

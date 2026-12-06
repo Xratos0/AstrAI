@@ -194,8 +194,7 @@ export interface DemoTarget {
   role: DemoRole | null;
   /** "demo": recorded index entry. "live": a package produced by a live run. */
   source: "demo" | "live";
-  /** Live items arrive with "ok"; only demo items carry a vetting status. */
-  status_code: StatusCode | "ok";
+  status_code: StatusCode;
   generated_at: string;
 }
 

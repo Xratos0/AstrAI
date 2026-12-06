@@ -16,7 +16,7 @@ import { ApiError, ApiUnavailableError, startLive } from "@/lib/api";
 import { fill } from "@/lib/template";
 import { liveSlug, normalizeTargetName } from "@/lib/target-names";
 import { statusTone } from "@/lib/status";
-import type { DemoTarget, StatusCode } from "@/lib/types";
+import type { DemoTarget } from "@/lib/types";
 import { StatusBadge } from "./status-badge";
 
 /**
@@ -59,6 +59,7 @@ export function TargetPicker({ current, targets }: { current: string; targets: D
     try {
       const res = await startLive(name);
       const id = "busy" in res ? res.busy : res.job_id;
+      setQuery("");
       startTransition(() => router.push(`/live/${encodeURIComponent(id)}`));
     } catch (err) {
       if (err instanceof ApiUnavailableError) setError(dict.apiUnavailable.title);
@@ -73,6 +74,7 @@ export function TargetPicker({ current, targets }: { current: string; targets: D
 
   function pick(x: DemoTarget) {
     setOpen(false);
+    setQuery("");
     if (x.slug !== current) startTransition(() => router.push(`/analysis/${x.slug}`));
   }
 
@@ -97,6 +99,7 @@ export function TargetPicker({ current, targets }: { current: string; targets: D
             aria-controls={listId}
             aria-labelledby={`${labelId} ${buttonId}`}
             aria-busy={busy || undefined}
+            disabled={starting}
             className="inline-flex min-h-11 items-center gap-3 rounded-md border bg-card px-3 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring active:bg-accent sm:min-h-9"
           >
             <span className="font-medium">{selected?.target ?? current}</span>
@@ -166,13 +169,12 @@ function TargetItem({ x, current, onPick }: { x: DemoTarget; current: string; on
       </span>
       <span className="flex shrink-0 items-center gap-2">
         {x.slug === current && <span className="text-xs text-muted-foreground">{t.picker.current}</span>}
-        {x.source === "live" ? (
+        {x.source === "live" && (
           <span className="inline-flex h-6 items-center rounded-sm border px-2 text-xs font-medium text-muted-foreground">
             {t.picker.liveTag}
           </span>
-        ) : (
-          <StatusBadge tone={statusTone(x.status_code as StatusCode)}>{dict.status[x.status_code as StatusCode]}</StatusBadge>
         )}
+        <StatusBadge tone={statusTone(x.status_code)}>{dict.status[x.status_code]}</StatusBadge>
       </span>
     </CommandItem>
   );

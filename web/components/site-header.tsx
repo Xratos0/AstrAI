@@ -24,7 +24,7 @@ export async function SiteHeader() {
         <MainNav />
 
         <div className="ml-auto flex items-center gap-2">
-          {health && (health.live || health.mode === "demo") && (
+          {health && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Badge
