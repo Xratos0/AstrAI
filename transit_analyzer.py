@@ -1195,7 +1195,20 @@ def _plot_light_curve_only(flat_lc, target, mission, plot_filename, note):
     plt.close(fig)
 
 
-def analyze_target(target_name="Kepler-7", stellar_data=None, fast=False):
+def _safe_progress(progress):
+    """Bildirim geri çağrısını sarar: içindeki hata analizi hiçbir zaman bozmaz."""
+    def emit(code, state):
+        if progress is None:
+            return
+        try:
+            progress(code, state)
+        except Exception:
+            pass
+    return emit
+
+
+def analyze_target(target_name="Kepler-7", stellar_data=None, fast=False, progress=None):
+    emit = _safe_progress(progress)
     clean_target = normalize_target_name(target_name)
     print("=" * 65)
     print(f"AstrAI Bilimsel Analiz: {clean_target} (Limb-Darkened Bayesian MCMC)")
@@ -1203,7 +1216,9 @@ def analyze_target(target_name="Kepler-7", stellar_data=None, fast=False):
     if stellar_data is None:
         stellar_data = get_stellar_parameters(clean_target)
     print(f"[1/8] NASA MAST Arşivi taranıyor: {clean_target}...")
+    emit("download", "start")
     segments, mission_name = fetch_light_curves(clean_target)
+    emit("download", "done")
     # TPF tembel: yalnızca sinyal bulunup grafik çizileceğinde indirilir (sinyalsiz hedefte boşa indirme yok)
     loader = None if fast else (lambda: fetch_tpf(clean_target, mission_name))
     # Fark görüntüsü centroid testi: piksel küpleri yalnızca sinyal bulunursa indirilir; hızlı modda yok
@@ -1212,16 +1227,18 @@ def analyze_target(target_name="Kepler-7", stellar_data=None, fast=False):
         lambda P, t0, d: difference_image_test(load_tpf_cubes(clean_target, mission_name), P, t0, d, mission_name))
     return analyze_segments(segments, mission_name, clean_target, stellar_data, fast=fast,
                             output_dir=Path("observations") / clean_target, tpf_loader=loader,
-                            centroid_provider=provider)
+                            centroid_provider=provider, progress=progress)
 
 
 def analyze_segments(segments, mission, target, stellar_data, fast=False, output_dir=None, tpf=None,
-                     tpf_loader=None, centroid_provider=None):
+                     tpf_loader=None, centroid_provider=None, progress=None):
     """İndirilmiş segmentleri analiz eder. fast=True: dosya üretmez, kısa MCMC.
 
     tpf_loader: argümansız çağrılabilir; yalnızca sinyal bulunduysa ve tpf verilmemişse çağrılır.
     centroid_provider: callable(period, t0, duration) -> difference_image_test sonucu; yalnızca sinyal
-    bulunduysa çağrılır. Sonucu TEST EDİLEMEDİ değilse ışık eğrisi centroid sonucunun yerine geçer."""
+    bulunduysa çağrılır. Sonucu TEST EDİLEMEDİ değilse ışık eğrisi centroid sonucunun yerine geçer.
+    progress: callable(kod, durum) ya da None; durum start/done/skipped. İçindeki hata analizi bozmaz."""
+    emit = _safe_progress(progress)
     clean_target, mission_name = target, mission
     output_dir = Path(output_dir) if output_dir is not None else Path("observations") / target
     if fast:
@@ -1243,6 +1260,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     lc = _stitch(segments)
 
     # 2. İki Aşamalı (Transit Maskeli) Temizleme ve BLS Periyodogram
+    emit("search", "start")
     print("[2/8] Sinyal düzleştiriliyor (Transit-Koruyucu Filtre) ve BLS taraması yapılıyor...")
     clean_lc = _clean(lc)
     flat_lc_init = _flatten(clean_lc)
@@ -1253,6 +1271,9 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     transit_depth = search["depth"]
 
     if not search["detected"]:
+        emit("search", "done")
+        for _code in ("checks", "difference_image", "fit"):
+            emit(_code, "skipped")
         reason = (f"en güçlü aday SNR {search['snr']:.1f} < {SNR_THRESHOLD}"
                   if search["snr"] < SNR_THRESHOLD else f"yalnızca {search['n_transits']} geçiş gözlendi")
         print(f"-> SİNYAL YOK: {reason}. Model uydurma ve doğrulama adımları atlanıyor.")
@@ -1303,13 +1324,19 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     additional = find_additional_signals(flat_lc, [(best_period, transit_time, transit_duration)], stellar=star_for_search)
     for s in additional:
         print(f"-> Doğrulanmamış ek sinyal (TCE): P = {s['period']:.4f} gün, derinlik = {s['depth'] * 1e6:.0f} ppm, SNR = {s['snr']:.1f}")
+    emit("search", "done")
 
     # 4. Centroid (segment bazlı)
+    emit("checks", "start")
     print("[4/8] 2D Piksel Ağırlık Merkezi (Centroid) astrometrik kayma analizi...")
     centroid = centroid_test(segments, best_period, transit_time, transit_duration, mission_name)
     centroid_status = centroid["status"]
     centroid_method, centroid_offset, centroid_z, centroid_error = "light_curve", None, None, None
-    if centroid_provider is not None:
+    if centroid_provider is None:
+        emit("difference_image", "start")
+        emit("difference_image", "skipped")
+    else:
+        emit("difference_image", "start")
         print("[4b/8] Fark görüntüsü (difference image) centroid testi...")
         try:
             diff_img = centroid_provider(best_period, transit_time, transit_duration) or {}
@@ -1327,6 +1354,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
             # TEST EDİLEMEDİ (ya da durumsuz sonuç) ışık eğrisi sonucunu ezmez:
             # vetting'in ADAY kısıtı boşuna tetiklenmesin
             _say(f"-> {di_status or UNTESTED}; ışık eğrisi centroid sonucu korunuyor.")
+        emit("difference_image", "done")
 
     # 5. Tek-Çift Derinlik Testi
     print("[5/8] NASA Standardı: Tek-Çift Transit Derinlik Testi (Odd-Even Test)...")
@@ -1334,8 +1362,10 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     odd_even_status = odd_even["status"]
     odd_even_sigma = odd_even["sigma"]
     secondary = secondary_eclipse_test(time_vals, flat_lc.flux.value, best_period, transit_time, transit_duration)
+    emit("checks", "done")
 
     # 6. Analitik Limb-Darkened Ön Fit & SNR Hesabı
+    emit("fit", "start")
     print("[6/8] Fiziksel Limb-Darkened Ön Uydurma & Gerçek SNR Hesabı...")
     folded_lc = flat_lc.fold(period=best_period, epoch_time=transit_time)
     phase_window = float(np.clip(transit_duration * 3.0, 0.15, 0.50))
@@ -1417,6 +1447,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
 
     t_model = np.linspace(-phase_window, phase_window, 1000)
     f_model = fit["f0"] * limb_darkened_transit_flux(t_model, fit_t0, fit_rp_rs, fit_dur, fit_b, u1, u2)
+    emit("fit", "done")
 
     # Statik Matplotlib Çizimi
     if not fast:

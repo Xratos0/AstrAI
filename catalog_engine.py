@@ -6,26 +6,14 @@ import numpy as np
 import pandas as pd
 import requests
 
+from target_names import normalize_target_name  # noqa: F401  (eski içe aktarmalar için aynı adla dışa verilir)
+
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-
-
-def normalize_target_name(name):
-    if not name:
-        return ""
-    clean = str(name).strip()
-    # "kepler 10" -> "Kepler-10", "wasp 12" -> "WASP-12", "koi 72" -> "KOI-72", "toi 700" -> "TOI-700"
-    clean = re.sub(
-        r'^(kepler|wasp|koi|toi|tic|k2|hat-p|hd|gj)\s*[-_ ]\s*(\d+)(.*)$',
-        lambda m: f"{m.group(1).title() if m.group(1).lower() == 'kepler' else m.group(1).upper()}-{m.group(2)}{m.group(3)}",
-        clean,
-        flags=re.IGNORECASE
-    )
-    return clean
 
 
 def query_tic(name):

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from api.package import build_package, to_json
+from api.pipeline_run import run_pipeline
 
 DEMO_DIR = Path(__file__).resolve().parent.parent / "demo"
 
@@ -26,26 +27,6 @@ DEMO_TARGETS = [
      "expect": {"fp_suspect", "false_positive"}},
     {"slug": "k08030", "query": "KIC 10730250", "role": "candidate", "expect": {"candidate"}},
 ]
-
-
-def _run_pipeline(query):
-    """Gerçek hat; app.run_astrai_pipeline ile aynı sıra, Gradio'suz. LLM burada çağrılmaz."""
-    # Ağır modüller tembel içe aktarılır (birim testler hızlı ve ağsız kalsın)
-    from catalog_engine import get_stellar_parameters, normalize_target_name
-    from transit_analyzer import analyze_target
-    from ml_validator import evaluate_exoplanet_signal
-    from vetting import decide
-    from paper_generator import generate_pdf_report
-
-    clean_target = normalize_target_name(query)  # app.py ile aynı ad temizliği
-    stellar = get_stellar_parameters(clean_target)
-    transit = analyze_target(clean_target, stellar_data=stellar)
-    if not transit.get("detected", True):
-        return transit, stellar, None, None, None, None
-    ml = evaluate_exoplanet_signal(transit, stellar, output_dir=transit["output_dir"])
-    verdict = decide(transit, ml, known_planets=stellar.get("known_planets"))
-    pdf, tex = generate_pdf_report(clean_target, transit, stellar, ml, transit["output_dir"], verdict=verdict)
-    return transit, stellar, ml, verdict, pdf, tex
 
 
 def _default_llm(transit, stellar, ml, verdict):
@@ -69,7 +50,7 @@ def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def build_one(spec, out_root, run=_run_pipeline, with_llm=False, llm_fn=_default_llm, force=False):
+def build_one(spec, out_root, run=run_pipeline, with_llm=False, llm_fn=_default_llm, force=False):
     """Tek hedefi üretir; package.json en son yazılır, varlığı hedefin tamam olduğunu gösterir."""
     out_root = Path(out_root)
     slug = spec["slug"]
