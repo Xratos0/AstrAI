@@ -8,6 +8,7 @@ import { ChecksList } from "./checks-list";
 import { Downloads } from "./downloads";
 import { MlPanel } from "./ml-panel";
 import { ParamsTable } from "./params-table";
+import { RunLiveButton } from "./run-live-button";
 import { StarCard } from "./star-card";
 import { TargetPicker } from "./target-picker";
 import { VerdictHeader } from "./verdict-header";
@@ -47,7 +48,10 @@ export function AnalysisView({ pkg, targets }: { pkg: Package; targets: DemoTarg
   return (
     <div className="space-y-10 sm:space-y-12">
       <div className="space-y-6">
-        <TargetPicker current={pkg.meta.slug} targets={targets} />
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <TargetPicker current={pkg.meta.slug} targets={targets} />
+          <RunLiveButton target={pkg.meta.target} mode={pkg.meta.mode} />
+        </div>
         <VerdictHeader pkg={pkg} />
       </div>
 

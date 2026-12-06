@@ -22,9 +22,10 @@ export function VerdictHeader({ pkg }: { pkg: Package }) {
   const status = verdict.status_code;
   // ISO date straight from the package (no locale formatting: same output on server and client).
   const date = meta.generated_at.slice(0, 10);
+  const live = meta.mode === "live";
   const provenance = meta.code_commit
-    ? fill(t.provenance, { date, commit: meta.code_commit })
-    : fill(t.provenanceNoCommit, { date });
+    ? fill(live ? t.provenanceLive : t.provenance, { date, commit: meta.code_commit })
+    : fill(live ? t.provenanceLiveNoCommit : t.provenanceNoCommit, { date });
 
   const depth = formatValue(params.depth_ppm.value, 0);
   const numbers: { label: string; value: string | null; err?: ErrPair | null; solar?: boolean }[] =

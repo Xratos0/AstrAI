@@ -23,9 +23,24 @@ vi.mock("@/components/charts/folded-chart", () => ({
   ),
 }));
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("AnalysisView", () => {
+  it("offers 'Run live anyway' on a recorded package", () => {
+    renderWithI18n(<AnalysisView pkg={fixture("known")} targets={TARGETS} />);
+    expect(screen.getByRole("button", { name: "Run live anyway" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
+  });
+
+  it("offers 'Run again' on a live package", () => {
+    const pkg = fixture("known");
+    renderWithI18n(<AnalysisView pkg={{ ...pkg, meta: { ...pkg.meta, mode: "live" } }} targets={TARGETS} />);
+    expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run live anyway" })).toBeNull();
+  });
+
   it("renders only the verdict and the light curve (no folded chart) when there is no signal", () => {
     const errors = vi.spyOn(console, "error");
     renderWithI18n(<AnalysisView pkg={fixture("no-signal")} targets={TARGETS} />);

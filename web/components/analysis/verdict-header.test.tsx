@@ -19,6 +19,13 @@ describe("VerdictHeader", () => {
     expect(screen.getByText("Recorded analysis · 2026-12-05 · code 60668c9")).toBeInTheDocument();
   });
 
+  it("labels a live package as a live analysis", () => {
+    const pkg = fixture("known");
+    renderWithI18n(<VerdictHeader pkg={{ ...pkg, meta: { ...pkg.meta, mode: "live" } }} />);
+    expect(screen.getByText("Live analysis · 2026-12-05 · code 60668c9")).toBeInTheDocument();
+    expect(screen.queryByText(/Recorded analysis/)).toBeNull();
+  });
+
   it("shows key numbers with their uncertainties", () => {
     renderWithI18n(<VerdictHeader pkg={fixture("fp-suspect-centroid")} />);
     const numbers = screen.getByRole("list", { name: "Key numbers" });
