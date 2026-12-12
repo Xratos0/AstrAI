@@ -96,3 +96,40 @@ def test_other_kois_recorded(koi):
         assert got == pytest.approx(sorted(sib["koi_period"]), rel=1e-4)
     single = t[~t["kepid"].isin(koi[koi.duplicated("kepid", keep=False)]["kepid"])]
     assert (single["other_koi_periods"].fillna("") == "").all()
+
+
+def test_exclude_kepids_removes_whole_star(koi):
+    base = select_targets(koi)
+    multi = [k for k in base["kepid"] if (koi["kepid"] == k).sum() > 1]
+    assert multi, "fixture should contain a selected multi-KOI star"
+    kid = int(multi[0])
+    t = select_targets(koi, exclude_kepids=frozenset({kid}))
+    assert kid not in set(t["kepid"])
+    assert len(t) == 200
+    # sibling KOI of the excluded star must not leak in either
+    assert not set(koi[koi["kepid"] == kid]["kepoi_name"]) & set(t["kepoi_name"])
+
+
+def test_single_split_labels_all_rows(koi):
+    t = select_targets(koi, single_split="test2")
+    assert set(t["split"]) == {"test2"}
+    assert len(t) == 200
+
+
+def test_insufficient_fp_flag_raises():
+    k = _fake_koi().copy()
+    elig = k[k["koi_disposition"].isin(["CONFIRMED", "FALSE POSITIVE"])]
+    best = elig.sort_values(["kepid", "koi_model_snr"], ascending=[True, False]).drop_duplicates("kepid")
+    fp_best = best[best["koi_disposition"] == "FALSE POSITIVE"]
+    keep = set(fp_best.index[:19])  # exactly 19 selectable FP stars carry the co flag
+    k["koi_fpflag_co"] = 0
+    k.loc[list(keep), "koi_fpflag_co"] = 1
+    with pytest.raises(ValueError, match="co"):
+        select_targets(k)
+
+
+def test_default_call_unchanged():
+    from pathlib import Path
+    ref = pd.read_csv(Path(__file__).parent / "fixtures" / "select_default_seed42.csv")
+    t = select_targets(_fake_koi(), seed=42)
+    assert t[["kepoi_name", "split"]].reset_index(drop=True).equals(ref)

@@ -1,4 +1,5 @@
 """Ölçüt seti için tabakalı hedef seçimi (NASA Exoplanet Archive `cumulative`)."""
+import argparse
 import io
 import urllib.parse
 from pathlib import Path
@@ -61,6 +62,8 @@ def _pick_fp(pool: pd.DataFrame, n: int, rng) -> pd.DataFrame:
                 chosen.append(k)
                 chosen_ids.add(k)
                 have += 1
+        if have < MIN_PER_FP_FLAG:
+            raise ValueError(f"Yetersiz FP havuzu: {flag} için {have}/{MIN_PER_FP_FLAG}")
     for k in pool.index:
         if len(chosen) >= n:
             break
@@ -79,11 +82,14 @@ def _assign_split(targets: pd.DataFrame, rng) -> pd.Series:
 
 
 def select_targets(koi: pd.DataFrame, n_confirmed: int = 120, n_fp: int = 80,
-                   seed: int = 42) -> pd.DataFrame:
+                   seed: int = 42, exclude_kepids: frozenset = frozenset(),
+                   single_split: str | None = None) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     koi = koi.reset_index(drop=True)
     need = ["koi_period", "koi_time0bk", "koi_depth", "koi_duration", "koi_model_snr"]
     elig = koi[koi["koi_disposition"].isin(["CONFIRMED", "FALSE POSITIVE"])].dropna(subset=need)
+    if exclude_kepids:  # yıldız düzeyinde dışlama (KOI düzeyinde değil)
+        elig = elig[~elig["kepid"].isin(exclude_kepids)]
     # yıldız başına tek hedef: en yüksek koi_model_snr; sınıf = o KOI'nin disposition'ı
     best = (elig.sort_values(["kepid", "koi_model_snr", "kepoi_name"], ascending=[True, False, True])
             .drop_duplicates("kepid"))
@@ -93,7 +99,7 @@ def select_targets(koi: pd.DataFrame, n_confirmed: int = 120, n_fp: int = 80,
         raise ValueError(f"Yetersiz havuz: {len(conf)} CONFIRMED, {len(fp)} FALSE POSITIVE")
     t = pd.concat([_pick_confirmed(conf, n_confirmed, rng), _pick_fp(fp, n_fp, rng)])
     t = t.sort_values("kepoi_name").reset_index(drop=True)
-    t["split"] = _assign_split(t, rng)
+    t["split"] = single_split if single_split else _assign_split(t, rng)
 
     def others(row):
         sib = koi[(koi["kepid"] == row["kepid"]) & (koi["kepoi_name"] != row["kepoi_name"])]
@@ -103,11 +109,23 @@ def select_targets(koi: pd.DataFrame, n_confirmed: int = 120, n_fp: int = 80,
     return t
 
 
-def main() -> None:
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--exclude", type=Path, default=None,
+                    help="kepid'lerini dışlayacak hedef CSV'si")
+    ap.add_argument("--single-split", default=None,
+                    help="tüm satırlara bu bölüm adını ver (ör. test2)")
+    ap.add_argument("--out", type=Path, default=OUT_PATH)
+    args = ap.parse_args(argv)
+    exclude = frozenset()
+    if args.exclude is not None:
+        exclude = frozenset(int(k) for k in pd.read_csv(args.exclude)["kepid"])
     koi = fetch_koi_table()
-    t = select_targets(koi)
-    t.to_csv(OUT_PATH, index=False, encoding="utf-8")
-    print(f"{len(t)} targets written: {OUT_PATH}")
+    t = select_targets(koi, seed=args.seed, exclude_kepids=exclude,
+                       single_split=args.single_split)
+    t.to_csv(args.out, index=False, encoding="utf-8")
+    print(f"{len(t)} targets written: {args.out}")
 
 
 if __name__ == "__main__":
