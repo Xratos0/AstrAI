@@ -214,6 +214,8 @@ def run_benchmark(targets_csv: Path, split: str, out_jsonl: Path, limit: int | N
     target_fn = target_fn or run_target
     df = pd.read_csv(targets_csv)
     df = df[df["split"] == split]
+    if df.empty:
+        raise SystemExit(f"Bu bölümde hedef yok: {split} ({targets_csv})")
     if limit is not None:
         df = df.head(limit)
     cache_dir = DEV_CACHE_DIR if split == "dev" else None
@@ -250,7 +252,7 @@ def run_benchmark(targets_csv: Path, split: str, out_jsonl: Path, limit: int | N
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--split", required=True, choices=["dev", "test"])
+    ap.add_argument("--split", required=True, choices=["dev", "test", "test2"])
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--targets", type=Path, default=TARGETS_CSV)

@@ -95,13 +95,24 @@ def _save(model, features, medians, suffix=""):
     joblib.dump(medians, BASE_DIR / f"feature_medians{suffix}.pkl")
 
 
+def excluded_kepids(paths) -> set:
+    """Hedef CSV dosyalarındaki kepid birleşimi. Eksik dosya FileNotFoundError fırlatır (sessiz atlanmaz)."""
+    out = set()
+    for p in paths:
+        p = Path(p)
+        if not p.is_file():
+            raise FileNotFoundError(f"Dışlama dosyası yok: {p}")
+        out |= {int(k) for k in pd.read_csv(p)["kepid"]}
+    return out
+
+
 def main():
     print("=" * 60)
     print("AstrAI: Ötegezegen Sınıflandırma Modelini Eğitiyor (GroupSplit)")
     print("=" * 60)
 
-    targets = pd.read_csv(BASE_DIR / "benchmark" / "targets.csv")
-    exclude = {int(k) for k in targets['kepid']}
+    sources = [BASE_DIR / "benchmark" / "targets.csv", BASE_DIR / "benchmark" / "targets_test2.csv"]
+    exclude = excluded_kepids(sources)
     print(f"[1/4] Ölçüt yıldızları dışlanıyor: {len(exclude)} kepid")
 
     print("[2/4] NASA Exoplanet Archive'dan KOI verisi çekiliyor...")
@@ -125,6 +136,7 @@ def main():
             plt.close()
 
     summary["excluded_kepids"] = len(exclude)
+    summary["excluded_sources"] = [p.relative_to(BASE_DIR).as_posix() for p in sources]
     summary["date"] = date.today().isoformat()
     out = BASE_DIR / "benchmark" / "ml_training.json"
     out.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")

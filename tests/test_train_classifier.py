@@ -29,3 +29,18 @@ def test_physical_features_exclude_snr():
     assert tc.FEATURES_LEGACY == tc.FEATURES_PHYSICAL + ["koi_model_snr"]
     model, medians, _ = tc.train_model(_fake_koi(), tc.FEATURES_PHYSICAL, set())
     assert "koi_model_snr" not in medians
+
+
+def test_excluded_kepids_union(tmp_path):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    pd.DataFrame({"kepid": [1, 2, 3]}).to_csv(a, index=False)
+    pd.DataFrame({"kepid": [3, 4]}).to_csv(b, index=False)
+    assert tc.excluded_kepids([a, b]) == {1, 2, 3, 4}
+
+
+def test_excluded_kepids_missing_file_raises(tmp_path):
+    import pytest
+    a = tmp_path / "a.csv"
+    pd.DataFrame({"kepid": [1]}).to_csv(a, index=False)
+    with pytest.raises(FileNotFoundError):
+        tc.excluded_kepids([a, tmp_path / "yok.csv"])

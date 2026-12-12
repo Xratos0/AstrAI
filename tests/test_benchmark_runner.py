@@ -306,3 +306,20 @@ def test_parallel_resume_skips_done_targets(tmp_path):
     out.write_text(json.dumps({"kepid": 100, "error": None}) + "\n", encoding="utf-8")
     runner.run_benchmark(_csv(tmp_path, n=4), "dev", out, workers=2, target_fn=bench_fake.fake_run_target)
     assert sorted(r["kepid"] for r in _lines(out)) == [100, 101, 102, 103]
+
+
+def test_runner_empty_split_exits(tmp_path):
+    csv = _csv(tmp_path, split="test")  # targets.csv benzeri: test2 satırı yok
+    out = tmp_path / "o.jsonl"
+    with pytest.raises(SystemExit) as ei:
+        runner.run_benchmark(csv, "test2", out, target_fn=lambda row, cache_dir: {})
+    assert str(ei.value) == f"Bu bölümde hedef yok: test2 ({csv})"
+    assert not out.exists()
+
+
+def test_runner_accepts_test2_choice(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(runner, "run_benchmark", lambda *a, **k: seen.update(split=a[1]))
+    monkeypatch.setattr("sys.argv", ["runner", "--split", "test2", "--out", str(tmp_path / "o.jsonl")])
+    runner.main()
+    assert seen["split"] == "test2"

@@ -1,8 +1,8 @@
 {
   "physical": {
-    "auc_test": 0.9675961229633046,
-    "n_train": 5862,
-    "n_test": 1490,
+    "auc_test": 0.9649662316260318,
+    "n_train": 5664,
+    "n_test": 1442,
     "features": [
       "koi_period",
       "koi_duration",
@@ -16,9 +16,9 @@
     ]
   },
   "legacy": {
-    "auc_test": 0.9758286190569082,
-    "n_train": 5862,
-    "n_test": 1490,
+    "auc_test": 0.9760478916048859,
+    "n_train": 5664,
+    "n_test": 1442,
     "features": [
       "koi_period",
       "koi_duration",
@@ -32,6 +32,10 @@
       "koi_model_snr"
     ]
   },
-  "excluded_kepids": 200,
-  "date": "2026-12-05"
+  "excluded_kepids": 400,
+  "excluded_sources": [
+    "benchmark/targets.csv",
+    "benchmark/targets_test2.csv"
+  ],
+  "date": "2026-12-12"
 }
