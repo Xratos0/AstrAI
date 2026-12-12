@@ -1,4 +1,4 @@
-# 🪐 AstrAI: Autonomous Multi-Agent Exoplanet Validation & Characterization Laboratory
+# 🪐 AstrAI: Kepler/TESS Ötegezegen Geçiş Analizi ve Kör Ölçüt Düzeneği
 
 🇬🇧 English: [README.en.md](README.en.md) · Technical write-up: [docs/benchmark-writeup.md](docs/benchmark-writeup.md)
 
@@ -7,10 +7,9 @@
 [![ML](https://img.shields.io/badge/ML-XGBoost%2096.8%25%20AUC%20(KOI)-brightgreen.svg)](https://xgboost.readthedocs.io/)
 [![Benchmark](https://img.shields.io/badge/K%C3%B6r%20test-%25%2093%20periyot%20%7C%20%2573%20FP%20yakalama-informational.svg)](benchmark/rapor/rapor.md)
 [![XAI](https://img.shields.io/badge/XAI-SHAP%20Explainability-blueviolet.svg)](https://shap.readthedocs.io/)
-[![Reasoning](https://img.shields.io/badge/Reasoning-Gemini%20Multi--Agent-orange.svg)](https://ai.google.dev/)
-[![Data](https://img.shields.io/badge/Data-NASA%20MAST%20%26%20ESA%20Gaia-red.svg)](https://mast.stsci.edu/)
+[![Data](https://img.shields.io/badge/Data-NASA%20MAST%20%26%20Exoplanet%20Archive-red.svg)](https://mast.stsci.edu/)
 
-**AstrAI**, uzay teleskoplarından (NASA Kepler ve TESS) gelen fotometrik zaman serilerini işleyen, Box Least Squares (BLS) ile periyodik geçişleri tespit eden, KOI kataloğuyla eğitilmiş **XGBoost (ayrılmış KOI test kümesinde %96.8 ROC-AUC; SNR'siz fiziksel öznitelikler) + SHAP Açıklanabilir Yapay Zeka** ve **Gemini 3 Ajanlı Bilim Heyeti Münazarası** ile astrofiziksel doğrulama yapan uçtan uca otonom bir laboratuvardır.
+**AstrAI**, NASA Kepler ve TESS ışık eğrilerinde Box Least Squares (BLS) ile periyodik geçiş arar, sahte pozitif testlerini (tek-çift, ikincil tutulma, fark görüntüsü centroid'i, fiziksel kurallar) uygular, geçişi MCMC ile uydurur ve nihai statüyü sabit eşiklerle `vetting.py`'de belirler. KOI kataloğuyla eğitilmiş **XGBoost + SHAP** puanı (ayrılmış KOI test kümesinde %96.8 ROC-AUC, kör ölçütte 0.85) yalnızca statüyü sınırlayan bir girdidir. Gradio uygulamasındaki isteğe bağlı Gemini paneli bu kararı açıklar, değiştirmez.
 
 ---
 
@@ -18,17 +17,17 @@
 
 ```mermaid
 flowchart TD
-    A[Kullanıcı Hedefi: örn. Kepler-7] --> B[Catalog Engine: NASA TAP & ESA Gaia]
+    A[Kullanıcı Hedefi: örn. Kepler-7] --> B[Catalog Engine: NASA Exoplanet Archive & TIC]
     B --> C[Transit Analyzer: Lightkurve & BLS Periodogram]
-    C --> D1[Astrometrik Doğrulama: 2D CCD Centroid Offset]
+    C --> D1[Fark Görüntüsü Centroid Testi]
     C --> D2[NASA Standardı: Tek-Çift Transit Derinlik Testi Odd-Even]
     C --> E[Bayesian MCMC: emcee & Corner Posterior Analizi]
     E --> F[JWST Fizibilite & Atmosferik Ölçek Yüksekliği H]
     C & B --> G[ML Validator: XGBoost Sınıflandırıcı & SHAP XAI]
-    C & E & G --> H[Astro Agent: 3 Ajanlı Bilim Kurulu Münazarası]
+    C & E & G --> H[Astro Agent: isteğe bağlı Gemini açıklama paneli]
     C & E --> V[Visualizer: Plotly İnteraktif Işık Eğrisi & 3D Yörünge Simülatörü]
     H & G & E --> I[Paper Generator: AAS LaTeX & ReportLab PDF Makalesi]
-    I & V --> J[Gradio Zirve Dashboard & İndirilebilir Bilimsel Raporlar]
+    I & V --> J[Gradio uygulaması & indirilebilir raporlar]
 ```
 
 ---
@@ -37,17 +36,16 @@ flowchart TD
 
 1. **🔬 Otonom NASA Fotometrisi & Çoklu Çeyrek Birleştirme:**
    * NASA MAST arşivinden Kepler ve TESS teleskop verilerini otomatik sorgular, birden fazla gözlem çeyreğini birleştirir (`stitch`), aykırı değerleri filtreler ve BLS ile periyot taraması yapar.
-2. **🛡️ İki Kademeli Sahte Pozitif (False Positive) Filtresi:**
-   * **2D CCD Centroid Astrometrisi:** Piksel düzeyinde hedef kayması analizi yaparak arka plandaki optik karışmaları eler.
-   * **NASA Tek-Çift Transit Testi (Odd-Even Check):** Tek ve çift dönem transit derinlik farkını istatistiksel ($\sigma$) olarak test ederek Örten Çift Yıldızları (Eclipsing Binaries) anında yakalar.
+2. **🛡️ Sahte Pozitif Testleri:**
+   * Fark görüntüsü centroid'i (Kepler DV yöntemi), geçiş başına hata tabanlı tek-çift testi, faz 0.5 ikincil tutulma testi ve KOI kataloğunda doğrulanmış fiziksel kurallar (Kepler yörünge yılı bandı, a/R* < 1.5, yarıçap > 25 R⊕). Kör testte ölçülen yakalama oranları aşağıdaki [Ölçüt Sonuçları](#-ölçüt-sonuçları-kör-test) bölümündedir.
 3. **📊 Bayesian MCMC & Posterior Dağılımları:**
    * `emcee` kütüphanesi ile Markov Chain Monte Carlo simülasyonu çalıştırır; geçiş derinliği, süresi ve zamanı için posterior güven aralıklarını (%16, %50, %84) ve köşe (Corner) grafiklerini üretir.
 4. **🧠 Açıklanabilir Yapay Zeka (SHAP XAI):**
    * Özel eğitilmiş XGBoost modeli (KOI test kümesinde %96.8 ROC-AUC, kör ölçütte 0.85; SNR'li eski model 0.90) sadece skor üretmez; SHAP analiz grafiği ile modelin karar verirken hangi fiziksel özniteliğe ne kadar ağırlık verdiğini açıklar.
-5. **🏛️ 3 Ajanlı Bilim Kurulu Münazarası (Multi-Agent Panel):**
+5. **🏛️ İsteğe bağlı Gemini açıklama paneli (yalnız Gradio uygulaması, `GEMINI_API_KEY` gerekir):**
    * **Ajan 1 (Astrofizik Teorisyeni):** Yörünge mekaniği, $T_{eq}$, yaşanabilirlik ve JWST transmisyon spektroskopisi analizi yapar.
    * **Ajan 2 (Şüpheci Denetçi):** Centroid kaymasını, tek-çift derinlik asimetrisini ve enstrümantal artefaktları denetler.
-   * **Ajan 3 (Baş Hakem Konsensüsü):** İki ajanın bulgularını ve XGBoost+SHAP çıktısını sentezleyerek nihai hakemli kararı ve gözlem tavsiyelerini yayınlar.
+   * **Ajan 3 (Özet):** İki ajanın bulgularını ve XGBoost+SHAP çıktısını özetler. Statüyü değiştirmez; statüyü `vetting.py` belirler.
 6. **🪐 İnteraktif 3D Yörünge Simülatörü & Plotly Grafikleri:**
    * HTML5/WebGL ile gerçek fiziksel eğim ($i$) ve yarı büyük eksen ($a$) parametrelerine dayalı 3 boyutlu canlı yörünge simülatörü.
    * Yakınlaşılabilir, kaydırılabilir 2 panelli Plotly ışık eğrisi ve rezidüel grafiği.
@@ -58,11 +56,11 @@ flowchart TD
 
 ## 💻 Kurulum ve Çalıştırma
 
-### 1. Yerel Kurulum (Local Environment)
+### 1. Yerel Kurulum ve Gradio uygulaması
 
 ```bash
 # Depoyu klonlayın
-git clone https://github.com/bugra/AstrAI.git
+git clone https://github.com/Xratos0/AstrAI.git
 cd AstrAI
 
 # Sanal ortam oluşturun ve etkinleştirin
@@ -75,21 +73,18 @@ source .venv/bin/activate
 # Bağımlılıkları yükleyin
 pip install -r requirements.txt
 
-# Çevre değişkenlerini tanımlayın
-cp .env.example .env
-# .env dosyasını açıp GEMINI_API_KEY anahtarınızı girin
+# İsteğe bağlı: Gradio uygulamasındaki Gemini paneli için
+# cp .env.example .env  ve GEMINI_API_KEY girin; ardından: python test_connection.py
+# Web arayüzü, canlı mod ve ölçüt anahtar gerektirmez.
 
-# Bağlantıyı test edin
-python test_connection.py
-
-# Web arayüzünü başlatın
+# Gradio uygulamasını başlatın
 python app.py
 ```
 
 ### 2. Docker & Docker Compose ile Çalıştırma
 
 ```bash
-# .env dosyanızı oluşturun ve API anahtarınızı ekleyin
+# .env dosyasını oluşturun (Gemini paneli için anahtar isteğe bağlı)
 cp .env.example .env
 
 # Docker konteynerini derleyin ve başlatın
@@ -109,8 +104,6 @@ Web arayüzü, gerçek analizlerin kaydedilmiş bir demosudur: altı hedefin ı�
 ![KOI-1811 analizi: centroid ofseti testinin belirlediği sahte pozitif şüphesi](docs/images/web-analysis-koi1811.png)
 
 ![Ölçüt sonuçları sayfası](docs/images/web-benchmark.png)
-
-![Nasıl çalışır sayfası](docs/images/web-how-it-works.png)
 
 ### Yerelde çalıştırma
 
@@ -136,7 +129,7 @@ Ardından http://localhost:3000 adresini açın. Yeni bir analiz arayüzden de b
 
 | Değişken | Açıklama |
 | :--- | :--- |
-| `GEMINI_API_KEY` | Google AI Studio üzerinden alınan geçerli Gemini API anahtarı. |
+| `GEMINI_API_KEY` | Yalnız Gradio uygulamasının Gemini açıklama paneli için. Web arayüzü, canlı mod ve ölçüt gerektirmez. |
 | `GEMINI_MODELS` | İsteğe bağlı, virgülle ayrılmış model sırası. Boşsa `astro_agent.DEFAULT_MODELS`. 404 veren modeller oturum boyunca atlanır. |
 | `ASTRAI_MAX_SEGMENTS` | İndirilecek en fazla Kepler çeyreği / TESS sektörü (varsayılan: 20). |
 | `ASTRAI_AFFILIATION` | PDF/LaTeX raporlarına yazılacak kurum. Boşsa kurum yazılmaz. |
@@ -167,7 +160,7 @@ Sistemin ne kadar doğru ölçtüğünü göstermek için 200 Kepler hedefinden 
 Analiz kördür: katalog periyodu ya da bilinen gezegen bilgisi kullanılmaz, yıldız parametreleri TIC'ten gelir,
 ölçüt yıldızları ML eğitiminden dışlanmıştır. Işık eğrileri indirilip ölçülür ve silinir (kalıcı disk < 100 MB).
 
-| Metrik | Dev tur 0 (başlangıç) | Dev tur 3 (son) | Test, ilk bakış (A2 öncesi) | **Test, ikinci bakış (güncel kod)** |
+| Metrik | Dev tur 0 (başlangıç) | Dev tur 3 (test öncesi son) | Test, ilk bakış (A2 öncesi) | **Test, ikinci bakış (kod 1b5b4d5)** |
 |---|---|---|---|---|
 | Onaylı gezegen tespiti | %88.3 | %88.3 | %93.3 [86–98] | **%93.3** [86–99] |
 | Periyot doğruluğu (tespit edilen onaylılarda) | %94.3 | %94.3 | %92.9 [85–98] | **%92.9** [86–98] |
@@ -260,21 +253,23 @@ python -m pytest -m live              # gerçek NASA/MAST verisiyle (ağ gerekir
 ```
 AstrAI/
 ├── app.py                  # Gradio tabanlı kullanıcı paneli ve orkestrasyon
-├── astro_agent.py          # 3 Ajanlı Gemini bilim kurulu münazara motoru
-├── catalog_engine.py       # NASA TAP API ve ESA Gaia yıldız parametre sorgulayıcısı
+├── astro_agent.py          # İsteğe bağlı Gemini açıklama paneli (yalnız Gradio)
+├── catalog_engine.py       # NASA Exoplanet Archive ve TIC (MAST) yıldız parametreleri
 ├── transit_analyzer.py     # BLS, 2D Centroid, Odd-Even testi, MCMC simülasyonu
 ├── ml_validator.py         # XGBoost gezegen olasılığı ve SHAP XAI analizörü
 ├── vetting.py              # Kural tabanlı nihai statü (SİNYAL YOK … BİLİNEN GEZEGEN)
 ├── tests/                  # pytest test paketi (sentetik + canlı)
 ├── visualizer.py           # İnteraktif Plotly ve 3D WebGL yörünge simülatörü
-├── train_classifier.py     # Model eğitim ve doğrulama betiği (9.5k+ KOI)
+├── train_classifier.py     # Model eğitim ve doğrulama betiği (7.352 kesin sınıflı KOI)
 ├── paper_generator.py      # AAS LaTeX ve ReportLab PDF makale üreticisi
 ├── survey_engine.py        # Çoklu hedef otonom kör tarama motoru
 ├── test_connection.py      # API ve model sağlık kontrol betiği
 ├── requirements.txt        # Python bağımlılıkları
 ├── Dockerfile              # Konteynerleştirme tanımı
 ├── docker-compose.yml       # Konteyner servis orkestrasyonu
-└── observations/           # Üretilen makaleler, grafikler ve raporlar (git-ignored)
+├── api/ · web/ · demo/     # FastAPI servisi, Next.js arayüzü, kayıtlı demo paketleri
+├── benchmark/              # Kör ölçüt düzeneği ve sonuç verisi
+└── observations/           # Gradio çıktıları (git dışı)
 ```
 
 ---

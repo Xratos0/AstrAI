@@ -1,4 +1,4 @@
-# AstrAI: Autonomous Multi-Agent Exoplanet Transit Analysis Lab
+# AstrAI: Kepler/TESS Exoplanet Transit Analysis and Blind Benchmark
 
 🇹🇷 Türkçe: [README.md](README.md) · Technical write-up: [docs/benchmark-writeup.md](docs/benchmark-writeup.md)
 
@@ -7,14 +7,13 @@
 [![ML](https://img.shields.io/badge/ML-XGBoost%2096.8%25%20AUC%20(KOI)-brightgreen.svg)](https://xgboost.readthedocs.io/)
 [![Benchmark](https://img.shields.io/badge/Blind%20test-93%25%20period%20%7C%2073%25%20FP%20caught-informational.svg)](benchmark/rapor/rapor.md)
 [![XAI](https://img.shields.io/badge/XAI-SHAP%20Explainability-blueviolet.svg)](https://shap.readthedocs.io/)
-[![Reasoning](https://img.shields.io/badge/Reasoning-Gemini%20Multi--Agent-orange.svg)](https://ai.google.dev/)
-[![Data](https://img.shields.io/badge/Data-NASA%20MAST%20%26%20ESA%20Gaia-red.svg)](https://mast.stsci.edu/)
+[![Data](https://img.shields.io/badge/Data-NASA%20MAST%20%26%20Exoplanet%20Archive-red.svg)](https://mast.stsci.edu/)
 
-AstrAI is an end-to-end pipeline for exoplanet transit analysis. It takes photometric time series from NASA's Kepler and TESS missions, finds periodic transits with Box Least Squares (BLS), runs false-positive tests, fits the transit with Bayesian MCMC, scores the signal with an XGBoost classifier (with SHAP explanations), and lets a three-agent Gemini panel explain the result.
+AstrAI is an end-to-end pipeline for exoplanet transit analysis. It takes photometric time series from NASA's Kepler and TESS missions, finds periodic transits with Box Least Squares (BLS), runs false-positive tests, fits the transit with Bayesian MCMC, and scores the signal with an XGBoost classifier (with SHAP explanations). An optional Gemini panel in the Gradio app can explain the result.
 
 Two design choices matter more than the feature list:
 
-- **The verdict is rule-based.** The final status comes from [`vetting.py`](vetting.py), not from a language model. Gemini only explains the decision after it has been made.
+- **The verdict is rule-based.** The final status comes from [`vetting.py`](vetting.py), not from a language model. The optional Gemini panel only explains the decision after it has been made.
 - **It is measured.** A 200-target blind benchmark with a held-out test half tells you how often the pipeline is right and where it fails (see [Benchmark results](#-benchmark-results-blind-test)).
 
 AstrAI outputs *candidates* and *suspected false positives*. It never declares a planet "confirmed" or "validated"; that requires independent observations.
@@ -25,7 +24,7 @@ AstrAI outputs *candidates* and *suspected false positives*. It never declares a
 
 ```mermaid
 flowchart TD
-    A[Target, e.g. Kepler-7] --> B[Catalog Engine: NASA TAP & ESA Gaia]
+    A[Target, e.g. Kepler-7] --> B[Catalog Engine: NASA Exoplanet Archive & TIC]
     B --> C[Transit Analyzer: Lightkurve & BLS periodogram]
     C --> D1[Difference-image centroid test]
     C --> D2[Odd-even transit depth test]
@@ -33,10 +32,10 @@ flowchart TD
     E --> F[JWST feasibility & atmospheric scale height]
     C & B --> G[ML validator: XGBoost & SHAP]
     C & D1 & D2 & E & G --> R[Rule-based vetting: vetting.py]
-    R --> H[Astro Agent: 3-agent Gemini panel explains the verdict]
+    R --> H[Astro Agent: optional Gemini panel explains the verdict]
     C & E --> V[Visualizer: Plotly light curve & 3D orbit]
     H & G & E --> I[Paper generator: AAS LaTeX & ReportLab PDF]
-    I & V --> J[Gradio dashboard & downloadable reports]
+    I & V --> J[Gradio app & downloadable reports]
 ```
 
 ---
@@ -51,7 +50,7 @@ flowchart TD
    - *Physical plausibility rules* (Kepler orbital-year period band, a/R\* < 1.5, radius > 25 R⊕), each validated on the KOI catalog (see below).
 3. **Bayesian MCMC.** `emcee` posteriors for depth, duration, impact parameter and mid-time (16/50/84 percentiles) and corner plots.
 4. **Explainable ML.** An XGBoost classifier trained on the KOI catalog with SHAP plots showing which physical features drove the score. The production model uses physical features only (no SNR); see [Why XGBoost?](#-why-xgboost-a-measured-comparison).
-5. **Three-agent panel.** An astrophysics theorist (orbit, equilibrium temperature, JWST transmission spectroscopy), a skeptical auditor (centroid, odd-even, instrumental artifacts), and a chief referee who synthesises both with the ML output. They explain; they do not decide.
+5. **Optional three-agent Gemini panel (Gradio app only, needs `GEMINI_API_KEY`).** An astrophysics theorist (orbit, equilibrium temperature, JWST transmission spectroscopy), a skeptical auditor (centroid, odd-even, instrumental artifacts), and a chief referee who synthesises both with the ML output. They explain; they do not decide.
 6. **Interactive visuals.** Zoomable two-panel Plotly light curve with residuals, and a WebGL 3D orbit viewer driven by the measured inclination and semi-major axis.
 7. **Report generation.** AAS-format LaTeX (Overleaf-compatible) and a PDF research note.
 
@@ -59,10 +58,10 @@ flowchart TD
 
 ## 💻 Installation and usage
 
-### 1. Local environment
+### 1. Local environment and Gradio app
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/Xratos0/AstrAI.git
 cd AstrAI
 
 python -m venv .venv
@@ -73,17 +72,17 @@ source .venv/bin/activate
 
 pip install -r requirements.txt
 
-cp .env.example .env
-# edit .env and set GEMINI_API_KEY
+# Optional, for the Gemini panel in the Gradio app only:
+# cp .env.example .env, set GEMINI_API_KEY, then: python test_connection.py
+# The web UI, live mode and benchmark need no key.
 
-python test_connection.py     # connectivity / model health check
 python app.py                 # starts the Gradio UI
 ```
 
 ### 2. Docker and Docker Compose
 
 ```bash
-cp .env.example .env          # then add your API key
+cp .env.example .env          # Gemini key optional (explanation panel only)
 docker compose up --build -d
 # open http://localhost:7860
 ```
@@ -99,8 +98,6 @@ The web interface is a recorded demo of real analyses: the light curves, false-p
 ![KOI-1811 analysis: suspected false positive, set by the centroid offset check](docs/images/web-analysis-koi1811.png)
 
 ![Benchmark results page](docs/images/web-benchmark.png)
-
-![How it works page](docs/images/web-how-it-works.png)
 
 ### Run locally
 
@@ -126,7 +123,7 @@ Then open http://localhost:3000. A new analysis can also be started from the int
 
 | Variable | Description |
 | :--- | :--- |
-| `GEMINI_API_KEY` | A valid Gemini API key from Google AI Studio. |
+| `GEMINI_API_KEY` | Only for the Gradio app's Gemini explanation panel. The web UI, live mode and benchmark do not need it. |
 | `GEMINI_MODELS` | Optional comma-separated model order. If empty, `astro_agent.DEFAULT_MODELS` is used. Models that return 404 are skipped for the rest of the session. |
 | `ASTRAI_MAX_SEGMENTS` | Maximum number of Kepler quarters / TESS sectors to download (default: 20). |
 | `ASTRAI_AFFILIATION` | Affiliation printed on PDF/LaTeX reports. If empty, none is printed. |
@@ -157,7 +154,7 @@ To measure how accurate the system is, I built a benchmark of 200 Kepler targets
 
 The analysis is blind: no catalog period or known-planet lookup is used, stellar parameters come from TIC (not from the confirmed-planet table, which would leak the answer), and all benchmark stars are excluded from ML training. Light curves are downloaded, measured, and deleted; persistent disk use stays under 100 MB.
 
-| Metric | Dev round 0 (baseline) | Dev round 3 (final) | Test, first look (before A2) | **Test, second look (current code)** |
+| Metric | Dev round 0 (baseline) | Dev round 3 (last before test) | Test, first look (before A2) | **Test, second look (code 1b5b4d5)** |
 |---|---|---|---|---|
 | Confirmed-planet detection | 88.3% | 88.3% | 93.3% [86–98] | **93.3%** [86–99] |
 | Period accuracy (among detected confirmed) | 94.3% | 94.3% | 92.9% [85–98] | **92.9%** [86–98] |
@@ -222,8 +219,8 @@ python -m pytest -m live              # real NASA/MAST data (needs network, slow
 ```
 AstrAI/
 ├── app.py                  # Gradio UI and orchestration
-├── astro_agent.py          # 3-agent Gemini panel
-├── catalog_engine.py       # NASA TAP and ESA Gaia stellar-parameter queries
+├── astro_agent.py          # Optional Gemini explanation panel (Gradio only)
+├── catalog_engine.py       # NASA Exoplanet Archive and TIC (MAST) stellar parameters
 ├── transit_analyzer.py     # BLS, difference-image centroid, odd-even test, MCMC
 ├── ml_validator.py         # XGBoost planet probability and SHAP analysis
 ├── vetting.py              # Rule-based final status (SİNYAL YOK ... BİLİNEN GEZEGEN)
@@ -231,14 +228,15 @@ AstrAI/
 ├── benchmark/              # blind benchmark: targets, runner, metrics, report, results
 ├── docs/                   # benchmark write-up, design specs and plans
 ├── visualizer.py           # Plotly light curves and 3D WebGL orbit viewer
-├── train_classifier.py     # Model training and validation script (9.5k+ KOIs)
+├── train_classifier.py     # Model training and validation script (7,352 dispositioned KOIs)
 ├── paper_generator.py      # AAS LaTeX and ReportLab PDF generator
 ├── survey_engine.py        # Multi-target autonomous blind survey
 ├── test_connection.py      # API and model health check
 ├── requirements.txt        # Python dependencies
 ├── Dockerfile              # Container definition
 ├── docker-compose.yml      # Container service orchestration
-└── observations/           # Generated papers, plots, reports (git-ignored)
+├── api/ · web/ · demo/     # FastAPI service, Next.js interface, recorded demo packages
+└── observations/           # Gradio output (not tracked)
 ```
 
 ---

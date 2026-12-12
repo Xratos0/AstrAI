@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Repo `C:\Users\bugra\Desktop\Tum Projeler\AstrAI`, dal `fix/astrai-dogrulama-duzeltmeleri`; push yok, PR yok.
+- Repo `AstrAI` (bu repo), dal `fix/astrai-dogrulama-duzeltmeleri`; push yok, PR yok.
 - Sırlar yalnızca `.env`'de; Gemini anahtarı hiçbir API yanıtına, pakete ya da ön yüz koduna girmez.
 - Mevcut Python modülleri değişmeden çalışır; mevcut çevrimdışı takım (`pytest`, 220 test) her görevin sonunda yeşil.
 - Mevcut dönüş anahtarları silinmez ya da yeniden adlandırılmaz; yalnızca yeni anahtar eklenir.

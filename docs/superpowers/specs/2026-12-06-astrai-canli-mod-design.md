@@ -1,7 +1,7 @@
 # AstrAI web arayüzü, 2. aşama: canlı mod — tasarım
 
 Tarih: 2026-12-06. Durum: yaklaşım (C) kullanıcıyla seçildi; bu belge onay bekliyor.
-Repo: `C:\Users\bugra\Desktop\Tum Projeler\AstrAI`, dal `fix/astrai-dogrulama-duzeltmeleri` (yerel; push yok, ana dala
+Repo: `AstrAI` (bu repo), dal `fix/astrai-dogrulama-duzeltmeleri` (yerel; push yok, ana dala
 birleştirme yok — kullanıcı kararı). Önceki aşama: `docs/superpowers/specs/2026-12-05-astrai-web-arayuz-design.md`
 (1. aşama: demo modu, tamamlandı).
 

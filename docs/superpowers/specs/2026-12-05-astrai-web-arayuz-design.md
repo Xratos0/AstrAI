@@ -1,7 +1,7 @@
 # AstrAI web arayüzü — tasarım
 
 Tarih: 2026-12-05. Durum: yaklaşım (B) ve açık soruların cevapları kullanıcıyla kararlaştırıldı; uygulama planı yazılıyor.
-Repo: `C:\Users\bugra\Desktop\Tum Projeler\AstrAI`, dal `fix/astrai-dogrulama-duzeltmeleri` (yerel; push yok).
+Repo: `AstrAI` (bu repo), dal `fix/astrai-dogrulama-duzeltmeleri` (yerel; push yok).
 
 ## Niyet ve neden
 

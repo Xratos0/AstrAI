@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Repo `C:\Users\bugra\Desktop\Tum Projeler\AstrAI`, dal `fix/astrai-dogrulama-duzeltmeleri`; push yok, ana dala birleştirme yok.
+- Repo `AstrAI` (bu repo), dal `fix/astrai-dogrulama-duzeltmeleri`; push yok, ana dala birleştirme yok.
 - API `127.0.0.1:8765`, Next `3000`; `cd web && npm run dev` ikisini birlikte başlatır.
 - Gemini / dil modeli yok; canlı analiz hiçbir anahtar gerektirmez.
 - Bilimsel hat değişmez; tek ekleme isteğe bağlı `progress` geri çağırması (varsayılan `None` → bugünkü davranış). `app.py`, `vetting.decide`, `demo/` dosyaları değişmez.
