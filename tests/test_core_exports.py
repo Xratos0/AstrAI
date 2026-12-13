@@ -40,6 +40,10 @@ def test_analyze_exports_full_series_and_errors(res):
     assert res["transit_duration_days"] == pytest.approx(res["transit_duration_hours"] / 24, abs=0.005 / 24 + 1e-9)  # saat 2 ondalığa yuvarlı
 
 
+def test_centroid_verdict_key(res):
+    assert res["centroid_verdict"] in {"OK", "SHIFT", "UNTESTED"}
+
+
 def test_period_correction_info_key(res):
     assert "period_correction_info" in res and res["period_correction_info"] is None
 

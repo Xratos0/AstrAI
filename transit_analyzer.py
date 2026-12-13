@@ -18,6 +18,7 @@ from astropy.timeseries import BoxLeastSquares
 import lightkurve as lk
 import emcee
 import corner
+from astrai.core import legacy as _legacy
 from catalog_engine import get_stellar_parameters, normalize_target_name
 
 if sys.platform == "win32":
@@ -950,7 +951,7 @@ def centroid_test(segments, period, t0, duration, mission):
 
     if not d_cols:
         return {"status": f"{UNTESTED} (Centroid verisi yok ya da yerel referans noktası yetersiz)",
-                "shift_arcsec": None, "sigma": None, "segments_used": 0}
+                "shift_arcsec": None, "sigma": None, "segments_used": 0, "verdict": "UNTESTED"}
 
     w_c, w_r = np.asarray(w_cols), np.asarray(w_rows)
     d_col = float(np.sum(w_c * np.asarray(d_cols)) / np.sum(w_c))
@@ -963,10 +964,12 @@ def centroid_test(segments, period, t0, duration, mission):
     label = (f"Kayma: {delta_arcsec:.3f}\" [{delta_pix:.4f} px, {sigma:.1f}σ, {len(d_cols)} segment]")
     if sigma >= 3.0 and delta_arcsec >= arcsec_limit:
         status = f"ŞÜPHELİ ({label} - Arka Plan Çift Yıldız Riski)"
+        verdict = "SHIFT"
     else:
         status = f"TEMİZ ({label} - Hedef Yıldız Üzerinde)"
+        verdict = "OK"
     return {"status": status, "shift_arcsec": round(delta_arcsec, 4), "sigma": round(sigma, 2),
-            "segments_used": len(d_cols)}
+            "segments_used": len(d_cols), "verdict": verdict}
 
 
 # Fark görüntüsü (difference image) centroid testi — Kepler DV yöntemi (Bryson ve ark. 2013):
@@ -999,15 +1002,20 @@ def _window_centroid(img, ys, xs):
     return float(np.sum(w * xx) / total), float(np.sum(w * yy) / total)
 
 
-def diff_image_verdict(offset_arcsec, z, quarters_used, mission):
-    """Fark görüntüsü kararı (saf fonksiyon): TEST EDİLEMEDİ | ŞÜPHELİ | TEMİZ."""
+def _diff_image_decision(offset_arcsec, z, quarters_used, mission):
+    """Fark görüntüsü kararı: (token, statü metni). Token metni üreten dalda atanır."""
     if not quarters_used or offset_arcsec is None or z is None:
-        return f"{UNTESTED} (Fark görüntüsü: pencere SNR ≥ {DIFF_IMAGE_MIN_SNR:.0f} olan çeyrek/sektör yok)"
+        return "UNTESTED", f"{UNTESTED} (Fark görüntüsü: pencere SNR ≥ {DIFF_IMAGE_MIN_SNR:.0f} olan çeyrek/sektör yok)"
     limit = DIFF_IMAGE_OFFSET_LIMIT.get(mission, DIFF_IMAGE_OFFSET_LIMIT["TESS"])
     label = f"Fark görüntüsü ofseti: {offset_arcsec:.2f}\" [{z:.1f}σ, {quarters_used} çeyrek/sektör]"
     if offset_arcsec > limit and z > DIFF_IMAGE_Z_LIMIT:
-        return f"ŞÜPHELİ ({label} - Kaynak hedef yıldız değil, arka plan örten çift riski)"
-    return f"TEMİZ ({label} - Hedef Yıldız Üzerinde)"
+        return "SHIFT", f"ŞÜPHELİ ({label} - Kaynak hedef yıldız değil, arka plan örten çift riski)"
+    return "OK", f"TEMİZ ({label} - Hedef Yıldız Üzerinde)"
+
+
+def diff_image_verdict(offset_arcsec, z, quarters_used, mission):
+    """Fark görüntüsü kararı (saf fonksiyon): TEST EDİLEMEDİ | ŞÜPHELİ | TEMİZ."""
+    return _diff_image_decision(offset_arcsec, z, quarters_used, mission)[1]
 
 
 def difference_image_test(cubes, period, t0, duration, mission):
@@ -1054,12 +1062,14 @@ def difference_image_test(cubes, period, t0, duration, mission):
         weights.append(snr_q ** 2)
 
     if not offsets:
-        return {"status": diff_image_verdict(None, None, 0, mission), "offset_arcsec": None, "z": None,
+        verdict, status = _diff_image_decision(None, None, 0, mission)
+        return {"status": status, "verdict": verdict, "offset_arcsec": None, "z": None,
                 "quarters_used": 0, "method": "difference_image"}
     w = np.asarray(weights)
     off_raw = float(np.sum(w * np.asarray(offsets)) / np.sum(w))
     off, z = round(off_raw, 3), round(off_raw / (psf_arcsec / float(np.sqrt(np.sum(w)))), 2)
-    return {"status": diff_image_verdict(off, z, len(offsets), mission), "offset_arcsec": off, "z": z,
+    verdict, status = _diff_image_decision(off, z, len(offsets), mission)
+    return {"status": status, "verdict": verdict, "offset_arcsec": off, "z": z,
             "quarters_used": len(offsets), "method": "difference_image"}
 
 
@@ -1331,6 +1341,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
     print("[4/8] 2D Piksel Ağırlık Merkezi (Centroid) astrometrik kayma analizi...")
     centroid = centroid_test(segments, best_period, transit_time, transit_duration, mission_name)
     centroid_status = centroid["status"]
+    centroid_verdict = centroid["verdict"]
     centroid_method, centroid_offset, centroid_z, centroid_error = "light_curve", None, None, None
     if centroid_provider is None:
         emit("difference_image", "start")
@@ -1345,8 +1356,14 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
             _say(f"[!] Fark görüntüsü testi yapılamadı ({centroid_error}); ışık eğrisi centroid sonucu kullanılıyor.")
             diff_img = {}
         di_status = diff_img.get("status")
-        if di_status and not str(di_status).startswith(UNTESTED):
+        # Dış sağlayıcılar token vermeyebilir: o zaman tek legacy ayrıştırıcıya düşülür.
+        di_verdict = diff_img.get("verdict") or _legacy.check_verdict_from_status(di_status)
+        if di_status and di_verdict != "UNTESTED":
             centroid_status = str(di_status)
+            try:
+                centroid_verdict = diff_img.get("verdict") or _legacy.centroid_verdict_from_status(centroid_status)
+            except ValueError:  # tanınmayan dış sağlayıcı metni: eskisi gibi kullanılır, token yok
+                centroid_verdict = None
             centroid_method = diff_img.get("method", "difference_image")
             centroid_offset, centroid_z = diff_img.get("offset_arcsec"), diff_img.get("z")
             _say(f"-> {centroid_status}")
@@ -1535,6 +1552,7 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
         "atm_signal_ppm": round(atm_signal_ppm, 1),
         "jwst_status": jwst_status,
         "centroid_status": centroid_status,
+        "centroid_verdict": centroid_verdict,
         "odd_even_status": odd_even_status,
         "odd_even_sigma": round(odd_even_sigma, 2),
         "semi_major_axis_au": round(a_au, 4),
