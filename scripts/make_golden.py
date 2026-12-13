@@ -85,6 +85,32 @@ def _special_cases() -> list[tuple[str, dict, dict | None, list | None]]:
     # (d) centroid_status None ama tespit var
     cen = dict(base, centroid_status=None, centroid_method=None)
     cases.append(("ozel_centroid_none", cen, dict(ml_ok), None))
+    # fix round 1: ml eksik, sigma/shift değerleri, göreve bağlı eşikler
+    cases.append(("ozel_ml_none", dict(base), None, None))
+    cases.append(("ozel_ml_bos", dict(base), {}, None))
+    cases.append(("ozel_ml_prob_radius_none", dict(base), {"planet_prob": None, "estimated_radius_earth": None}, None))
+    sig = dict(base, odd_even_sigma=1.7, secondary_sigma=0.4)
+    cases.append(("ozel_sigmalar_temiz", sig, dict(ml_ok), None))
+    sig_eb = dict(base, odd_even_verdict="EB", odd_even_status="ŞÜPHELİ (golden)", odd_even_sigma=6.2,
+                  secondary_verdict="SECONDARY", secondary_status="ŞÜPHELİ (golden)", secondary_sigma=5.1)
+    cases.append(("ozel_sigmalar_supheli", sig_eb, dict(ml_ok), None))
+    sus = "ŞÜPHELİ (golden)"
+    for mission_name, tag in (("Kepler", "kepler"), ("TESS", "tess"), ("MISSING", "mission_yok"), ("K2", "k2")):
+        for method in ("light_curve", "difference_image", None):
+            for status, st in ((sus, "supheli"), ("TEMİZ (golden)", "temiz")):
+                t = dict(base, centroid_status=status, centroid_method=method,
+                         centroid_shift_arcsec=0.9, centroid_offset_arcsec=3.3)
+                if mission_name == "MISSING":
+                    del t["mission"]
+                else:
+                    t["mission"] = mission_name
+                cases.append((f"ozel_{tag}_{method or 'metot_yok'}_centroid_{st}", t, dict(ml_ok), None))
+    # kepler_year bandı ve yarıçap/a_rs/ml eşikleri
+    cases.append(("ozel_kepler_year_bandi", dict(base, period_days=372.0), dict(ml_ok), None))
+    cases.append(("ozel_tess_period_bandi", dict(base, period_days=372.0, mission="TESS"), dict(ml_ok), None))
+    cases.append(("ozel_yaricap_buyuk", dict(base), {"planet_prob": 80.0, "estimated_radius_earth": 30.0}, None))
+    cases.append(("ozel_a_rs_kucuk", dict(base, a_rs=1.2), dict(ml_ok), None))
+    cases.append(("ozel_ml_prob_dusuk", dict(base), {"planet_prob": 20.0, "estimated_radius_earth": 2.0}, None))
     return cases
 
 

@@ -32,7 +32,7 @@ def _roundtrip(obj):
 
 
 def test_golden_row_count():
-    assert len(ROWS) >= 900
+    assert len(ROWS) == 939
 
 
 def test_decide_matches_golden():
