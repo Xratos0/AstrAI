@@ -4,12 +4,12 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![ML](https://img.shields.io/badge/ML-XGBoost%2096.8%25%20AUC%20(KOI)-brightgreen.svg)](https://xgboost.readthedocs.io/)
+[![ML](https://img.shields.io/badge/ML-XGBoost%2096.5%25%20AUC%20(KOI)-brightgreen.svg)](https://xgboost.readthedocs.io/)
 [![Benchmark](https://img.shields.io/badge/K%C3%B6r%20test-%25%2093%20periyot%20%7C%20%2573%20FP%20yakalama-informational.svg)](benchmark/rapor/rapor.md)
 [![XAI](https://img.shields.io/badge/XAI-SHAP%20Explainability-blueviolet.svg)](https://shap.readthedocs.io/)
 [![Data](https://img.shields.io/badge/Data-NASA%20MAST%20%26%20Exoplanet%20Archive-red.svg)](https://mast.stsci.edu/)
 
-**AstrAI**, NASA Kepler ve TESS ışık eğrilerinde Box Least Squares (BLS) ile periyodik geçiş arar, sahte pozitif testlerini (tek-çift, ikincil tutulma, fark görüntüsü centroid'i, fiziksel kurallar) uygular, geçişi MCMC ile uydurur ve nihai statüyü sabit eşiklerle `vetting.py`'de belirler. KOI kataloğuyla eğitilmiş **XGBoost + SHAP** puanı (ayrılmış KOI test kümesinde %96.8 ROC-AUC, kör ölçütte 0.85) yalnızca statüyü sınırlayan bir girdidir. Gradio uygulamasındaki isteğe bağlı Gemini paneli bu kararı açıklar, değiştirmez.
+**AstrAI**, NASA Kepler ve TESS ışık eğrilerinde Box Least Squares (BLS) ile periyodik geçiş arar, sahte pozitif testlerini (tek-çift, ikincil tutulma, fark görüntüsü centroid'i, fiziksel kurallar) uygular, geçişi MCMC ile uydurur ve nihai statüyü sabit eşiklerle `vetting.py`'de belirler. KOI kataloğuyla eğitilmiş **XGBoost + SHAP** puanı (ayrılmış KOI test kümesinde %96.5 ROC-AUC; kör ölçütte 0.85, önceki modelle dev/test'te ölçüldü) yalnızca statüyü sınırlayan bir girdidir. Gradio uygulamasındaki isteğe bağlı Gemini paneli bu kararı açıklar, değiştirmez.
 
 ---
 
@@ -41,7 +41,7 @@ flowchart TD
 3. **📊 Bayesian MCMC & Posterior Dağılımları:**
    * `emcee` kütüphanesi ile Markov Chain Monte Carlo simülasyonu çalıştırır; geçiş derinliği, süresi ve zamanı için posterior güven aralıklarını (%16, %50, %84) ve köşe (Corner) grafiklerini üretir.
 4. **🧠 Açıklanabilir Yapay Zeka (SHAP XAI):**
-   * Özel eğitilmiş XGBoost modeli (KOI test kümesinde %96.8 ROC-AUC, kör ölçütte 0.85; SNR'li eski model 0.90) sadece skor üretmez; SHAP analiz grafiği ile modelin karar verirken hangi fiziksel özniteliğe ne kadar ağırlık verdiğini açıklar.
+   * Özel eğitilmiş XGBoost modeli (KOI test kümesinde %96.5 ROC-AUC; kör ölçütte 0.85 ve SNR'li eski modelde 0.90, ikisi de önceki modelle ölçüldü) sadece skor üretmez; SHAP analiz grafiği ile modelin karar verirken hangi fiziksel özniteliğe ne kadar ağırlık verdiğini açıklar.
 5. **🏛️ İsteğe bağlı Gemini açıklama paneli (yalnız Gradio uygulaması, `GEMINI_API_KEY` gerekir):**
    * **Ajan 1 (Astrofizik Teorisyeni):** Yörünge mekaniği, $T_{eq}$, yaşanabilirlik ve JWST transmisyon spektroskopisi analizi yapar.
    * **Ajan 2 (Şüpheci Denetçi):** Centroid kaymasını, tek-çift derinlik asimetrisini ve enstrümantal artefaktları denetler.
@@ -217,6 +217,7 @@ model kör kümelerde fiziksel modelden iyi çıktı (test AUC 0.90 / 0.85; dev 
 çıktısıdır, bağımsız bir fiziksel öznitelik değildir, bu yüzden üretim modelinde yok. `catalog_engine._apply_tic`
 kısmi TIC isabetinde eksik alanlar Güneş değerinde kalıp TIC etiketi taşıyabilir (bilinen, düzeltilmedi).
 `--workers N` ile indirme sırasında geçici disk tepe kullanımı yaklaşık N × 60–80 MB'tır.
+Bu bölümdeki 0.97, 0.85, 0.90 ve 0.863 / 0.836 değerleri önceki modelle üretildi (ölçüt yıldızları eğitimden dışlanmadan önce); yeniden eğitilen modelle yeniden ölçülmedi.
 Rapor, grafikler ve tek tek adlandırılmış hatalar: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md).
 Yeniden üretilebilirlik için ham sonuçlar `benchmark/rapor/data/` altında saklanır: `test_v2.jsonl` (test, ikinci
 bakış — raporun ana sonucu), `test.jsonl` (test, ilk bakış), `dev_r3.jsonl` ve `dev_r2.jsonl` (`benchmark/results/` git dışıdır).
@@ -241,6 +242,8 @@ edildi (katalog öznitelikleriyle).
 | Sinir ağı (MLP, log öznitelikler) | 0.963 ± 0.006 | 0.925 | 0.925 | 8 sn |
 | Random Forest | 0.961 ± 0.007 | 0.924 | 0.886 | 12 sn |
 | Lojistik regresyon (log öznitelikler) | 0.783 ± 0.008 | 0.569 | 0.788 | 2 sn |
+
+Bu tablo önceki modelle üretildi; test2 öncesi yeniden eğitimde ölçüt yıldızları dışlandığı için yeniden ölçülmedi.
 
 - Ağaç tabanlı modeller ve sinir ağı istatistiksel olarak berabere (farklar katlar arası saçılmanın içinde);
   XGBoost en yüksek ve en hızlı olduğu için korundu. MLP'nin 235 KOI'deki küçük üstünlüğü tek bir küçük kümede ve
