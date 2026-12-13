@@ -1,4 +1,8 @@
-"""Karar mantığının yapısal tipleri: Check kayıtları ve Status."""
+"""Karar mantığının yapısal tipleri: Check kayıtları ve Status.
+
+`Check`, `CheckResult`, `Effect` ve `Check.to_dict` tüm alanlarda ortaktır. `Status` ve `resolve_status`
+transit hattına özgüdür: mikromercek ve yaşanabilirlik kendi statü enum'larını ve öncelik kurallarını tanımlar.
+"""
 from dataclasses import dataclass
 from enum import Enum
 
@@ -14,10 +18,11 @@ class Effect(str, Enum):
     FP = "fp"
     SUSPECT = "suspect"
     CAP = "cap"
-    INFO = "info"
+    INFO = "info"  # yalnızca bilgi (ör. known_match): statüyü hiçbir zaman değiştirmez
 
 
 class Status(Enum):
+    """Transit hattının statüleri (kod, Türkçe metin). Diğer alanlar kendi statü enum'larını tanımlar."""
     NO_SIGNAL = ("no_signal", "SİNYAL YOK")
     FALSE_POSITIVE = ("false_positive", "SAHTE POZİTİF")
     FP_SUSPECT = ("fp_suspect", "SAHTE POZİTİF ŞÜPHESİ")
@@ -58,7 +63,12 @@ class Check:
 
 
 def resolve_status(checks: list[Check], known: bool) -> Status:
-    """Check listesinden statü. NO_SIGNAL burada üretilmez (check'ler yokken belirlenir)."""
+    """Transit check listesinden statü; transit'e özgüdür (genel bir çözümleyici değildir).
+
+    Öncelik: bilinen > fp > şüphe > aday üst sınırı > kuvvetli aday. FAIL check kendi `effect`'ini,
+    UNTESTED check her zaman CAP etkisini doğurur; Effect.INFO statüyü hiçbir zaman değiştirmez.
+    NO_SIGNAL burada üretilmez (check'ler yokken belirlenir).
+    """
     if known:
         return Status.KNOWN_PLANET
     effects = set()
@@ -67,6 +77,7 @@ def resolve_status(checks: list[Check], known: bool) -> Status:
             effects.add(c.effect)
         elif c.result is CheckResult.UNTESTED:
             effects.add(Effect.CAP)
+    # Effect.INFO aşağıdaki dallardan hiçbirine girmez: bilgi amaçlı check statüyü değiştirmez.
     if Effect.FP in effects:
         return Status.FALSE_POSITIVE
     if Effect.SUSPECT in effects:

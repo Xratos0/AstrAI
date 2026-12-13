@@ -38,7 +38,8 @@ def test_private_helpers_still_importable_from_root():
     assert _match_known(3.5, [{"pl_name": "X b", "pl_orbper": 3.5}]) == "X b"
 
 
-# --- B4 kararı: yapısal verdict alanları statü metnine üstün gelir (bilinçli; eski kod metni okuyordu) ---
+# --- Temkinli birleştirme: başarısızlık token'ı (EB/HALF_PERIOD/SECONDARY/SHIFT) kazanır; aksi halde token
+# YA DA metin "yapılamadı" diyorsa untested; aksi halde yapısal verdict, yoksa metin karar verir ---
 
 def _drop(d, key):
     d = dict(d)
@@ -100,3 +101,77 @@ def test_centroid_ok_verdict_wins_over_shift_text():
     assert out["status"] == "KUVVETLİ ADAY"
     assert not any(r.startswith("Centroid") for r in out["reasons"])
     assert vetting.vetting_checks(t, ML)["status_code"] == "strong_candidate"
+
+
+# --- Temkinli birleştirme: OK verdict + "TEST EDİLEMEDİ" metni yapılamadı sayılır (refactor öncesiyle aynı) ---
+
+def test_ok_verdict_with_untested_text_odd_even_caps():
+    t = {**CLEAN, "odd_even_verdict": "OK", "odd_even_status": "TEST EDİLEMEDİ (...)"}
+    assert vetting.decide(t, ML) == {"status": "ADAY", "reasons": ["Tek-çift testi yapılamadı"],
+                                     "matched_planet": None}
+    checks = _checks(t)
+    assert (checks["odd_even"]["result"], checks["odd_even"]["effect"]) == ("untested", "cap")
+    assert checks["half_period"]["result"] == "not_applicable"
+    assert vetting.vetting_checks(t, ML)["status_code"] == "candidate"
+
+
+def test_ok_verdict_with_untested_text_secondary_caps():
+    t = {**CLEAN, "secondary_verdict": "OK", "secondary_status": "TEST EDİLEMEDİ (...)"}
+    assert vetting.decide(t, ML) == {"status": "ADAY", "reasons": ["İkincil tutulma testi yapılamadı"],
+                                     "matched_planet": None}
+    checks = _checks(t)
+    assert (checks["secondary"]["result"], checks["secondary"]["effect"]) == ("untested", "cap")
+    assert vetting.vetting_checks(t, ML)["status_code"] == "candidate"
+
+
+def test_ok_verdict_with_untested_text_centroid_caps():
+    t = {**CLEAN, "centroid_verdict": "OK", "centroid_status": "TEST EDİLEMEDİ (...)"}
+    assert vetting.decide(t, ML) == {"status": "ADAY", "reasons": ["Centroid testi yapılamadı"],
+                                     "matched_planet": None}
+    checks = _checks(t)
+    assert (checks["centroid"]["result"], checks["centroid"]["effect"]) == ("untested", "cap")
+    assert vetting.vetting_checks(t, ML)["status_code"] == "candidate"
+
+
+def test_half_period_verdict_wins_over_untested_text():
+    """HALF_PERIOD başarısızlık token'ı: kazanır. Statü refactor öncesiyle aynı (ADAY / candidate); eski decide()
+    ayrıca "Tek-çift testi yapılamadı" gerekçesini de ekliyordu, EB/SECONDARY'deki gibi bu gerekçe artık yok."""
+    t = {**CLEAN, "odd_even_verdict": "HALF_PERIOD", "odd_even_status": "TEST EDİLEMEDİ (...)"}
+    assert vetting.decide(t, ML) == {"status": "ADAY",
+                                     "reasons": ["Tek-çift testi periyodun yarıya düşmüş olabileceğini gösteriyor"],
+                                     "matched_planet": None}
+    checks = _checks(t)
+    assert checks["odd_even"]["result"] == "pass"
+    assert (checks["half_period"]["result"], checks["half_period"]["effect"]) == ("fail", "cap")
+    assert vetting.vetting_checks(t, ML)["status_code"] == "candidate"
+
+
+def test_unknown_odd_even_verdict_with_untested_text_caps():
+    t = {**CLEAN, "odd_even_verdict": "garbage", "odd_even_status": "TEST EDİLEMEDİ (...)"}
+    assert vetting.decide(t, ML)["reasons"] == ["Tek-çift testi yapılamadı"]
+
+
+# --- Tanınmayan yapısal centroid token'ı yok sayılır, legacy metne düşülür ---
+
+def test_lowercase_centroid_token_with_shift_text_is_suspect():
+    t = {**CLEAN, "centroid_verdict": "shift", "centroid_status": "ŞÜPHELİ (x)"}
+    assert _checks(t)["centroid"]["result"] == "fail"
+    assert vetting.decide(t, ML) == {"status": "SAHTE POZİTİF ŞÜPHESİ", "reasons": ["Centroid kayması: ŞÜPHELİ (x)"],
+                                     "matched_planet": None}
+    assert vetting.vetting_checks(t, ML)["status_code"] == "fp_suspect"
+
+
+def test_unknown_centroid_token_with_shift_text_is_suspect():
+    t = {**CLEAN, "centroid_verdict": "BILINMEYEN", "centroid_status": "ŞÜPHELİ (x)"}
+    assert vetting.decide(t, ML)["status"] == "SAHTE POZİTİF ŞÜPHESİ"
+
+
+def test_unknown_centroid_token_with_none_text_is_not_applicable():
+    t = {**CLEAN, "centroid_verdict": "shift", "centroid_status": None}
+    assert _checks(t)["centroid"]["result"] == "not_applicable"
+    assert vetting.decide(t, ML)["status"] == "KUVVETLİ ADAY"
+
+
+def test_shift_token_without_text_reason_has_no_none():
+    t = {**CLEAN, "centroid_verdict": "SHIFT", "centroid_status": None}
+    assert vetting.decide(t, ML)["reasons"] == ["Centroid kayması: "]

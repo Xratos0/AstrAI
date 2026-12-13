@@ -58,8 +58,12 @@ def bootstrap_rates(flags: dict, n_boot: int = 2000, seed: int = 0, level: float
     """Her anahtar için (pay, payda) bool dizilerinden yüzdelik güven aralığı.
 
     Hedefler birlikte yeniden örneklenir (her yinelemede tek ortak indeks vektörü);
-    payda 0 olan örnekler o anahtar için atlanır. Hiç tanımlı örnek yoksa None."""
+    payda 0 olan örnekler o anahtar için atlanır. Hiç tanımlı örnek yoksa None.
+    Tüm diziler (pay ve payda, tüm anahtarlarda) aynı uzunlukta olmalı; değilse ValueError."""
     flags = {k: (np.asarray(a, dtype=bool), np.asarray(b, dtype=bool)) for k, (a, b) in flags.items()}
+    lengths = {k: (len(num), len(den)) for k, (num, den) in flags.items()}
+    if len({n for pair in lengths.values() for n in pair}) > 1:
+        raise ValueError(f"bootstrap_rates: dizi uzunlukları farklı: {lengths}")
     n = len(next(iter(flags.values()))[0]) if flags else 0
     rng = np.random.default_rng(seed)
     samples = {k: [] for k in flags}
@@ -79,6 +83,11 @@ class StopRule:
     thresholds: dict  # metrik -> (">=" | "<=", eşik)
     max_rounds: int
 
+    def __post_init__(self):
+        for name, (op, _limit) in self.thresholds.items():
+            if op not in _OPS:
+                raise ValueError(f"StopRule: {name!r} için geçersiz operatör {op!r} (beklenen: {sorted(_OPS)})")
+
     def met(self, metrics: dict) -> bool:
         """Tüm eşikler sağlanıyorsa True; eksik/None metrik sağlanmamış sayılır."""
         for name, (op, limit) in self.thresholds.items():
@@ -86,3 +95,9 @@ class StopRule:
             if v is None or not _OPS[op](v, limit):
                 return False
         return True
+
+    def should_stop(self, metrics: dict, rounds_done: int) -> bool:
+        """Durulmalı mı: eşikler sağlandıysa ya da tur sınırına ulaşıldıysa.
+
+        Turları çağıran sayar: `rounds_done` o ana dek tamamlanan iyileştirme turu sayısıdır."""
+        return self.met(metrics) or rounds_done >= self.max_rounds

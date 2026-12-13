@@ -9,8 +9,8 @@ Tek kaynak `transit_checks`: yapısal Check listesi. `decide()` (Türkçe statü
 """
 from astrai.core import legacy
 from astrai.core.verdict import Check, CheckResult, Effect, Status, resolve_status
-from transit_analyzer import (CENTROID_ARCSEC_LIMIT, DIFF_IMAGE_OFFSET_LIMIT, ODD_EVEN_SIGMA_LIMIT,
-                              SECONDARY_RATIO_LIMIT, SECONDARY_SIGMA_LIMIT)
+from astrai.transit.checks import (CENTROID_ARCSEC_LIMIT, CENTROID_VERDICTS, DIFF_IMAGE_OFFSET_LIMIT,
+                                   ODD_EVEN_SIGMA_LIMIT, SECONDARY_RATIO_LIMIT, SECONDARY_SIGMA_LIMIT)
 
 __all__ = ["decide", "vetting_checks", "transit_checks", "STATUSES", "STATUS_CODES",
            "SNR_STRONG", "MAX_PLANET_RADIUS_EARTH", "KEPLER_YEAR_BAND", "MIN_A_RS",
@@ -76,23 +76,43 @@ def _detected(transit):
     return detected
 
 
+# Başarısızlık token'ları: yapısal verdict bunlardan biriyse metin ne derse desin kazanır.
+_FAIL_TOKENS = {"odd_even": ("EB", "HALF_PERIOD"), "secondary": ("SECONDARY",)}
+
+
 def _test_untested(transit, test):
-    """Tek-çift / ikincil testi yapılamadı mı: önce yapısal `<test>_verdict`, yoksa legacy metin."""
+    """Tek-çift / ikincil testi yapılamadı mı (temkinli birleştirme kuralı).
+
+    (i) yapısal `<test>_verdict` bir başarısızlık token'ıysa (EB / HALF_PERIOD / SECONDARY) test yapılmış sayılır;
+    (ii) aksi halde verdict "UNTESTED" diyorsa YA DA legacy statü metni "TEST EDİLEMEDİ" ile başlıyorsa yapılamadı;
+    (iii) aksi halde yapılmış (sonucu verdict, yoksa metin belirler).
+    """
     verdict = transit.get(f"{test}_verdict")
-    if verdict is not None:
-        return verdict == "UNTESTED"
-    return legacy.check_verdict_from_status(transit.get(f"{test}_status")) == "UNTESTED"
+    if verdict in _FAIL_TOKENS[test]:
+        return False
+    return (verdict == "UNTESTED"
+            or legacy.check_verdict_from_status(transit.get(f"{test}_status")) == "UNTESTED")
 
 
 def _centroid_token(transit):
-    """Centroid token'ı: önce yapısal `centroid_verdict`, yoksa legacy metin (None | UNTESTED | SHIFT | OK)."""
+    """Centroid token'ı (None | UNTESTED | SHIFT | OK), temkinli birleştirme kuralıyla.
+
+    Yalnızca CENTROID_VERDICTS içindeki yapısal `centroid_verdict` kabul edilir; tanınmayanı yok sayılır.
+    (i) yapısal SHIFT kazanır; (ii) aksi halde yapısal token YA DA legacy metin UNTESTED diyorsa UNTESTED;
+    (iii) aksi halde yapısal token, yoksa legacy metin (tanınmayan metin eskisi gibi kayma sayılmaz: OK).
+    """
     token = transit.get("centroid_verdict")
-    if token is not None:
+    if token not in CENTROID_VERDICTS:
+        token = None
+    if token == "SHIFT":
         return token
     try:
-        return legacy.centroid_verdict_from_status(transit.get("centroid_status"))
-    except ValueError:  # tanınmayan metin: eskiden olduğu gibi kayma sayılmaz
-        return "OK"
+        text_token = legacy.centroid_verdict_from_status(transit.get("centroid_status"))
+    except ValueError:
+        text_token = "OK"
+    if "UNTESTED" in (token, text_token):
+        return "UNTESTED"
+    return token if token is not None else text_token
 
 
 def _bound(code, value, threshold, effect, unit, fail, reason):
@@ -171,7 +191,7 @@ def transit_checks(transit, ml, known_planets=None):
                             "Centroid testi yapılamadı"))
     elif token == "SHIFT":
         checks.append(Check("centroid", _FAIL, Effect.SUSPECT, c_value, c_limit, "arcsec",
-                            f"Centroid kayması: {transit.get('centroid_status', '')}"))
+                            f"Centroid kayması: {transit.get('centroid_status') or ''}"))
     else:
         checks.append(Check("centroid", _PASS, Effect.SUSPECT, c_value, c_limit, "arcsec"))
 

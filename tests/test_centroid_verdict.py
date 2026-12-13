@@ -96,3 +96,16 @@ def test_provider_unrecognised_text_without_token_is_adopted_with_none_verdict()
     res = _analyze(lambda p, t, d: {"status": "BİLİNMEYEN METİN", "method": "difference_image"})
     assert res["centroid_status"] == "BİLİNMEYEN METİN"
     assert res["centroid_verdict"] is None
+
+
+def test_provider_unknown_token_falls_back_to_text():
+    text = "ŞÜPHELİ (Fark görüntüsü ofseti 8.0\")"
+    res = _analyze(lambda p, t, d: {"status": text, "verdict": "shift", "method": "difference_image"})
+    assert res["centroid_status"] == text and res["centroid_verdict"] == "SHIFT"
+
+
+def test_provider_ok_token_with_untested_text_keeps_light_curve():
+    lc_only = _analyze(None)
+    res = _analyze(lambda p, t, d: {"status": "TEST EDİLEMEDİ (piksel verisi yok)", "verdict": "OK"})
+    assert res["centroid_status"] == lc_only["centroid_status"]
+    assert res["centroid_method"] == "light_curve"

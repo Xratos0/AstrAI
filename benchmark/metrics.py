@@ -11,9 +11,11 @@ import sys
 import numpy as np
 import pandas as pd
 
-from astrai.core.bench import bootstrap_rates
+from astrai.core.bench import StopRule, bootstrap_rates
 
 CAUGHT = ("SAHTE POZİTİF", "SAHTE POZİTİF ŞÜPHESİ")
+STOP_RULE = StopRule({"period_match_rate": (">=", 0.90), "fp_caught_rate": (">=", 0.70),
+                      "planet_false_fp_rate": ("<=", 0.10)}, max_rounds=5)
 REL_ERR_COLS = {  # ad: (sonuç sütunu, katalog sütunu)
     "depth": ("depth_ppm", "koi_depth"),
     "rp_rs": ("rp_rs", "koi_ror"),
@@ -200,10 +202,8 @@ def bootstrap_ci(results: pd.DataFrame, targets: pd.DataFrame, n_boot: int = 200
 
 
 def stop_rule_met(m: dict) -> bool:
-    pm, fc, pf = m.get("period_match_rate"), m.get("fp_caught_rate"), m.get("planet_false_fp_rate")
-    if pm is None or fc is None or pf is None:
-        return False
-    return bool(pm >= 0.90 and fc >= 0.70 and pf <= 0.10)
+    """STOP_RULE eşikleri sağlanıyor mu (eksik/None metrik sağlanmamış sayılır)."""
+    return STOP_RULE.met(m)
 
 
 def _load_results(path: str) -> pd.DataFrame:

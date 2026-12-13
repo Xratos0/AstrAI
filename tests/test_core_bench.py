@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from astrai.core.bench import StopRule, append_jsonl, bootstrap_rates, prune_jsonl
 
@@ -45,3 +46,24 @@ def test_stop_rule():
     assert r.met({"period_match_rate": None}) is False
     assert r.met({}) is False
     assert StopRule({"x": ("<=", 0.1)}, 1).met({"x": 0.1}) is True
+
+
+def test_bootstrap_rates_length_mismatch_raises():
+    with pytest.raises(ValueError):
+        bootstrap_rates({"r": (np.ones(5, dtype=bool), np.ones(4, dtype=bool))}, n_boot=5)
+    with pytest.raises(ValueError):
+        bootstrap_rates({"a": (np.ones(5, dtype=bool), np.ones(5, dtype=bool)),
+                         "b": (np.ones(3, dtype=bool), np.ones(3, dtype=bool))}, n_boot=5)
+
+
+def test_stop_rule_rejects_bad_operator():
+    with pytest.raises(ValueError, match="=>"):
+        StopRule({"x": ("=>", 0.5)}, max_rounds=2)
+
+
+def test_stop_rule_should_stop():
+    r = StopRule({"x": (">=", 0.5)}, max_rounds=3)
+    assert r.should_stop({"x": 0.6}, rounds_done=0) is True
+    assert r.should_stop({"x": 0.4}, rounds_done=2) is False
+    assert r.should_stop({"x": 0.4}, rounds_done=3) is True
+    assert r.should_stop({}, rounds_done=5) is True

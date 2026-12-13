@@ -12,6 +12,8 @@ from astrai.transit.search import (MIN_TRANSITS_LONG, MIN_TRANSITS_SHORT, SHORT_
 PLATE_SCALE_ARCSEC = {"Kepler": 3.98, "TESS": 21.0}
 CENTROID_ARCSEC_LIMIT = {"Kepler": 0.40, "TESS": 2.00}
 UNTESTED = "TEST EDİLEMEDİ"
+# Geçerli yapısal centroid verdict token'ları; dışındaki token (ör. "shift") yok sayılır, metne düşülür.
+CENTROID_VERDICTS = ("OK", "SHIFT", "UNTESTED")
 # Yapısal karar kayıtları (vetting.vetting_checks) eşikleri buradan okur; elle kopyalanmaz.
 ODD_EVEN_SIGMA_LIMIT = 3.0       # tek-çift derinlik farkı anlamlılığı (Kepler DV standart kuralı)
 SECONDARY_SIGMA_LIMIT = 3.0      # faz 0.5 ikincil tutulma anlamlılığı

@@ -1,3 +1,9 @@
+"""Transit analiz hattı (indirme, arama, doğrulama testleri, MCMC, raporlama).
+
+Saf hesaplar astrai.transit.{search,checks,fit} alt modüllerine taşındı; adlar burada yeniden bağlanır.
+Not: buradaki sabitleri (ör. transit_analyzer.SNR_THRESHOLD) yeniden atamak taşınan koda ulaşmaz;
+taşınan fonksiyonlar kendi modüllerindeki adları okur.
+"""
 import gc
 import os
 import re
@@ -19,14 +25,15 @@ import lightkurve as lk
 import emcee
 import corner
 from astrai.core import legacy as _legacy
-from astrai.transit.checks import (CENTROID_ARCSEC_LIMIT, DIFF_IMAGE_MIN_SNR, DIFF_IMAGE_OFFSET_LIMIT,
-                                   DIFF_IMAGE_WINDOW_HALF, DIFF_IMAGE_Z_LIMIT, ODD_EVEN_SIGMA_LIMIT,
+from astrai.transit.checks import (CENTROID_ARCSEC_LIMIT, CENTROID_VERDICTS, DIFF_IMAGE_MIN_SNR,
+                                   DIFF_IMAGE_OFFSET_LIMIT, DIFF_IMAGE_WINDOW_HALF, DIFF_IMAGE_Z_LIMIT, ODD_EVEN_SIGMA_LIMIT,
                                    PLATE_SCALE_ARCSEC, PSF_ARCSEC, SECONDARY_RATIO_LIMIT,
                                    SECONDARY_SIGMA_LIMIT, UNTESTED, _diff_image_decision, _window_centroid,
                                    _window_sum, centroid_test, diff_image_verdict, difference_image_test,
                                    odd_even_test, resolve_period_alias, secondary_eclipse_test)
 from astrai.transit.fit import (_robust_std, a_over_rstar, center_depth, estimate_limb_darkening, fit_transit,
                                 limb_darkened_transit_flux, t14_days)
+# Canlı BLS havuzu astrai.transit.search._BLS_POOL'dur; buradaki _BLS_POOL yalnızca içe aktarma anındaki değerdir.
 from astrai.transit.search import (LONG_BAND_BIN_DAYS, LONG_DURATIONS, LONG_EVENT_DURATION_MARGIN,
                                    LONG_EVENT_SNR, MAX_SES_TO_MES, MIN_TRANSITS_LONG, MIN_TRANSITS_SHORT,
                                    PEAKS_PER_BAND, SHORT_BAND_MAX_BASELINE, SHORT_BAND_MAX_PERIOD,
@@ -532,12 +539,18 @@ def analyze_segments(segments, mission, target, stellar_data, fast=False, output
             _say(f"[!] Fark görüntüsü testi yapılamadı ({centroid_error}); ışık eğrisi centroid sonucu kullanılıyor.")
             diff_img = {}
         di_status = diff_img.get("status")
-        # Dış sağlayıcılar token vermeyebilir: o zaman tek legacy ayrıştırıcıya düşülür.
-        di_verdict = diff_img.get("verdict") or _legacy.check_verdict_from_status(di_status)
-        if di_status and di_verdict != "UNTESTED":
+        # Dış sağlayıcılar token vermeyebilir ya da tanınmayan token verebilir (ör. "shift"):
+        # yalnızca CENTROID_VERDICTS içindeki token saklanır, aksi halde tek legacy ayrıştırıcıya düşülür.
+        di_token = diff_img.get("verdict")
+        if di_token not in CENTROID_VERDICTS:
+            di_token = None
+        # vetting ile aynı temkinli birleştirme: SHIFT dışında token ya da metin UNTESTED diyorsa benimsenmez
+        di_untested = di_token == "UNTESTED" or (
+            di_token != "SHIFT" and _legacy.check_verdict_from_status(di_status) == "UNTESTED")
+        if di_status and not di_untested:
             centroid_status = str(di_status)
             try:
-                centroid_verdict = diff_img.get("verdict") or _legacy.centroid_verdict_from_status(centroid_status)
+                centroid_verdict = di_token or _legacy.centroid_verdict_from_status(centroid_status)
             except ValueError:  # tanınmayan dış sağlayıcı metni: eskisi gibi kullanılır, token yok
                 centroid_verdict = None
             centroid_method = diff_img.get("method", "difference_image")
