@@ -1,0 +1,1 @@
+"""Mikromercek veri adaptörleri."""
