@@ -1,6 +1,8 @@
 """RGES-PIT adaptörü testleri. Kolon adları docs/microlens-data-schema.md'den."""
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from astrai.microlens.data import rgespit as R
@@ -171,11 +173,88 @@ def test_cache_roundtrip(tmp_path):
     assert [lc.event_id for lc in lcs2] == [lc.event_id for lc in lcs]
     for a, b in zip(lcs, lcs2):
         np.testing.assert_array_equal(a.t, b.t)
-        np.testing.assert_allclose(a.mag, b.mag)
-        np.testing.assert_allclose(a.mag_err, b.mag_err)
+        np.testing.assert_allclose(a.mag, b.mag, rtol=1e-6)
+        np.testing.assert_allclose(a.mag_err, b.mag_err, rtol=1e-6)
         assert list(a.band) == list(b.band)
         assert a.meta == b.meta
     assert labels2 == labels
+
+
+def test_cache_float32_roundtrip(tmp_path):
+    lcs, labels = R.to_internal(_obs(), _meta())
+    lcs[0].t = lcs[0].t + 1e-6  # float64 hassasiyeti korunmalı
+    path = tmp_path / "c.parquet"
+    R._save_cache(path, lcs, labels, extra={"seed": 3})
+    schema = pq.read_schema(path)
+    assert schema.field("t").type == pa.float64()
+    assert schema.field("mag").type == pa.float32()
+    assert schema.field("mag_err").type == pa.float32()
+    assert R.cache_info(path)["seed"] == 3
+    lcs2, _ = R._load_cache(path)
+    for a, b in zip(lcs, lcs2):
+        np.testing.assert_array_equal(a.t, b.t)
+        np.testing.assert_array_equal(a.mag.astype(np.float32), b.mag)
+        np.testing.assert_array_equal(a.mag_err.astype(np.float32), b.mag_err)
+
+
+def test_iter_cached_streams_across_row_groups(tmp_path):
+    lcs, labels = R.to_internal(_obs(), _meta())
+    path = tmp_path / "c.parquet"
+    R._save_cache(path, lcs, labels, row_group_size=3)  # 4 noktalık olaylar row group sınırını aşar
+    assert pq.ParquetFile(path).num_row_groups > len(lcs)
+    it = R.iter_cached(path)
+    assert not isinstance(it, list)
+    got = list(it)
+    assert [lc.event_id for lc, _ in got] == [lc.event_id for lc in lcs]
+    assert [lb for _, lb in got] == labels
+    for (b, _), a in zip(got, lcs):
+        np.testing.assert_array_equal(a.t, b.t)
+        assert list(a.band) == list(b.band)
+
+
+def _cluster_fixture():
+    # İki geçiş: çiftler A'da, tekler B'de; her row group 5 olay.
+    emin = np.array([3000, 3010, 3020, 3030, 3001, 3011, 3021, 3031])
+    emax = np.array([3008, 3018, 3028, 3038, 3009, 3019, 3029, 3039])
+    ids = np.arange(3000, 3040)
+    pool = pd.DataFrame({"event_id": ids,
+                         "cls": [MLClass.SINGLE_LENS if i < 3020 else MLClass.PLANETARY_ANOMALY
+                                 for i in ids]})
+    return pool, emin, emax
+
+
+def test_cluster_select_deterministic():
+    pool, emin, emax = _cluster_fixture()
+    sel, sampled = R.cluster_select(pool, emin, emax, n_per_class=7, seed=0)
+    assert sel["cls"].value_counts().to_dict() == {
+        MLClass.SINGLE_LENS: 7, MLClass.PLANETARY_ANOMALY: 7}
+    assert set(sampled) == {"single_lens", "planetary_anomaly"}
+    for cls in (MLClass.SINGLE_LENS, MLClass.PLANETARY_ANOMALY):
+        rgs = sampled[cls.value]
+        assert len(rgs) == 2  # 5 + 2
+        members = set()
+        for rg in rgs:
+            members |= set(range(int(emin[rg]), int(emax[rg]) + 1, 2))
+        assert set(sel.loc[sel["cls"] == cls, "event_id"]) <= members
+    sel2, sampled2 = R.cluster_select(pool, emin, emax, n_per_class=7, seed=0)
+    assert list(sel2["event_id"]) == list(sel["event_id"]) and sampled2 == sampled
+    outs = {tuple(R.cluster_select(pool, emin, emax, 7, seed=s)[0]["event_id"]) for s in range(6)}
+    assert len(outs) > 1
+    big, _ = R.cluster_select(pool, emin, emax, n_per_class=100, seed=0)
+    assert len(big) == 40
+
+
+def test_cluster_select_skips_boundary_events():
+    # 3008 iki row group'a bölünmüş: komşu row group'u da okutacağı için alınmaz.
+    emin = np.array([3000, 3008])
+    emax = np.array([3008, 3016])
+    pool = pd.DataFrame({"event_id": np.arange(3000, 3017),
+                         "cls": [MLClass.SINGLE_LENS] * 17})
+    sel, sampled = R.cluster_select(pool, emin, emax, n_per_class=100, seed=0)
+    assert 3008 not in set(sel["event_id"])
+    assert len(sel) == 16
+    wanted = R.locate_row_groups(sel["event_id"], emin, emax)
+    assert set(wanted) <= set(sampled["single_lens"])
 
 
 def _no_network(monkeypatch):
@@ -192,6 +271,28 @@ def test_load_subset_reads_cache_without_network(tmp_path, monkeypatch):
     lcs2, labels2 = R.load_subset(n_per_class=2, seed=0, cache_dir=tmp_path)
     assert labels2 == labels
     assert len(lcs2) == 3
+    streamed = list(R.iter_subset(n_per_class=2, seed=0, cache_dir=tmp_path))
+    assert [lb for _, lb in streamed] == labels
+
+
+def test_iter_false_positives_reads_cache_without_network(tmp_path, monkeypatch):
+    obs = pd.DataFrame({"name": ["A"] * 3, "JD": [2461632.0, 2461631.5, 2461633.0],
+                        "mag": [16.3, 16.4, 16.5], "mag_error": [0.001] * 3,
+                        "filter": ["F146"] * 3})
+    meta = pd.DataFrame({"name": ["A"], "filename": ["a.fits"], "vartype": ["cep"]})
+    lcs, labels = R.fp_to_internal(obs, meta)
+    R._save_cache(R.fp_cache_path(tmp_path, R.REVISION_FP, 1, 0), lcs, labels)
+    _no_network(monkeypatch)
+    got = list(R.iter_false_positives(n=1, seed=0, cache_dir=tmp_path))
+    assert [lb for _, lb in got] == labels
+
+
+def test_loader_defaults():
+    import inspect
+    assert inspect.signature(R.load_subset).parameters["n_per_class"].default == 1500
+    assert inspect.signature(R.iter_subset).parameters["n_per_class"].default == 1500
+    assert inspect.signature(R.load_false_positives).parameters["n"].default == 1500
+    assert inspect.signature(R.iter_false_positives).parameters["n"].default == 1500
 
 
 def test_revisions_are_pinned_hashes():
@@ -207,6 +308,8 @@ def test_load_subset_small(tmp_path, monkeypatch):
     assert counts == {MLClass.SINGLE_LENS: 5, MLClass.PLANETARY_ANOMALY: 5}
     assert all(len(lc.t) > 1000 and np.all(np.diff(lc.t) >= 0) for lc in lcs)
     assert R.LAST_FETCH_STATS["obs_bytes"] > 0
+    info = R.cache_info(R.subset_cache_path(tmp_path, R.REVISION, 5, 0))
+    assert info["sampling"] == "cluster_row_groups" and info["sampled_row_groups"]
 
     fp_lcs, fp_labels = R.load_false_positives(n=5, seed=0, cache_dir=tmp_path)
     assert len(fp_labels) == 5

@@ -83,6 +83,7 @@ META_COLUMNS = ["name", "event_id", "sim_label", "t0lens1", "u0lens1", "tE_helio
 FP_COLUMNS = ["name", "JD", "mag", "mag_error", "filter"]
 
 FETCH_WORKERS = 16
+BUILD_BATCH = 16  # parti başına row group (bellek sınırı)
 _BLOCK = 1 << 20
 
 LAST_FETCH_STATS: dict = {}
@@ -280,6 +281,55 @@ def locate_row_groups(event_ids, emin, emax) -> dict[int, set[int]]:
     return dict(out)
 
 
+def cluster_select(pool: pd.DataFrame, emin, emax, n_per_class: int,
+                   seed: int) -> tuple[pd.DataFrame, dict[str, list[int]]]:
+    """Seed'li küme örneklemesi.
+
+    `pool`, `select_events` ile süzülmüş aday tablosudur (`cls` kolonu ile).
+    Her sınıf için, o sınıfın adaylarını taşıyan row group'lar seed'li rastgele
+    sırayla dolaşılır. Her row group'taki (henüz alınmamış) adayların hepsi
+    alınır. Son row group kotayı aşarsa içinden seed'li alt örnek çekilir.
+    İki row group'a bölünmüş (sınır) olaylar alınmaz: örneklenmemiş komşu row
+    group'u da okutarak baytı ikiye katlarlar. Sınır satır sayısıyla belirlendiği
+    için hangi olayın bölündüğü fiziksel olarak rastgeledir.
+    Dönüş: seçilen satırlar ve sınıf başına örneklenen row group kimlikleri.
+    """
+    key = COLUMN_MAP["meta"]["event_key"]
+    rng = np.random.default_rng(seed)
+    parts, sampled = [], {}
+    for cls in MLClass:
+        sub = pool[pool["cls"] == cls]
+        if sub.empty or n_per_class <= 0:
+            continue
+        by_rg = locate_row_groups(sub[key], emin, emax)
+        n_rg: dict[int, int] = defaultdict(int)
+        for ids in by_rg.values():
+            for x in ids:
+                n_rg[x] += 1
+        by_rg = {rg: {x for x in ids if n_rg[x] == 1} for rg, ids in by_rg.items()}
+        order = rng.permutation(np.array(sorted(by_rg), dtype=np.int64))
+        taken: list[int] = []
+        seen: set[int] = set()
+        used: list[int] = []
+        for rg in order:
+            ids = sorted(by_rg[int(rg)] - seen)
+            if not ids:
+                continue
+            room = int(n_per_class) - len(taken)
+            if len(ids) > room:
+                ids = sorted(int(x) for x in rng.choice(ids, size=room, replace=False))
+            taken += ids
+            seen.update(ids)
+            used.append(int(rg))
+            if len(taken) >= n_per_class:
+                break
+        sampled[cls.value] = used
+        parts.append(sub[sub[key].isin(taken)].sort_values(key))
+    if not parts:
+        return pool.iloc[0:0], sampled
+    return pd.concat(parts, ignore_index=True), sampled
+
+
 # --------------------------------------------------------------------------- #
 # Uzak okuma
 # --------------------------------------------------------------------------- #
@@ -325,34 +375,74 @@ def _rg_stats(md, col: str):
     return lo, hi
 
 
-def _fetch_row_groups(fs, path: str, md, wanted: dict[int, set], columns: list[str],
-                      key: str, workers: int = FETCH_WORKERS) -> tuple[pa.Table, int]:
-    def one(item):
-        rg, keys = item
-        last = None
-        for attempt in range(3):
-            c = _Counter()
-            try:
-                with _open_counted(fs, path, c) as f:
-                    t = pq.ParquetFile(f, metadata=md, pre_buffer=True).read_row_group(rg, columns=columns)
-                mask = pc.is_in(t[key], value_set=pa.array(sorted(keys), type=t.schema.field(key).type))
-                return t.filter(mask), c.n
-            except Exception as exc:  # ağ hatası: kısa bekleyip yeniden dene
-                last = exc
-                time.sleep(2.0 * (attempt + 1))
-        raise RuntimeError(f"Row group {rg} okunamadı: {last}") from last
+def _planned_bytes(md, rgs, columns) -> int:
+    names = md.schema.to_arrow_schema().names
+    idx = [names.index(c) for c in columns]
+    return int(sum(md.row_group(r).column(j).total_compressed_size for r in rgs for j in idx))
 
-    items = sorted(wanted.items())
+
+def _read_rg(fs, path: str, md, rg: int, keys, columns: list[str], key: str):
+    last = None
+    for attempt in range(3):
+        c = _Counter()
+        try:
+            with _open_counted(fs, path, c) as f:
+                t = pq.ParquetFile(f, metadata=md, pre_buffer=True).read_row_group(rg, columns=columns)
+            mask = pc.is_in(t[key], value_set=pa.array(sorted(keys), type=t.schema.field(key).type))
+            return t.filter(mask), c.n
+        except Exception as exc:  # ağ hatası: kısa bekleyip yeniden dene
+            last = exc
+            time.sleep(2.0 * (attempt + 1))
+    raise RuntimeError(f"Row group {rg} okunamadı: {last}") from last
+
+
+def _stream_fetch(fs, path: str, md, wanted: dict[int, set], columns: list[str], key: str,
+                  on_events, workers: int = FETCH_WORKERS, batch: int = BUILD_BATCH) -> int:
+    """Row group'ları parti parti okur. Bir olayın tüm row group'ları okununca
+    satırlarını `on_events(pa.Table)` ile teslim eder (sınırı aşan olaylar bekletilir).
+    Bellekte en çok bir parti + bekleyen olaylar tutulur. Okunan bayt sayısını döndürür."""
+    need: dict = defaultdict(set)
+    for rg, keys in wanted.items():
+        for k in keys:
+            need[k].add(rg)
+    rgs = sorted(wanted)
+    pending: pa.Table | None = None
+    pending_keys: set = set()
+    nbytes = 0
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        res = list(ex.map(one, items))
-    if not res:
-        return pa.table({c: [] for c in columns}), 0
-    return pa.concat_tables([r[0] for r in res]), sum(r[1] for r in res)
+        for b in range(0, len(rgs), batch):
+            chunk = rgs[b:b + batch]
+            res = list(ex.map(lambda rg: _read_rg(fs, path, md, rg, wanted[rg], columns, key), chunk))
+            nbytes += sum(r[1] for r in res)
+            keys = set(pending_keys)
+            for rg in chunk:
+                keys |= wanted[rg]
+                for k in wanted[rg]:
+                    need[k].discard(rg)
+            done = sorted(k for k in keys if not need[k])
+            pending_keys = keys - set(done)
+            tables = ([pending] if pending is not None else []) + [r[0] for r in res]
+            tbl = pa.concat_tables(tables)
+            del res, tables
+            if done:
+                mask = pc.is_in(tbl[key], value_set=pa.array(done, type=tbl.schema.field(key).type))
+                on_events(tbl.filter(mask), done)
+                tbl = tbl.filter(pc.invert(mask))
+            pending = tbl if tbl.num_rows else None
+            log.info("row group %d/%d okundu, %.1f MB", min(b + batch, len(rgs)), len(rgs), nbytes / 1e6)
+    if pending_keys:
+        raise RuntimeError(f"Tamamlanamayan olaylar: {sorted(pending_keys)[:10]}")
+    return nbytes
 
 
 # --------------------------------------------------------------------------- #
 # Önbellek
 # --------------------------------------------------------------------------- #
+
+CACHE_FORMAT = "2"  # t float64, mag/mag_err float32, zstd
+_CACHE_SCHEMA = pa.schema([("event_id", pa.string()), ("t", pa.float64()), ("mag", pa.float32()),
+                           ("mag_err", pa.float32()), ("band", pa.string())])
+
 
 def subset_cache_path(cache_dir: Path, revision: str, n: int, seed: int) -> Path:
     return Path(cache_dir) / f"subset_{revision[:8]}_{n}_{seed}.parquet"
@@ -367,46 +457,136 @@ def _label_to_dict(lb: MLLabel) -> dict:
             "tE": lb.tE, "q": lb.q, "s": lb.s, "rho": lb.rho, "source": lb.source}
 
 
-def _save_cache(path: Path, lcs: list[MLLightCurve], labels: list[MLLabel]) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lens = [len(lc.t) for lc in lcs]
-    cat = (lambda xs, dt: np.concatenate(xs).astype(dt) if xs else np.array([], dtype=dt))
-    table = pa.table({
-        "event_id": pa.array(np.repeat([lc.event_id for lc in lcs], lens).astype(object), pa.string()),
-        "t": pa.array(cat([lc.t for lc in lcs], np.float64)),
-        "mag": pa.array(cat([lc.mag for lc in lcs], np.float64)),
-        "mag_err": pa.array(cat([lc.mag_err for lc in lcs], np.float64)),
-        "band": pa.array(cat([lc.band.astype(str) for lc in lcs], object), pa.string()),
-    })
-    meta = {
-        b"astrai.format": b"1",
-        b"astrai.lengths": json.dumps(lens).encode(),
-        b"astrai.lc_meta": json.dumps([lc.meta for lc in lcs]).encode(),
-        b"astrai.labels": json.dumps([_label_to_dict(lb) for lb in labels]).encode(),
-    }
-    table = table.replace_schema_metadata(meta)
-    tmp = path.with_name(path.name + ".tmp")
-    pq.write_table(table, tmp, compression="zstd")
-    os.replace(tmp, path)
+class _CacheWriter:
+    """İç şemayı olay olay Parquet'e ekler. Etiketler ve lc.meta footer'a JSON yazılır.
+    Dosya önce .tmp olarak yazılır, kapanışta yerine taşınır."""
+
+    def __init__(self, path: Path, row_group_size: int | None = None):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.tmp = self.path.with_name(self.path.name + ".tmp")
+        self.writer = pq.ParquetWriter(self.tmp, _CACHE_SCHEMA, compression="zstd")
+        self.row_group_size = row_group_size
+        self.ids: list[str] = []
+        self.lens: list[int] = []
+        self.metas: list[dict] = []
+        self.labels: list[dict] = []
+
+    def add(self, lcs: list[MLLightCurve], labels: list[MLLabel]) -> None:
+        if not lcs:
+            return
+        lens = [len(lc.t) for lc in lcs]
+        table = pa.table({
+            "event_id": pa.array(np.repeat([lc.event_id for lc in lcs], lens).astype(object), pa.string()),
+            "t": pa.array(np.concatenate([lc.t for lc in lcs]).astype(np.float64)),
+            "mag": pa.array(np.concatenate([lc.mag for lc in lcs]).astype(np.float32)),
+            "mag_err": pa.array(np.concatenate([lc.mag_err for lc in lcs]).astype(np.float32)),
+            "band": pa.array(np.concatenate([lc.band.astype(str) for lc in lcs]).astype(object), pa.string()),
+        }, schema=_CACHE_SCHEMA)
+        self.writer.write_table(table, row_group_size=self.row_group_size)
+        self.ids += [lc.event_id for lc in lcs]
+        self.lens += lens
+        self.metas += [lc.meta for lc in lcs]
+        self.labels += [_label_to_dict(lb) for lb in labels]
+
+    def close(self, extra: dict | None = None) -> None:
+        kv = {
+            "astrai.format": CACHE_FORMAT,
+            "astrai.event_ids": json.dumps(self.ids),
+            "astrai.lengths": json.dumps(self.lens),
+            "astrai.lc_meta": json.dumps(self.metas),
+            "astrai.labels": json.dumps(self.labels),
+        }
+        for k, v in (extra or {}).items():
+            kv[f"astrai.{k}"] = json.dumps(v)
+        self.writer.add_key_value_metadata(kv)
+        self.writer.close()
+        os.replace(self.tmp, self.path)
+
+    def abort(self) -> None:
+        try:
+            self.writer.close()
+        finally:
+            self.tmp.unlink(missing_ok=True)
+
+
+def _save_cache(path: Path, lcs: list[MLLightCurve], labels: list[MLLabel],
+                extra: dict | None = None, row_group_size: int | None = None) -> None:
+    w = _CacheWriter(path, row_group_size=row_group_size)
+    w.add(lcs, labels)
+    w.close(extra)
+
+
+def cache_info(path: Path) -> dict:
+    """Önbellek footer'ındaki astrai.* anahtarları (JSON çözülmüş)."""
+    kv = pq.read_metadata(path).metadata or {}
+    out = {}
+    for k, v in kv.items():
+        k = k.decode()
+        if k.startswith("astrai."):
+            out[k[len("astrai."):]] = v.decode() if k == "astrai.format" else json.loads(v)
+    return out
+
+
+def _cache_ok(path: Path) -> bool:
+    if not Path(path).exists():
+        return False
+    try:
+        return cache_info(path).get("format") == CACHE_FORMAT
+    except Exception:
+        return False
+
+
+def iter_cached(path: Path):
+    """Önbellekteki olayları tek tek (MLLightCurve, MLLabel) olarak verir.
+    Bellekte en çok bir Parquet row group'u ve bir olay tutulur."""
+    info = cache_info(path)
+    if info.get("format") != CACHE_FORMAT:
+        raise ValueError(f"Önbellek biçimi desteklenmiyor: {path}")
+    ids, lens, metas, raw_labels = info["event_ids"], info["lengths"], info["lc_meta"], info["labels"]
+    pf = pq.ParquetFile(path)
+    cols = ("t", "mag", "mag_err", "band")
+    buf = {c: [] for c in cols}
+    n_buf = 0
+    i = 0
+
+    def take(n):
+        nonlocal n_buf
+        out = {}
+        for c in cols:
+            arr = np.concatenate(buf[c]) if len(buf[c]) > 1 else (buf[c][0] if buf[c] else np.array([]))
+            out[c] = arr[:n]
+            buf[c] = [arr[n:]] if len(arr) > n else []
+        n_buf -= n
+        return out
+
+    def emit(arrs):
+        d = raw_labels[i]
+        return (MLLightCurve(event_id=ids[i], t=arrs["t"], mag=arrs["mag"], mag_err=arrs["mag_err"],
+                             band=arrs["band"], meta=metas[i]),
+                MLLabel(**{**d, "cls": MLClass(d["cls"])}))
+
+    for rg in range(pf.num_row_groups):
+        t = pf.read_row_group(rg, columns=list(cols))
+        for c in cols:
+            buf[c].append(t.column(c).to_numpy(zero_copy_only=False))
+        n_buf += t.num_rows
+        del t
+        while i < len(lens) and n_buf >= lens[i]:
+            yield emit(take(lens[i]))
+            i += 1
+    while i < len(lens) and lens[i] == 0:
+        yield emit({c: np.array([]) for c in cols})
+        i += 1
+    if i != len(lens):
+        raise ValueError(f"Önbellek eksik: {i}/{len(lens)} olay okundu ({path})")
 
 
 def _load_cache(path: Path) -> tuple[list[MLLightCurve], list[MLLabel]]:
-    table = pq.read_table(path)
-    md = table.schema.metadata
-    lens = json.loads(md[b"astrai.lengths"])
-    metas = json.loads(md[b"astrai.lc_meta"])
-    raw_labels = json.loads(md[b"astrai.labels"])
-    cuts = np.cumsum(lens)[:-1]
-    ids = table.column("event_id").to_numpy(zero_copy_only=False)
-    cols = {c: np.split(table.column(c).to_numpy(zero_copy_only=False), cuts)
-            for c in ("t", "mag", "mag_err", "band")}
-    starts = np.concatenate([[0], np.cumsum(lens)[:-1]]).astype(int)
-    lcs = [MLLightCurve(event_id=str(ids[s]) if n else metas[i].get("name", ""),
-                        t=cols["t"][i], mag=cols["mag"][i], mag_err=cols["mag_err"][i],
-                        band=cols["band"][i], meta=metas[i])
-           for i, (s, n) in enumerate(zip(starts, lens))]
-    labels = [MLLabel(**{**d, "cls": MLClass(d["cls"])}) for d in raw_labels]
+    lcs, labels = [], []
+    for lc, lb in iter_cached(path):
+        lcs.append(lc)
+        labels.append(lb)
     return lcs, labels
 
 
@@ -426,70 +606,80 @@ def inspect_schema(repo_id: str, revision: str) -> dict[str, list[str]]:
     return out
 
 
-def load_subset(n_per_class: int = 5000, seed: int = 0,
-                cache_dir: Path = Path("data/microlens/cache"),
-                repo_id: str = REPO_ML, revision: str = REVISION,
-                ) -> tuple[list[MLLightCurve], list[MLLabel]]:
-    """Metadata'dan sınıf başına n_per_class olay seçer, yalnızca onların gözlem
-    satırlarını row group düzeyinde okur, iç şemayı önbelleğe yazar.
+def _peak_rss() -> int | None:
+    try:
+        import psutil
+        mi = psutil.Process().memory_info()
+        return int(getattr(mi, "peak_wset", 0) or mi.rss)
+    except Exception:
+        return None
 
-    Önbellek varsa ağ kullanılmaz. Bu revizyonda BINARY_STAR adayı yoktur.
-    """
-    cache_dir = Path(cache_dir)
-    out_path = subset_cache_path(cache_dir, revision, n_per_class, seed)
-    if out_path.exists():
-        return _load_cache(out_path)
 
+def _build_subset(out_path: Path, n_per_class: int, seed: int, cache_dir: Path,
+                  repo_id: str, revision: str) -> None:
     t_start = time.time()
     raw = cache_dir / "raw" / revision[:8]
     meta_path = hf_hub_download(repo_id, META_FILE, repo_type="dataset", revision=revision, local_dir=raw)
     epoch_path = hf_hub_download(repo_id, EPOCH_FILE, repo_type="dataset", revision=revision, local_dir=raw)
     meta = pq.read_table(meta_path, columns=META_COLUMNS).to_pandas()
-    sel = select_events(meta, n_per_class, seed)
-    log.info("Seçilen olaylar: %s", sel["cls"].value_counts().to_dict())
+    pool = select_events(meta, 10**12, 0)  # izin listesindeki tüm adaylar
+    del meta
 
     fs = HfFileSystem()
     path = _hf_path(repo_id, revision, OBS_FILE)
     md, footer_bytes = _read_footer(fs, path)
-    emin, emax = _rg_stats(md, COLUMN_MAP["obs"]["event_key"])
-    wanted = locate_row_groups(sel[COLUMN_MAP["meta"]["event_key"]], emin, emax)
-    t_fetch = time.time()
-    obs_tbl, obs_bytes = _fetch_row_groups(fs, path, md, wanted, OBS_COLUMNS,
-                                           COLUMN_MAP["obs"]["event_key"])
-    fetch_s = time.time() - t_fetch
-    obs = obs_tbl.to_pandas()
-    ec = COLUMN_MAP["epoch"]
-    epochs = pq.read_table(epoch_path, columns=[ec["epoch_key"], ec["time"]]).to_pandas()
-    obs = obs.merge(epochs, left_on=COLUMN_MAP["obs"]["epoch_key"], right_on=ec["epoch_key"], how="left")
-    missing = set(sel[COLUMN_MAP["meta"]["event_key"]]) - set(obs[COLUMN_MAP["obs"]["event_key"]])
-    if missing:
-        raise RuntimeError(f"Gözlemi okunamayan olaylar: {sorted(missing)[:10]}")
+    key = COLUMN_MAP["obs"]["event_key"]
+    mkey = COLUMN_MAP["meta"]["event_key"]
+    emin, emax = _rg_stats(md, key)
+    sel, sampled = cluster_select(pool, emin, emax, n_per_class, seed)
+    del pool
+    log.info("Seçilen olaylar: %s", sel["cls"].value_counts().to_dict())
+    wanted = locate_row_groups(sel[mkey], emin, emax)
+    planned = _planned_bytes(md, wanted, OBS_COLUMNS)
+    log.info("Okunacak row group: %d, tahmini %.1f MB", len(wanted), planned / 1e6)
 
-    lcs, labels = to_internal(obs, sel)
-    _save_cache(out_path, lcs, labels)
+    ec = COLUMN_MAP["epoch"]
+    ep = pq.read_table(epoch_path, columns=[ec["epoch_key"], ec["time"]]).to_pandas()
+    bjd = np.full(int(ep[ec["epoch_key"]].max()) + 1, np.nan)
+    bjd[ep[ec["epoch_key"]].to_numpy()] = ep[ec["time"]].to_numpy()
+    sel_by_id = sel.set_index(mkey, drop=False)
+
+    writer = _CacheWriter(out_path)
+    written = [0]
+
+    def on_events(tbl: pa.Table, done):
+        obs = tbl.to_pandas()
+        obs[ec["time"]] = bjd[obs[COLUMN_MAP["obs"]["epoch_key"]].to_numpy()]
+        lcs, labels = to_internal(obs, sel_by_id.loc[done].reset_index(drop=True))
+        written[0] += len(lcs)
+        writer.add(lcs, labels)
+
+    t_fetch = time.time()
+    try:
+        obs_bytes = _stream_fetch(fs, path, md, wanted, OBS_COLUMNS, key, on_events)
+        if written[0] != len(sel):
+            raise RuntimeError(f"Gözlemi okunamayan olay var: {written[0]}/{len(sel)}")
+        writer.close({"sampling": "cluster_row_groups", "seed": seed, "n_per_class": n_per_class,
+                      "revision": revision, "sampled_row_groups": sampled,
+                      "fetched_row_groups": sorted(int(r) for r in wanted)})
+    except BaseException:
+        writer.abort()
+        raise
     LAST_FETCH_STATS.clear()
     LAST_FETCH_STATS.update({
-        "kind": "subset", "n_events": len(lcs), "n_obs_rows": int(len(obs)),
-        "n_row_groups": len(wanted), "obs_bytes": int(obs_bytes),
-        "footer_bytes": int(footer_bytes), "fetch_seconds": fetch_s,
+        "kind": "subset", "n_events": written[0],
+        "class_counts": {k.value: int(v) for k, v in sel["cls"].value_counts().items()},
+        "n_row_groups": len(wanted), "planned_bytes": planned, "obs_bytes": int(obs_bytes),
+        "footer_bytes": int(footer_bytes), "fetch_seconds": time.time() - t_fetch,
         "meta_bytes": os.path.getsize(meta_path) + os.path.getsize(epoch_path),
         "cache_bytes": os.path.getsize(out_path), "total_seconds": time.time() - t_start,
+        "peak_rss_bytes": _peak_rss(),
     })
     log.info("load_subset ölçümü: %s", LAST_FETCH_STATS)
-    return lcs, labels
 
 
-def load_false_positives(n: int, seed: int,
-                         cache_dir: Path = Path("data/microlens/cache"),
-                         repo_id: str = REPO_FP, revision: str = REVISION_FP,
-                         ) -> tuple[list[MLLightCurve], list[MLLabel]]:
-    """FalsePositives'ten n eğri seçer (seed'li), yalnızca onların row group'larını
-    okur. Hepsi VARIABLE_OR_ARTIFACT. Önbellek varsa ağ kullanılmaz."""
-    cache_dir = Path(cache_dir)
-    out_path = fp_cache_path(cache_dir, revision, n, seed)
-    if out_path.exists():
-        return _load_cache(out_path)
-
+def _build_false_positives(out_path: Path, n: int, seed: int, cache_dir: Path,
+                           repo_id: str, revision: str) -> None:
     t_start = time.time()
     cm = COLUMN_MAP["fp_meta"]
     raw = cache_dir / "raw" / f"fp_{revision[:8]}"
@@ -499,39 +689,103 @@ def load_false_positives(n: int, seed: int,
     k = min(int(n), len(pool))
     pick = np.sort(np.random.default_rng(seed).choice(len(pool), size=k, replace=False))
     sel = pool.iloc[pick].reset_index(drop=True)
+    sel_by_name = sel.set_index(cm["event_id"], drop=False)
 
     fs = HfFileSystem()
     key = COLUMN_MAP["fp_obs"]["event_id"]
-    tables, obs_bytes, footer_bytes, n_rg = [], 0, 0, 0
-    t_fetch = time.time()
-    for vartype, names in sel.groupby(cm["label"])[cm["event_id"]]:
-        path = _hf_path(repo_id, revision, FP_FILES[vartype])
-        md, fb = _read_footer(fs, path)
-        footer_bytes += fb
-        lo, hi = _rg_stats(md, key)
-        wanted: dict[int, set] = defaultdict(set)
-        for name in names:
-            for i, (a, b) in enumerate(zip(lo, hi)):
-                if a <= name <= b:
-                    wanted[i].add(name)
-        tbl, nb = _fetch_row_groups(fs, path, md, dict(wanted), FP_COLUMNS, key)
-        tables.append(tbl)
-        obs_bytes += nb
-        n_rg += len(wanted)
-    fetch_s = time.time() - t_fetch
-    obs = pa.concat_tables(tables).to_pandas() if tables else pd.DataFrame(columns=FP_COLUMNS)
-    missing = set(sel[cm["event_id"]]) - set(obs[key])
-    if missing:
-        raise RuntimeError(f"Eğrisi okunamayan nesneler: {sorted(missing)[:10]}")
+    writer = _CacheWriter(out_path)
+    written = [0]
 
-    lcs, labels = fp_to_internal(obs, sel)
-    _save_cache(out_path, lcs, labels)
+    def on_events(tbl: pa.Table, done):
+        lcs, labels = fp_to_internal(tbl.to_pandas(), sel_by_name.loc[done].reset_index(drop=True))
+        written[0] += len(lcs)
+        writer.add(lcs, labels)
+
+    obs_bytes = footer_bytes = n_rg = planned = 0
+    fetched: dict[str, list[int]] = {}
+    t_fetch = time.time()
+    try:
+        for vartype, names in sel.groupby(cm["label"])[cm["event_id"]]:
+            path = _hf_path(repo_id, revision, FP_FILES[vartype])
+            md, fb = _read_footer(fs, path)
+            footer_bytes += fb
+            lo, hi = _rg_stats(md, key)
+            wanted: dict[int, set] = defaultdict(set)
+            for name in names:
+                for i, (a, b) in enumerate(zip(lo, hi)):
+                    if a <= name <= b:
+                        wanted[i].add(name)
+            wanted = dict(wanted)
+            planned += _planned_bytes(md, wanted, FP_COLUMNS)
+            obs_bytes += _stream_fetch(fs, path, md, wanted, FP_COLUMNS, key, on_events)
+            n_rg += len(wanted)
+            fetched[vartype] = sorted(wanted)
+        if written[0] != len(sel):
+            raise RuntimeError(f"Eğrisi okunamayan nesne var: {written[0]}/{len(sel)}")
+        writer.close({"sampling": "random_objects", "seed": seed, "n": n, "revision": revision,
+                      "fetched_row_groups": fetched})
+    except BaseException:
+        writer.abort()
+        raise
     LAST_FETCH_STATS.clear()
     LAST_FETCH_STATS.update({
-        "kind": "false_positives", "n_events": len(lcs), "n_obs_rows": int(len(obs)),
-        "n_row_groups": n_rg, "obs_bytes": int(obs_bytes), "footer_bytes": int(footer_bytes),
-        "fetch_seconds": fetch_s, "meta_bytes": os.path.getsize(meta_path),
-        "cache_bytes": os.path.getsize(out_path), "total_seconds": time.time() - t_start,
+        "kind": "false_positives", "n_events": written[0],
+        "vartype_counts": sel[cm["label"]].value_counts().to_dict(),
+        "n_row_groups": n_rg, "planned_bytes": int(planned), "obs_bytes": int(obs_bytes),
+        "footer_bytes": int(footer_bytes), "fetch_seconds": time.time() - t_fetch,
+        "meta_bytes": os.path.getsize(meta_path), "cache_bytes": os.path.getsize(out_path),
+        "total_seconds": time.time() - t_start, "peak_rss_bytes": _peak_rss(),
     })
     log.info("load_false_positives ölçümü: %s", LAST_FETCH_STATS)
-    return lcs, labels
+
+
+def _ensure_subset(n_per_class, seed, cache_dir, repo_id, revision) -> Path:
+    cache_dir = Path(cache_dir)
+    out = subset_cache_path(cache_dir, revision, n_per_class, seed)
+    if not _cache_ok(out):
+        _build_subset(out, n_per_class, seed, cache_dir, repo_id, revision)
+    return out
+
+
+def _ensure_false_positives(n, seed, cache_dir, repo_id, revision) -> Path:
+    cache_dir = Path(cache_dir)
+    out = fp_cache_path(cache_dir, revision, n, seed)
+    if not _cache_ok(out):
+        _build_false_positives(out, n, seed, cache_dir, repo_id, revision)
+    return out
+
+
+def load_subset(n_per_class: int = 1500, seed: int = 0,
+                cache_dir: Path = Path("data/microlens/cache"),
+                repo_id: str = REPO_ML, revision: str = REVISION,
+                ) -> tuple[list[MLLightCurve], list[MLLabel]]:
+    """Sınıf başına n_per_class olayı küme örneklemesiyle seçer, yalnızca örneklenen
+    row group'ları okur, iç şemayı önbelleğe yazar ve listeler olarak döndürür.
+
+    Önbellek varsa ağ kullanılmaz. Bu revizyonda BINARY_STAR adayı yoktur.
+    Büyük n için `iter_subset` kullanın (tüm eğrileri belleğe almaz).
+    """
+    return _load_cache(_ensure_subset(n_per_class, seed, cache_dir, repo_id, revision))
+
+
+def iter_subset(n_per_class: int = 1500, seed: int = 0,
+                cache_dir: Path = Path("data/microlens/cache"),
+                repo_id: str = REPO_ML, revision: str = REVISION):
+    """`load_subset` ile aynı alt küme. Olayları tek tek (MLLightCurve, MLLabel) verir."""
+    yield from iter_cached(_ensure_subset(n_per_class, seed, cache_dir, repo_id, revision))
+
+
+def load_false_positives(n: int = 1500, seed: int = 0,
+                         cache_dir: Path = Path("data/microlens/cache"),
+                         repo_id: str = REPO_FP, revision: str = REVISION_FP,
+                         ) -> tuple[list[MLLightCurve], list[MLLabel]]:
+    """FalsePositives'ten n eğri seçer (seed'li), yalnızca onların row group'larını
+    okur. Hepsi VARIABLE_OR_ARTIFACT. Önbellek varsa ağ kullanılmaz."""
+    return _load_cache(_ensure_false_positives(n, seed, cache_dir, repo_id, revision))
+
+
+def iter_false_positives(n: int = 1500, seed: int = 0,
+                         cache_dir: Path = Path("data/microlens/cache"),
+                         repo_id: str = REPO_FP, revision: str = REVISION_FP):
+    """`load_false_positives` ile aynı küme. Eğrileri tek tek verir."""
+    yield from iter_cached(_ensure_false_positives(n, seed, cache_dir, repo_id, revision))

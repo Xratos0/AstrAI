@@ -161,6 +161,11 @@ Gerekçe:
   fırlatır, sessizce `BINARY_STAR` demez. Bu revizyonda böyle satır sayısı 0.
 - `VARIABLE_OR_ARTIFACT` yalnızca `RGES-PIT/FalsePositives` deposundan gelir.
 
+**Sonuç (controller kararı):** Gerçek veriyle (RGES-PIT) eğitim ve benchmark
+**3 sınıflıdır**: `SINGLE_LENS`, `PLANETARY_ANOMALY`, `VARIABLE_OR_ARTIFACT`.
+`BINARY_STAR` yalnızca iç şemada (`MLClass`) ve sentetik testlerde
+(`tests/microlens/synth_ml.py`) bulunur.
+
 ## `load_subset` seçim izin listesi
 
 `load_subset` metadata'dan seçim yaparken yalnızca şu olayları aday sayar
@@ -185,14 +190,63 @@ Bilerek tutulanlar:
   "χ²_düz − χ²_gerçek > 60" kesimiyle çelişen ama veri setinde bulunan zayıf
   olaylardır.
 
-Seçim: her sınıf için kimlikler sıralanır,
-`np.random.default_rng(seed).choice(..., replace=False)` ile
-`min(n_per_class, aday sayısı)` olay alınır.
+### Küme örneklemesi (`cluster_select`)
 
-Uyarı (sonraki task'lar için): README'ye göre iki mercekli simülasyonlarda
-gulls koordinat dönüşümü (`croin`) yüzünden `t0lens1`/`u0lens1` ışık
-eğrisindeki zirveyi göstermeyebilir, anomali sezon içinde olsa bile.
-Değerlendirmede gerçek t0 ile kesit zamanı seçen kod bunu hesaba katmalıdır.
+Varsayılan `n_per_class=1500`. Olay başına ayrı row group okumak çok pahalıdır
+(~5.6 MB/olay). Bu yüzden seçim row group kümeleriyle yapılır:
+
+1. Her sınıfın adayları footer istatistikleriyle row group'lara yerleştirilir
+   (`locate_row_groups`).
+2. İki row group'a bölünmüş sınır olayları elenir. Bunlar örneklenmemiş komşu
+   row group'u da okutur ve baytı ikiye katlar (1500/sınıf için 457 yerine 213
+   row group). Bölünme satır sayısından doğar, fizikten bağımsızdır.
+3. Sınıfın row group'ları `np.random.default_rng(seed).permutation` sırasıyla
+   dolaşılır. Her row group'taki uygun olayların hepsi alınır. Kotayı aşan son
+   row group'tan seed'li alt örnek çekilir.
+4. Sınıflar `MLClass` sırasıyla, aynı rng ile işlenir.
+
+Örneklenen row group kimlikleri önbellek footer'ına yazılır
+(`astrai.sampled_row_groups`, sınıf başına). Okunan tüm row group'lar
+`astrai.fetched_row_groups` altındadır. Ayrıca `seed`, `n_per_class`,
+`revision` ve `sampling = "cluster_row_groups"` kaydedilir (`cache_info(path)`).
+
+Komşu kimlikler farklı alanlardan (`Field`) ve alt koşulardan gelir. Bu yüzden
+küme örneklemesinin olay başına rastgele seçimden belirgin bir sapma getirmesi
+beklenmez. Yine de bir row group'taki ~21 olay birlikte gelir. Eğitim/dev/test
+bölmesi yapılırken bunun bilinmesi gerekir.
+
+FalsePositives'te nesneler tek tek, seed'li rastgele seçilir (`n=1500`).
+Orada row group başına çoğunlukla tek nesne vardır, kümelemenin kazancı yoktur.
+
+### Önbellek biçimi ve akış
+
+- Dosyalar: `data/microlens/cache/subset_<rev8>_<n>_<seed>.parquet` ve
+  `fp_<rev8>_<n>_<seed>.parquet`.
+- Kolonlar: `event_id` (string), `t` (float64), `mag` ve `mag_err`
+  (**float32**), `band` (string). zstd sıkıştırma.
+- Footer'da (`astrai.format = "2"`) olay sırası, uzunluklar, `lc.meta` ve
+  etiketler JSON olarak durur. Eski biçimli dosya bulunursa yeniden kurulur.
+- float32 kadir hassasiyeti ~1e-6 mag'dır, fotometrik hatanın çok altındadır.
+  Zaman float64 kalır.
+- Önbellek kurulurken row group'lar 16'lık partilerle okunur. Tamamlanan olaylar
+  hemen `ParquetWriter`'a eklenir. İki partiye bölünen olay, son parçası gelene
+  kadar bekletilir.
+- `iter_subset(...)`, `iter_false_positives(...)` ve `iter_cached(path)`
+  olayları tek tek `(MLLightCurve, MLLabel)` olarak verir. Bellekte en çok bir
+  Parquet row group'u tutulur. Sonraki task'lar tüm eğrileri belleğe almamak
+  için bunları kullanmalıdır. `load_subset` ve `load_false_positives` küçük n
+  ve testler için listeleri döndürmeye devam eder.
+
+### `t0lens1` / `croin` uyarısı
+
+README'ye göre iki mercekli simülasyonlarda gulls koordinat dönüşümü (`croin`,
+kostik merkezli koordinatlar) yüzünden ana yıldızın `t0lens1`/`u0lens1`
+değerleri normal aralığın, hatta gözlem sezonunun çok dışına düşebilir.
+Gezegensel anomali ise sezon içinde gözlenir. Yani `PLANETARY_ANOMALY`
+olaylarında `MLLabel.t0` ışık eğrisindeki zirveyi ya da anomali zamanını
+göstermeyebilir. Gerçek t0 ile kesit zamanı seçen değerlendirme kodu bunu
+hesaba katmalıdır, örneğin kesiti gözlenen en parlak noktaya göre seçmek ya da
+t0'ı gözlem aralığı dışında kalan olayları ayrıca raporlamak gibi.
 
 ## RGES-PIT/FalsePositives
 
@@ -247,22 +301,35 @@ FP README ECL'de F213 olmadığını yazar. Örneklenen
 
 ## Ölçümler (2026-12-13, bu makine, token'sız erişim)
 
-| Çağrı | Olay | Row group | Okunan gözlem baytı | Footer | Getirme süresi | Önbellek dosyası |
+**Varsayılan alt küme (Step 5, küme örneklemesi, float32 önbellek):**
+
+| Çağrı | Olay | Row group | Okunan gözlem baytı | Getirme süresi | Önbellek dosyası | Tepe RAM |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `load_subset(n_per_class=5, seed=0)` | 10 (5 SINGLE + 5 PLANETARY) | 11 | 62.0 MB | 15.0 MB | 21 s | 4.36 MB |
-| `load_false_positives(n=5, seed=0)` | 5 | 5 | 6.2 MB | 3.3 MB | 15 s | 5.08 MB |
+| `load_subset(1500, seed=0)` | 3,000 (1,500 SINGLE + 1,500 PLANETARY) | 213 (74 + 139 örneklenen) | 1,209.3 MB | 603 s | 999 MB | 2.32 GB |
+| `load_false_positives(1500, seed=0)` | 1,500 | 1,343 | 2,693.9 MB | 633 s | 703 MB | 1.53 GB |
 
-Ek olarak bir kez metadata + epoch (153.3 MB) ve FP meta (0.16 MB) indirilir.
-Etkin hız ~3 MB/s (16 paralel istek). Önbellekten ikinci çağrı 0.2 s.
-`data/microlens/` toplam 156 MB.
+- Footer'lar ayrıca 15.0 MB (ML) ve 4.3 MB (FP) tuttu. Bir kerelik metadata +
+  epoch indirmesi 153.3 MB.
+- Etkin hız ~2–4 MB/s.
+- `du -sh data/microlens` = **1.9 GB**.
+- `iter_subset` + `iter_false_positives` ile 4,500 olayı baştan sona dolaşmak
+  ağsız çalışıyor. Tepe RAM 438 MB, ML tarafı 22 s.
+- ML alt kümesinin 910/3000'i sezon dışı. Nokta sayısı 47,332–49,488.
+- FP alt kümesinin `vartype` dağılımı: cv_dn 220, fl 215, dsct 208, ecl 207,
+  lpv 206, rrlyrae 199, ell 192, hb 26, t2cep 22, cep 5. Nokta sayısı
+  5,112–54,108.
+- FP'de `fl` row group'ları ~19 nesne taşır. Tek bir `fl` nesnesi için bütün
+  row group okunduğundan FP okuması nesne başına ~1.8 MB'tır.
 
-Olay başına: ML ~5.6 MB okuma (rastgele seçimde her olay ayrı row group'a
-düşer), ~436 KB önbellek (float64). FP ~1.23 MB okuma, ~1.0 MB önbellek.
+**İlk keşif (n=5, nesne başına rastgele seçim, float64 önbellek):** ML 10 olay
+için 11 row group, 62.0 MB, 21 s. Olay başına ~5.6 MB okuma ve ~436 KB önbellek.
+FP 5 nesne, 6.2 MB.
 
-Kadir aralığı örnekte: ML medyanları 20.1–24.2, FP medyanları 16.5–18.6.
-Zaman aralığı: ML 11447.8–13164.5 (1717 gün), FP 11631.5–12613.5 (982 gün).
-Atılan noktalar: 10 ML olayın 6'sında `flux_uJy ≤ 0` olan 303–766 nokta
-(%0.6–1.5), doymuş nokta 0.
+**Örnekte gözlenenler:**
+- Kadir aralığı: ML medyanları 20.1–24.2, FP medyanları 16.5–18.6.
+- Zaman aralığı: ML 11447.8–13164.5 (1717 gün), FP 11631.5–12613.5 (982 gün).
+- Atılan noktalar: 10 ML olayın 6'sında `flux_uJy ≤ 0` olan 303–766 nokta
+  (%0.6–1.5). Doymuş nokta 0.
 
 ## Riskler
 
@@ -276,5 +343,9 @@ Atılan noktalar: 10 ML olayın 6'sında `flux_uJy ≤ 0` olan 303–766 nokta
    kaydırır (yalnızca pozitif gürültü kalır). Etki sınırlıdır (%≤1.5 nokta),
    ama sönük kaynaklarda fit tabanı için bilinmelidir.
 4. Tam kadans çok büyüktür: olay başına ~49.5k (ML) / ~54k (FP) nokta. 20k
-   olaylık varsayılan alt küme disk, bellek ve süre sınırlarını aşar (Task C3
-   raporu).
+   olaylık alt küme disk, bellek ve süre sınırlarını aşardı (Task C3 raporu).
+   Varsayılan bu yüzden 1500/sınıf'tır. Sonraki task'lar `iter_*` kullanmalıdır.
+5. Küme örneklemesinde bir row group'taki olaylar birlikte gelir. Eğitim/test
+   bölmesi olay düzeyinde yapılırsa aynı row group'tan olaylar iki tarafa düşer.
+   Olay kimlikleri komşu olsa da alanları farklı olduğundan bunun bir sızıntı
+   yaratması beklenmez.
