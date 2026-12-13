@@ -234,9 +234,12 @@ AstrAI/
 ├── app.py                  # Gradio UI and orchestration
 ├── astro_agent.py          # Optional Gemini explanation panel (Gradio only)
 ├── catalog_engine.py       # NASA Exoplanet Archive and TIC (MAST) stellar parameters
-├── transit_analyzer.py     # BLS, difference-image centroid, odd-even test, MCMC
+├── astrai/                 # Core package
+│   ├── core/               # Structured Check/Status records, legacy status-text parser, benchmark tools
+│   └── transit/            # search (BLS), checks (odd-even, secondary, centroid), fit (MCMC), vetting (status)
+├── transit_analyzer.py     # Download, analysis flow, plots; computations re-exported from astrai/transit
 ├── ml_validator.py         # XGBoost planet probability and SHAP analysis
-├── vetting.py              # Rule-based final status (SİNYAL YOK ... BİLİNEN GEZEGEN)
+├── vetting.py              # Rule-based final status (shell; logic in astrai/transit/vetting.py)
 ├── tests/                  # pytest suite (synthetic + live)
 ├── benchmark/              # blind benchmark: targets, runner, metrics, report, results
 ├── docs/                   # benchmark write-up, design specs and plans

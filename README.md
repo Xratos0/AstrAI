@@ -274,9 +274,12 @@ AstrAI/
 ├── app.py                  # Gradio tabanlı kullanıcı paneli ve orkestrasyon
 ├── astro_agent.py          # İsteğe bağlı Gemini açıklama paneli (yalnız Gradio)
 ├── catalog_engine.py       # NASA Exoplanet Archive ve TIC (MAST) yıldız parametreleri
-├── transit_analyzer.py     # BLS, 2D Centroid, Odd-Even testi, MCMC simülasyonu
+├── astrai/                 # Çekirdek paket
+│   ├── core/               # Yapısal Check/Status kayıtları, eski statü metni ayrıştırıcı, benchmark araçları
+│   └── transit/            # search (BLS), checks (tek-çift, ikincil, centroid), fit (MCMC), vetting (statü)
+├── transit_analyzer.py     # İndirme, analiz akışı, grafikler; hesaplar astrai/transit'ten yeniden dışa aktarılır
 ├── ml_validator.py         # XGBoost gezegen olasılığı ve SHAP XAI analizörü
-├── vetting.py              # Kural tabanlı nihai statü (SİNYAL YOK … BİLİNEN GEZEGEN)
+├── vetting.py              # Kural tabanlı nihai statü (kabuk; mantık astrai/transit/vetting.py'de)
 ├── tests/                  # pytest test paketi (sentetik + canlı)
 ├── visualizer.py           # İnteraktif Plotly ve 3D WebGL yörünge simülatörü
 ├── train_classifier.py     # Model eğitim ve doğrulama betiği (7.352 kesin sınıflı KOI)
