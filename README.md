@@ -160,14 +160,26 @@ Sistemin ne kadar doğru ölçtüğünü göstermek için 200 Kepler hedefinden 
 Analiz kördür: katalog periyodu ya da bilinen gezegen bilgisi kullanılmaz, yıldız parametreleri TIC'ten gelir,
 ölçüt yıldızları ML eğitiminden dışlanmıştır. Işık eğrileri indirilip ölçülür ve silinir (kalıcı disk < 100 MB).
 
-| Metrik | Dev tur 0 (başlangıç) | Dev tur 3 (test öncesi son) | Test, ilk bakış (A2 öncesi) | **Test, ikinci bakış (kod 1b5b4d5)** |
-|---|---|---|---|---|
-| Onaylı gezegen tespiti | %88.3 | %88.3 | %93.3 [86–98] | **%93.3** [86–99] |
-| Periyot doğruluğu (tespit edilen onaylılarda) | %94.3 | %94.3 | %92.9 [85–98] | **%92.9** [86–98] |
-| Sahte pozitif yakalama | %40.0 | %55.0 | %75.0 [61–87] | **%72.5** [58–86] |
-| Gezegene yanlış "SAHTE POZİTİF" | %8.3 | %1.7 | %6.7 [2–13] | **%5.0** [0–11] |
-| Gezegene "SAHTE POZİTİF ŞÜPHESİ" | %0.0 | %0.0 | %1.7 [0–5] | **%1.7** [0–5] |
-| Derinlik / süre / yarıçap hatası (medyan) | −0.4% / +1.2% / +3.8% | −0.3% / +1.4% / +3.8% | −0.4% / +0.9% / +3.0% | **−0.6% / +0.8% / +1.9%** |
+| Metrik | Dev tur 0 (başlangıç) | Dev tur 3 (test öncesi son) | Test, ilk bakış (A2 öncesi) | **Test, ikinci bakış (kod 1b5b4d5)** | **Test2 (temiz, tek bakış, kod 299c4b2)** |
+|---|---|---|---|---|---|
+| Onaylı gezegen tespiti | %88.3 | %88.3 | %93.3 [86–98] | **%93.3** [86–99] | %98.3 [96–100] |
+| Periyot doğruluğu (tespit edilen onaylılarda) | %94.3 | %94.3 | %92.9 [85–98] | **%92.9** [86–98] | %95.8 [92–99] |
+| Sahte pozitif yakalama | %40.0 | %55.0 | %75.0 [61–87] | **%72.5** [58–86] | %70.0 [59–80] |
+| Gezegene yanlış "SAHTE POZİTİF" | %8.3 | %1.7 | %6.7 [2–13] | **%5.0** [0–11] | %3.3 [1–7] |
+| Gezegene "SAHTE POZİTİF ŞÜPHESİ" | %0.0 | %0.0 | %1.7 [0–5] | **%1.7** [0–5] | %2.5 [0–6] |
+| Derinlik / süre / yarıçap hatası (medyan) | −0.4% / +1.2% / +3.8% | −0.3% / +1.4% / +3.8% | −0.4% / +0.9% / +3.0% | **−0.6% / +0.8% / +1.9%** | −0.3% / +0.9% / +4.3% |
+
+Test2 sütunu: diğer sütunların ölçüt setinde hiç bulunmayan 200 yeni KOI'dir (120 onaylı, 80 sahte pozitif; seed
+20261212; `benchmark/targets_test2.csv`), tek bakışta ölçüldü. Kod ve eşikler koşu başladıktan sonra değişmedi.
+Ham sonuç `benchmark/rapor/data/test2.jsonl`, sayılar ve güven aralıkları `benchmark/rapor_test2/metrics.txt`.
+
+- **Model notu.** test2 öncesi ML modeli, 400 ölçüt yıldızının (`targets.csv` ve `targets_test2.csv`) tamamı
+  dışlanarak yeniden eğitildi (ayrılmış KOI test kümesinde fiziksel AUC 0.965; önceden 0.968). Önceki sütunlar
+  önceki modelle üretildi, yeni modelle yeniden puanlanmadı; eski JSONL dosyaları silinmedi.
+- **Durma kuralı (test2).** Periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10 kuralı **karşılandı**:
+  periyot doğruluğu %95.8, FP yakalama %70.0 (56/80; eşiğin tam üzerinde, %95 aralığı %59–80), gezegene yanlış
+  "SAHTE POZİTİF" %3.3 (4/120). Koşu NASA MAST kesintisi nedeniyle aynı komutla üç çağrıda tamamlandı; hatalı satırlar
+  yeniden denendi, kod, eşik ve model değişmedi.
 
 Durma kuralı (periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10) **test kümesinde iki bakışta da
 karşılandı**; dev'de FP yakalama %55–60'ta kaldı. Köşeli parantezler %95 bootstrap güven aralığıdır: 40 FP'lik bir

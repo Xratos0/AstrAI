@@ -154,14 +154,19 @@ To measure how accurate the system is, I built a benchmark of 200 Kepler targets
 
 The analysis is blind: no catalog period or known-planet lookup is used, stellar parameters come from TIC (not from the confirmed-planet table, which would leak the answer), and all benchmark stars are excluded from ML training. Light curves are downloaded, measured, and deleted; persistent disk use stays under 100 MB.
 
-| Metric | Dev round 0 (baseline) | Dev round 3 (last before test) | Test, first look (before A2) | **Test, second look (code 1b5b4d5)** |
-|---|---|---|---|---|
-| Confirmed-planet detection | 88.3% | 88.3% | 93.3% [86–98] | **93.3%** [86–99] |
-| Period accuracy (among detected confirmed) | 94.3% | 94.3% | 92.9% [85–98] | **92.9%** [86–98] |
-| False-positive catch rate | 40.0% | 55.0% | 75.0% [61–87] | **72.5%** [58–86] |
-| Planets wrongly labelled `SAHTE POZİTİF` | 8.3% | 1.7% | 6.7% [2–13] | **5.0%** [0–11] |
-| Planets labelled `SAHTE POZİTİF ŞÜPHESİ` | 0.0% | 0.0% | 1.7% [0–5] | **1.7%** [0–5] |
-| Median error: depth / duration / radius | −0.4% / +1.2% / +3.8% | −0.3% / +1.4% / +3.8% | −0.4% / +0.9% / +3.0% | **−0.6% / +0.8% / +1.9%** |
+| Metric | Dev round 0 (baseline) | Dev round 3 (last before test) | Test, first look (before A2) | **Test, second look (code 1b5b4d5)** | **Test2 (clean, single look, code 299c4b2)** |
+|---|---|---|---|---|---|
+| Confirmed-planet detection | 88.3% | 88.3% | 93.3% [86–98] | **93.3%** [86–99] | 98.3% [96–100] |
+| Period accuracy (among detected confirmed) | 94.3% | 94.3% | 92.9% [85–98] | **92.9%** [86–98] | 95.8% [92–99] |
+| False-positive catch rate | 40.0% | 55.0% | 75.0% [61–87] | **72.5%** [58–86] | 70.0% [59–80] |
+| Planets wrongly labelled `SAHTE POZİTİF` | 8.3% | 1.7% | 6.7% [2–13] | **5.0%** [0–11] | 3.3% [1–7] |
+| Planets labelled `SAHTE POZİTİF ŞÜPHESİ` | 0.0% | 0.0% | 1.7% [0–5] | **1.7%** [0–5] | 2.5% [0–6] |
+| Median error: depth / duration / radius | −0.4% / +1.2% / +3.8% | −0.3% / +1.4% / +3.8% | −0.4% / +0.9% / +3.0% | **−0.6% / +0.8% / +1.9%** | −0.3% / +0.9% / +4.3% |
+
+The Test2 column is 200 new KOIs absent from the benchmark set behind the other columns (120 confirmed, 80 false positives; seed 20261212; `benchmark/targets_test2.csv`), measured in a single look. Code and thresholds did not change after the run started. Raw results: `benchmark/rapor/data/test2.jsonl`; numbers and confidence intervals: `benchmark/rapor_test2/metrics.txt`.
+
+- **Model note.** Before test2, the ML model was retrained excluding all 400 benchmark stars (`targets.csv` and `targets_test2.csv`); physical-model AUC on the held-out KOI test set is 0.965 (was 0.968). The earlier columns were produced with the previous model and were not re-scored with the new one; the old JSONL files were kept.
+- **Stopping rule (test2).** The rule (period >= 90%, FP catch >= 70%, planets wrongly flagged FP <= 10%) was **met**: period accuracy 95.8%, FP catch 70.0% (56/80; exactly at the threshold, 95% interval 59–80%), planets wrongly labelled `SAHTE POZİTİF` 3.3% (4/120). The run finished in three invocations of the same command because of a NASA MAST outage; errored rows were retried, and code, thresholds and model did not change.
 
 Brackets are 95% bootstrap confidence intervals. The stopping rule fixed in advance (period >= 90%, FP catch >= 70%, planets wrongly flagged FP <= 10%) was met on the test half at both looks; on dev, FP catch stayed at 55–60%. With only 40 false positives per half, the FP catch rate could plausibly be anywhere from 58% to 86%, so much of the dev/test gap is sampling noise.
 

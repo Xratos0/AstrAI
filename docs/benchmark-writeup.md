@@ -90,6 +90,23 @@ In round 2, 5 confirmed planets were labelled `SAHTE POZİTİF`, four of them by
 
 The gap between dev (55-60%) and test (72-75%) is mostly sampling error: with 40 false positives per half, the intervals span about 30 points and overlap. I do not claim the test half is intrinsically easier or the pipeline better than dev suggests.
 
+### 5b. Clean test2 set, single look
+
+After the second test look I froze the code (commit `299c4b2`), retrained the ML model excluding all 400 benchmark stars (physical AUC on the held-out KOI test set 0.965, previously 0.968), and drew a new set of 200 KOIs (120 confirmed, 80 false positives; seed 20261212) with no star in common with the earlier 200. I ran it once. Earlier columns in section 5 were produced with the previous model and were not re-scored.
+
+| | Test2 (single look, code 299c4b2) | 95% CI |
+|---|---|---|
+| Detection (confirmed) | 98.3% | [95.7, 100.0] |
+| Period match | 95.8% | [91.6, 99.1] |
+| FP catch | 70.0% (56/80) | [59.5, 79.8] |
+| Planets wrongly `SAHTE POZİTİF` | 3.3% (4/120) | [0.8, 6.8] |
+| Planets `SAHTE POZİTİF ŞÜPHESİ` | 2.5% (3/120) | [0.0, 5.6] |
+| Median error: depth / duration / radius | -0.3% / +0.9% / +4.3% | n/a |
+
+Stopping rule (period >= 90%, FP catch >= 70%, planets wrongly flagged FP <= 10%): **met**. FP catch is exactly at the 70% threshold, and its interval runs from 59.5% to 79.8%. By type: ss 0.82, co 0.50, nt 0.69, ec 0.53.
+
+The run took three invocations of the identical command: NASA MAST had an outage (TimeoutError / RemoteServiceError) and one download hung; the runner's resume dropped error rows and retried them. Code, thresholds and model did not change between invocations. The result has 200 rows, 0 errors. Raw data: `benchmark/rapor/data/test2.jsonl`; metrics and intervals: `benchmark/rapor_test2/metrics.txt`.
+
 ## 6. What still fails
 
 - **Long-period planets (partly fixed after this write-up's results).** Kepler-22 b (K00087.01, P = 289.9 d) was missed through round 3. Running the search step by step showed why: its four ~430 ppm transits were clean, but 1–3-day dips two to three times deeper (thermal/focus systematics) captured the periodogram, and after the single-event veto ran out of rounds it masked a real transit. No transit around this star can last that long at any searched period, so dips whose best-fitting box is longer than 1.5 × the central transit duration at the longest period are now masked before the search. On dev (round 4, dev only) detection of confirmed planets went from 88.3% to 95.0%: Kepler-22 b, K02482.01 and K04015.01 are found at the catalog period, K07016.01 at a wrong period (and flagged by the Kepler-year rule). Kepler-22 now passes the live test. The remaining three dev misses had two other causes. K04506.01 (P = 5.6 d, SNR ≈ 12) is below threshold in the first 400 days that the short-period band uses for speed, and above it over the full four years; when nothing is found, the short band is now searched again over the full baseline. K02525.01 and K05581.01 sat behind many short, deep single events that exhausted a four-round single-event veto; it now runs up to ten rounds. Round 5 on dev finds all 60 confirmed planets. Side effect: five false positives that produced no signal before are now detected and labelled candidates. Both changes were developed by looking at dev's misses and were not measured on the test split, so treat the 100% as an optimistic, in-sample number.
