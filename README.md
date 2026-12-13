@@ -217,7 +217,7 @@ model kör kümelerde fiziksel modelden iyi çıktı (test AUC 0.90 / 0.85; dev 
 çıktısıdır, bağımsız bir fiziksel öznitelik değildir, bu yüzden üretim modelinde yok. `catalog_engine._apply_tic`
 kısmi TIC isabetinde eksik alanlar Güneş değerinde kalıp TIC etiketi taşıyabilir (bilinen, düzeltilmedi).
 `--workers N` ile indirme sırasında geçici disk tepe kullanımı yaklaşık N × 60–80 MB'tır.
-Bu bölümdeki 0.97, 0.85, 0.90 ve 0.863 / 0.836 değerleri önceki modelle üretildi (ölçüt yıldızları eğitimden dışlanmadan önce); yeniden eğitilen modelle yeniden ölçülmedi.
+Bu bölümdeki 0.97, 0.85, 0.90 ve 0.863 / 0.836 değerleri önceki modelle üretildi (ölçüt yıldızları eğitimden dışlanmadan önce); bu değerler yeniden eğitilen modelle yeniden ölçülmedi. Yeniden eğitilen modelin test2'deki AUC'si (n=200): fiziksel 0.878, SNR'li 0.899.
 Rapor, grafikler ve tek tek adlandırılmış hatalar: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md).
 Yeniden üretilebilirlik için ham sonuçlar `benchmark/rapor/data/` altında saklanır: `test_v2.jsonl` (test, ikinci
 bakış — raporun ana sonucu), `test.jsonl` (test, ilk bakış), `dev_r3.jsonl` ve `dev_r2.jsonl` (`benchmark/results/` git dışıdır).
@@ -243,7 +243,7 @@ edildi (katalog öznitelikleriyle).
 | Random Forest | 0.961 ± 0.007 | 0.924 | 0.886 | 12 sn |
 | Lojistik regresyon (log öznitelikler) | 0.783 ± 0.008 | 0.569 | 0.788 | 2 sn |
 
-Bu tablo önceki modelle üretildi; test2 öncesi yeniden eğitimde ölçüt yıldızları dışlandığı için yeniden ölçülmedi.
+Bu tablo önceki modelle üretildi; test2 öncesi yeniden eğitimde ölçüt yıldızları dışlandığı için tablo yeniden üretilmedi.
 
 - Ağaç tabanlı modeller ve sinir ağı istatistiksel olarak berabere (farklar katlar arası saçılmanın içinde);
   XGBoost en yüksek ve en hızlı olduğu için korundu. MLP'nin 235 KOI'deki küçük üstünlüğü tek bir küçük kümede ve

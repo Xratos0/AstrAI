@@ -182,7 +182,7 @@ What changed during development (details in [`benchmark/dev_log.md`](benchmark/d
 
 **Known weaknesses.** All confirmed planets are now found on dev, but the last two fixes were developed by looking at dev's seven misses and were not measured on the test split (overfitting risk); false positives that are newly visible are labelled candidates. A few high-SNR planets trigger false alarms in the odd-even or secondary tests. 12.5% of false positives are never detected at all. The physical ML model reaches AUC 0.85 on the benchmark (versus 0.97 on the held-out KOI test split), because it is fed this pipeline's own, noisier measurements. The older model that includes SNR scored better on the blind sets (test AUC 0.90 vs 0.85; dev 0.863 vs 0.836), but SNR is an output of the Kepler pipeline rather than an independent physical feature, so the production model leaves it out. `catalog_engine._apply_tic` can leave unmatched fields at solar values while carrying a TIC label on a partial TIC hit (known, not fixed). With `--workers N`, peak temporary disk use during downloads is about N × 60–80 MB.
 
-The 0.97, 0.85 and 0.90 figures in this section (and dev 0.863 / 0.836) were produced with the previous model, before the benchmark stars were excluded from training; they were not re-measured with the retrained model (physical AUC on the held-out KOI test set 0.965).
+The 0.97, 0.85 and 0.90 figures in this section (and dev 0.863 / 0.836) were produced with the previous model, before the benchmark stars were excluded from training; those figures were not re-measured with the retrained model. The retrained model's AUC on test2 (n=200): physical 0.878, SNR-including 0.899. Physical AUC on the held-out KOI test set is 0.965.
 Full report, plots, and named failures: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md). Raw results for reproducibility are in `benchmark/rapor/data/`: `test_v2.jsonl` (test, second look; the main result), `test.jsonl` (test, first look), `dev_r3.jsonl` and `dev_r2.jsonl`.
 
 ```bash
@@ -205,7 +205,7 @@ XGBoost was not assumed; it was compared (`python -m benchmark.model_compare`). 
 | Random Forest | 0.961 ± 0.007 | 0.924 | 0.886 | 12 s |
 | Logistic regression (log features) | 0.783 ± 0.008 | 0.569 | 0.788 | 2 s |
 
-This table was produced with the previous model; it was not re-measured after the pre-test2 retrain that excludes the benchmark stars.
+This table was produced with the previous model; the table was not re-run after the pre-test2 retrain that excludes the benchmark stars.
 
 - The tree ensembles and the neural network are statistically tied (differences are within fold-to-fold scatter). XGBoost was kept because it scored highest on cross-validation and was the fastest of the four near-tied models. The MLP's edge on the 235-KOI check is a single small set and close to its error margin.
 - Logistic regression falling far behind shows the problem is non-linear.
