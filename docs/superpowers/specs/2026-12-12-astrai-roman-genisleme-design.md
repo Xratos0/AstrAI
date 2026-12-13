@@ -59,7 +59,7 @@ AstrAI/
 - `Check(code: str, result: CheckResult, effect: Effect, value, threshold, unit: str | None, reason_tr: str | None)`.
 - Statü önceliği (değişmez): bilinen > fp > şüphe > aday üst sınırı > kuvvetli aday.
 
-Mikromercek ve yaşanabilirlik kendi statü enum'larını tanımlar ama `Check` ve `resolve` mantığını paylaşır.
+Mikromercek ve yaşanabilirlik kendi statü enum'larını ve öncelik kurallarını tanımlar; `Check`, `CheckResult`, `Effect` ve `to_dict` ortaktır (`resolve_status` transit'e özgüdür).
 
 ## 5. Mikromercek motoru (C planı)
 
