@@ -1,0 +1,94 @@
+{
+  "bootstrap_ci": {
+    "detection_rate_confirmed": [
+      0.864406779661017,
+      0.9846153846153847
+    ],
+    "fp_caught_rate": [
+      0.5833333333333334,
+      0.857225913621262
+    ],
+    "fp_no_signal_rate": [
+      0.027777777777777776,
+      0.22857142857142856
+    ],
+    "period_match_rate": [
+      0.8571428571428571,
+      0.9830508474576272
+    ],
+    "planet_false_fp_rate": [
+      0.0,
+      0.1111111111111111
+    ],
+    "planet_suspect_rate": [
+      0.0,
+      0.05357142857142857
+    ]
+  },
+  "score": {
+    "alias_rate": 0.017857142857142856,
+    "b_abs_err_median": 0.23749999999999996,
+    "confusion": {
+      "CONFIRMED": {
+        "ADAY": 14,
+        "KUVVETLİ ADAY": 38,
+        "SAHTE POZİTİF": 3,
+        "SAHTE POZİTİF ŞÜPHESİ": 1,
+        "SİNYAL YOK": 4
+      },
+      "FALSE POSITIVE": {
+        "ADAY": 4,
+        "KUVVETLİ ADAY": 2,
+        "SAHTE POZİTİF": 17,
+        "SAHTE POZİTİF ŞÜPHESİ": 12,
+        "SİNYAL YOK": 5
+      }
+    },
+    "detection_rate_confirmed": 0.9333333333333333,
+    "detection_rate_fp": 0.875,
+    "extra_koi_recovery_rate": 0.5,
+    "fallback_star_rate": 0.05,
+    "fp_caught_by_type": {
+      "co": 0.5789473684210527,
+      "ec": 0.6666666666666666,
+      "nt": 0.6666666666666666,
+      "ss": 0.92
+    },
+    "fp_caught_rate": 0.725,
+    "fp_no_signal_rate": 0.125,
+    "median_runtime_s": 150.3,
+    "ml_auc_legacy": 0.9,
+    "ml_auc_physical": 0.8494897959183673,
+    "n": 100,
+    "n_error": 0,
+    "period_match_rate": 0.9285714285714286,
+    "planet_false_fp_rate": 0.05,
+    "planet_suspect_rate": 0.016666666666666666,
+    "rel_err": {
+      "depth": {
+        "median": -0.006160394265232906,
+        "n": 52,
+        "p16": -0.027043702263444637,
+        "p84": 0.012944437457901284
+      },
+      "duration": {
+        "median": 0.008018831661000024,
+        "n": 52,
+        "p16": -0.006815208187088044,
+        "p84": 0.04088493258128784
+      },
+      "rp_earth": {
+        "median": 0.018911783274981362,
+        "n": 52,
+        "p16": -0.12187770326574353,
+        "p84": 0.18412459720730398
+      },
+      "rp_rs": {
+        "median": 0.008847938250547863,
+        "n": 52,
+        "p16": -0.027258892284418183,
+        "p84": 0.047783792920796285
+      }
+    }
+  }
+}
