@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 import vetting
+from astrai.core.bench import append_jsonl, prune_jsonl
 from benchmark.lc_store import get_segments
 from catalog_engine import get_stellar_parameters
 from ml_validator import evaluate_exoplanet_signal
@@ -170,37 +171,13 @@ def run_target(row: pd.Series, cache_dir: Path | None) -> dict:
 
 
 def _prune_results(path: Path) -> set:
-    """Dosyayı atomik olarak yeniden yazar: yalnızca geçerli JSON ve error=None satırlar kalır.
-    Yırtık ve hatalı satırlar düşer (hatalı hedefler yeniden denenir). Tamamlanmış kepid kümesini döndürür."""
-    if not path.exists():
-        return set()
-    kept, done = [], set()
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                row = json.loads(line)
-                kid = int(row["kepid"])
-            except (ValueError, KeyError, TypeError):
-                continue
-            if not isinstance(row, dict) or row.get("error") is not None or kid in done:
-                continue
-            done.add(kid)
-            kept.append(json.dumps(row, ensure_ascii=False) + "\n")
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.writelines(kept)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
-    return done
+    """Yırtık ve hatalı satırları atomik olarak düşürür (hatalı hedefler yeniden denenir).
+    Tamamlanmış kepid kümesini (int) döndürür."""
+    return prune_jsonl(path, "kepid", coerce=int)
 
 
 def _append_row(out_jsonl: Path, res: dict, n: int, total: int) -> None:
-    line = json.dumps(res, ensure_ascii=False) + "\n"
-    with open(out_jsonl, "a", encoding="utf-8") as f:
-        f.write(line)
-        f.flush()
-        os.fsync(f.fileno())
+    append_jsonl(out_jsonl, res)
     print(f"[{n}/{total}] KIC {res['kepid']} detected={res.get('detected')} "
           f"status={str(res.get('status')).encode('ascii', 'replace').decode()} "
           f"err={res.get('error') is not None} {res.get('runtime_s')}s", flush=True)

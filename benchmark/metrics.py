@@ -11,6 +11,8 @@ import sys
 import numpy as np
 import pandas as pd
 
+from astrai.core.bench import bootstrap_rates
+
 CAUGHT = ("SAHTE POZİTİF", "SAHTE POZİTİF ŞÜPHESİ")
 REL_ERR_COLS = {  # ad: (sonuç sütunu, katalog sütunu)
     "depth": ("depth_ppm", "koi_depth"),
@@ -169,17 +171,23 @@ def _row_flags(results: pd.DataFrame, targets: pd.DataFrame) -> dict:
             "pfp": (st == "SAHTE POZİTİF").to_numpy(), "psus": (st == "SAHTE POZİTİF ŞÜPHESİ").to_numpy()}
 
 
-def _flag_rates(f: dict, idx) -> dict:
-    g = {k: v[idx] for k, v in f.items()}
-    det_conf = g["conf"] & g["det"]
+def _ci_flags(f: dict) -> dict:
+    """CI_KEYS'in (pay, payda) göstergeleri; tanımlar score() ile birebir aynı."""
+    det_conf = f["conf"] & f["det"]
     return {
-        "detection_rate_confirmed": _rate(det_conf.sum(), g["conf"].sum()),
-        "period_match_rate": _rate(g["match"].sum(), det_conf.sum()),
-        "fp_caught_rate": _rate((g["fp"] & g["caught"]).sum(), g["fp"].sum()),
-        "planet_false_fp_rate": _rate((g["conf"] & g["pfp"]).sum(), g["conf"].sum()),
-        "planet_suspect_rate": _rate((g["conf"] & g["psus"]).sum(), g["conf"].sum()),
-        "fp_no_signal_rate": _rate((g["fp"] & g["nosig"]).sum(), g["fp"].sum()),
+        "detection_rate_confirmed": (det_conf, f["conf"]),
+        "period_match_rate": (f["match"], det_conf),
+        "fp_caught_rate": (f["fp"] & f["caught"], f["fp"]),
+        "planet_false_fp_rate": (f["conf"] & f["pfp"], f["conf"]),
+        "planet_suspect_rate": (f["conf"] & f["psus"], f["conf"]),
+        "fp_no_signal_rate": (f["fp"] & f["nosig"], f["fp"]),
     }
+
+
+def _flag_rates(f: dict, idx) -> dict:
+    """Seçilen satırlar üzerinden oranlar (bootstrap_rates ile aynı tanımlar)."""
+    g = {k: v[idx] for k, v in f.items()}
+    return {k: _rate(num.sum(), den.sum()) for k, (num, den) in _ci_flags(g).items()}
 
 
 def bootstrap_ci(results: pd.DataFrame, targets: pd.DataFrame, n_boot: int = 2000, seed: int = 0,
@@ -188,16 +196,7 @@ def bootstrap_ci(results: pd.DataFrame, targets: pd.DataFrame, n_boot: int = 200
 
     Dönüş: {anahtar: (alt, üst)}; örneklemlerin hiçbirinde tanımlı olmayan oranlar için None."""
     f = _row_flags(results.reset_index(drop=True), targets)
-    n = len(f["conf"])
-    rng = np.random.default_rng(seed)
-    samples = {k: [] for k in CI_KEYS}
-    for _ in range(n_boot if n else 0):
-        for k, v in _flag_rates(f, rng.integers(0, n, n)).items():
-            if v is not None:
-                samples[k].append(v)
-    a = (1.0 - level) / 2.0 * 100.0
-    return {k: (tuple(float(x) for x in np.percentile(v, [a, 100.0 - a])) if v else None)
-            for k, v in samples.items()}
+    return bootstrap_rates(_ci_flags(f), n_boot=n_boot, seed=seed, level=level)
 
 
 def stop_rule_met(m: dict) -> bool:
