@@ -163,10 +163,12 @@ The analysis is blind: no catalog period or known-planet lookup is used, stellar
 | Planets labelled `SAHTE POZİTİF ŞÜPHESİ` | 0.0% | 0.0% | 1.7% [0–5] | **1.7%** [0–5] | 2.5% [0–6] |
 | Median error: depth / duration / radius | −0.4% / +1.2% / +3.8% | −0.3% / +1.4% / +3.8% | −0.4% / +0.9% / +3.0% | **−0.6% / +0.8% / +1.9%** | −0.3% / +0.9% / +4.3% |
 
-The Test2 column is 200 new KOIs absent from the benchmark set behind the other columns (120 confirmed, 80 false positives; seed 20261212; `benchmark/targets_test2.csv`), measured in a single look. Code and thresholds did not change after the run started. Raw results: `benchmark/rapor/data/test2.jsonl`; numbers and confidence intervals: `benchmark/rapor_test2/metrics.txt`.
+The Test2 column is 200 new KOIs absent from the benchmark set behind the other columns (120 confirmed, 80 false positives; seed 20261212; `benchmark/targets_test2.csv`), measured in a single look. Code and thresholds did not change after the run started. Raw results: `benchmark/rapor/data/test2.jsonl`; numbers and confidence intervals: `benchmark/rapor_test2/metrics.txt`; report: [`benchmark/rapor_test2/rapor.md`](benchmark/rapor_test2/rapor.md).
+
+The false-positive type mix differs from the original set (test2: ss 39 / co 28 / nt 29 / ec 17; `targets.csv`: 41 / 39 / 20 / 10), so the overall FP-catch figures of the two columns are not like-for-like.
 
 - **Model note.** Before test2, the ML model was retrained excluding all 400 benchmark stars (`targets.csv` and `targets_test2.csv`); physical-model AUC on the held-out KOI test set is 0.965 (was 0.968). The earlier columns were produced with the previous model and were not re-scored with the new one; the old JSONL files were kept.
-- **Stopping rule (test2).** The rule (period >= 90%, FP catch >= 70%, planets wrongly flagged FP <= 10%) was **met**: period accuracy 95.8%, FP catch 70.0% (56/80; exactly at the threshold, 95% interval 59–80%), planets wrongly labelled `SAHTE POZİTİF` 3.3% (4/120). The run finished in three invocations of the same command because of a NASA MAST outage; errored rows were retried, and code, thresholds and model did not change.
+- **Stopping rule (test2).** The rule (period >= 90%, FP catch >= 70%, planets wrongly flagged FP <= 10%) was **met**: period accuracy 95.8%, FP catch 70.0% (56/80; exactly at the threshold, 95% interval 59–80%), planets wrongly labelled `SAHTE POZİTİF` 3.3% (4/120). The run finished in three invocations of the same command because of a NASA MAST outage and a hung download; errored rows were retried, and code, thresholds and model did not change.
 
 Brackets are 95% bootstrap confidence intervals. The stopping rule fixed in advance (period >= 90%, FP catch >= 70%, planets wrongly flagged FP <= 10%) was met on the test half at both looks; on dev, FP catch stayed at 55–60%. With only 40 false positives per half, the FP catch rate could plausibly be anywhere from 58% to 86%, so much of the dev/test gap is sampling noise.
 
@@ -180,15 +182,18 @@ What changed during development (details in [`benchmark/dev_log.md`](benchmark/d
 - **Physical transit-duration limit (Kepler-22 b):** when stellar parameters are known, single dips longer than 1.5 × the central transit duration at the longest searched period are masked before the search. On dev (round 4, measured on dev only) confirmed-planet detection rose from 88.3% to 95.0%; Kepler-22 b, K02482.01, K04015.01 and K07016.01 are now found, and Kepler-22 passes the live test as a known planet. The test split was not rerun for this change.
 - **Planets at the detection limit (round 5, dev only):** the single-event veto now runs up to 10 rounds instead of 4, and if nothing is found the short-period band is searched again over the full baseline (the first pass uses 400 days for speed). Confirmed-planet detection on dev went from 95.0% to 100% (60/60; K02525.01, K04506.01 and K05581.01 at the catalog period). Side effect: 5 false positives that previously produced no signal are now detected and labelled candidates (FP no-signal rate 15% → 2.5%; FP catch unchanged at 55%).
 
-**Known weaknesses.** All confirmed planets are now found on dev, but the last two fixes were developed by looking at dev's seven misses and were not measured on the test split (overfitting risk); false positives that are newly visible are labelled candidates. A few high-SNR planets trigger false alarms in the odd-even or secondary tests. 12.5% of false positives are never detected at all. The physical ML model reaches AUC 0.85 on the benchmark (versus 0.97 on the held-out KOI test split), because it is fed this pipeline's own, noisier measurements. The older model that includes SNR scored better on the blind sets (test AUC 0.90 vs 0.85; dev 0.863 vs 0.836), but SNR is an output of the Kepler pipeline rather than an independent physical feature, so the production model leaves it out. `catalog_engine._apply_tic` can leave unmatched fields at solar values while carrying a TIC label on a partial TIC hit (known, not fixed). With `--workers N`, peak temporary disk use during downloads is about N × 60–80 MB.
+**Known weaknesses.** All confirmed planets are now found on dev, but the last two fixes were developed by looking at dev's seven misses and were not measured on the test split (overfitting risk); false positives that are newly visible are labelled candidates. A few high-SNR planets trigger false alarms in the odd-even or secondary tests. 12.5% of false positives on the test half are never detected at all (3.75% on test2). The physical ML model reaches AUC 0.85 on the benchmark (versus 0.97 on the held-out KOI test split), because it is fed this pipeline's own, noisier measurements. The older model that includes SNR scored better on the blind sets (test AUC 0.90 vs 0.85; dev 0.863 vs 0.836), but SNR is an output of the Kepler pipeline rather than an independent physical feature, so the production model leaves it out. `catalog_engine._apply_tic` can leave unmatched fields at solar values while carrying a TIC label on a partial TIC hit (known, not fixed). With `--workers N`, peak temporary disk use during downloads is about N × 60–80 MB.
 
-The 0.97, 0.85 and 0.90 figures in this section (and dev 0.863 / 0.836) were produced with the previous model, before the benchmark stars were excluded from training; those figures were not re-measured with the retrained model. The retrained model's AUC on test2 (n=200): physical 0.878, SNR-including 0.899. Physical AUC on the held-out KOI test set is 0.965.
-Full report, plots, and named failures: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md). Raw results for reproducibility are in `benchmark/rapor/data/`: `test_v2.jsonl` (test, second look; the main result), `test.jsonl` (test, first look), `dev_r3.jsonl` and `dev_r2.jsonl`.
+The 0.97, 0.85 and 0.90 figures in this section (and dev 0.863 / 0.836) were produced with the previous model, before the benchmark stars were excluded from training; those figures were not re-measured with the retrained model. The retrained model's AUC on test2 (n=195, detected targets only): physical 0.878, SNR-including 0.899. Physical AUC on the held-out KOI test set is 0.965.
+Full report, plots, and named failures: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md). Raw results for reproducibility are in `benchmark/rapor/data/`: `test_v2.jsonl` (test, second look; the main result), `test.jsonl` (test, first look), `test2.jsonl` (test2, clean single look), `dev_r3.jsonl` and `dev_r2.jsonl`.
 
 ```bash
 python -m benchmark.runner --split dev --out benchmark/results/dev.jsonl --workers 4
 python -m benchmark.metrics --results benchmark/results/dev.jsonl
 python -m benchmark.report  --results benchmark/results/dev.jsonl --out benchmark/rapor
+# test2: the default targets file has no test2 rows, so --targets is required
+python -m benchmark.metrics --results benchmark/rapor/data/test2.jsonl --targets benchmark/targets_test2.csv
+python -m benchmark.report --results benchmark/rapor/data/test2.jsonl --targets benchmark/targets_test2.csv --out benchmark/rapor_test2
 ```
 
 ---
@@ -205,7 +210,7 @@ XGBoost was not assumed; it was compared (`python -m benchmark.model_compare`). 
 | Random Forest | 0.961 ± 0.007 | 0.924 | 0.886 | 12 s |
 | Logistic regression (log features) | 0.783 ± 0.008 | 0.569 | 0.788 | 2 s |
 
-This table was produced with the previous model; the table was not re-run after the pre-test2 retrain that excludes the benchmark stars.
+This table was run before the test2 retrain (only the original 200 benchmark stars excluded) and was not re-run.
 
 - The tree ensembles and the neural network are statistically tied (differences are within fold-to-fold scatter). XGBoost was kept because it scored highest on cross-validation and was the fastest of the four near-tied models. The MLP's edge on the 235-KOI check is a single small set and close to its error margin.
 - Logistic regression falling far behind shows the problem is non-linear.

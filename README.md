@@ -171,14 +171,15 @@ Analiz kördür: katalog periyodu ya da bilinen gezegen bilgisi kullanılmaz, y�
 
 Test2 sütunu: diğer sütunların ölçüt setinde hiç bulunmayan 200 yeni KOI'dir (120 onaylı, 80 sahte pozitif; seed
 20261212; `benchmark/targets_test2.csv`), tek bakışta ölçüldü. Kod ve eşikler koşu başladıktan sonra değişmedi.
-Ham sonuç `benchmark/rapor/data/test2.jsonl`, sayılar ve güven aralıkları `benchmark/rapor_test2/metrics.txt`.
+Ham sonuç `benchmark/rapor/data/test2.jsonl`, sayılar ve güven aralıkları `benchmark/rapor_test2/metrics.txt`, rapor [`benchmark/rapor_test2/rapor.md`](benchmark/rapor_test2/rapor.md).
+FP türü dağılımı özgün setten farklıdır (test2: ss 39 / co 28 / nt 29 / ec 17; `targets.csv`: 41 / 39 / 20 / 10), bu yüzden iki sütunun genel FP yakalama oranları aynı koşullarda karşılaştırılamaz.
 
 - **Model notu.** test2 öncesi ML modeli, 400 ölçüt yıldızının (`targets.csv` ve `targets_test2.csv`) tamamı
   dışlanarak yeniden eğitildi (ayrılmış KOI test kümesinde fiziksel AUC 0.965; önceden 0.968). Önceki sütunlar
   önceki modelle üretildi, yeni modelle yeniden puanlanmadı; eski JSONL dosyaları silinmedi.
 - **Durma kuralı (test2).** Periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10 kuralı **karşılandı**:
-  periyot doğruluğu %95.8, FP yakalama %70.0 (56/80; eşiğin tam üzerinde, %95 aralığı %59–80), gezegene yanlış
-  "SAHTE POZİTİF" %3.3 (4/120). Koşu NASA MAST kesintisi nedeniyle aynı komutla üç çağrıda tamamlandı; hatalı satırlar
+  periyot doğruluğu %95.8, FP yakalama %70.0 (56/80; tam eşikte, %95 aralığı %59–80), gezegene yanlış
+  "SAHTE POZİTİF" %3.3 (4/120). Koşu bir NASA MAST kesintisi ve takılan bir indirme nedeniyle aynı komutla üç çağrıda tamamlandı; hatalı satırlar
   yeniden denendi, kod, eşik ve model değişmedi.
 
 Durma kuralı (periyot ≥ %90, FP yakalama ≥ %70, gezegene yanlış FP ≤ %10) **test kümesinde iki bakışta da
@@ -211,21 +212,24 @@ Geliştirme sırasında yapılanlar (ayrıntı: [`benchmark/dev_log.md`](benchma
 
 Bilinen zayıflıklar: dev'de tüm onaylılar bulunuyor ama bu son iki düzeltme test yarısında ölçülmedi ve dev'deki 7
 kaçağa bakılarak geliştirildi (aşırı uyum riski); yeni görünür olan FP'ler aday sayılıyor; yüksek SNR'li bazı gezegenlerde
-tek-çift/ikincil testi yanlış alarm veriyor; FP'lerin %12.5'i hiç tespit edilmiyor; fiziksel ML modelinin ölçüt
+tek-çift/ikincil testi yanlış alarm veriyor; FP'lerin test yarısında %12.5'i hiç tespit edilmiyor (test2'de %3.75); fiziksel ML modelinin ölçüt
 AUC'si 0.85 (KOI test kümesindeki 0.97'nin altında — kendi ölçtüğümüz parametrelerle beslendiği için). SNR'li eski
 model kör kümelerde fiziksel modelden iyi çıktı (test AUC 0.90 / 0.85; dev 0.863 / 0.836): SNR Kepler hattının kendi
 çıktısıdır, bağımsız bir fiziksel öznitelik değildir, bu yüzden üretim modelinde yok. `catalog_engine._apply_tic`
 kısmi TIC isabetinde eksik alanlar Güneş değerinde kalıp TIC etiketi taşıyabilir (bilinen, düzeltilmedi).
 `--workers N` ile indirme sırasında geçici disk tepe kullanımı yaklaşık N × 60–80 MB'tır.
-Bu bölümdeki 0.97, 0.85, 0.90 ve 0.863 / 0.836 değerleri önceki modelle üretildi (ölçüt yıldızları eğitimden dışlanmadan önce); bu değerler yeniden eğitilen modelle yeniden ölçülmedi. Yeniden eğitilen modelin test2'deki AUC'si (n=200): fiziksel 0.878, SNR'li 0.899.
+Bu bölümdeki 0.97, 0.85, 0.90 ve 0.863 / 0.836 değerleri önceki modelle üretildi (ölçüt yıldızları eğitimden dışlanmadan önce); bu değerler yeniden eğitilen modelle yeniden ölçülmedi. Yeniden eğitilen modelin test2'deki AUC'si (n=195, yalnız tespit edilen hedefler): fiziksel 0.878, SNR'li 0.899. Ayrılmış KOI test kümesinde fiziksel AUC 0.965.
 Rapor, grafikler ve tek tek adlandırılmış hatalar: [`benchmark/rapor/rapor.md`](benchmark/rapor/rapor.md).
 Yeniden üretilebilirlik için ham sonuçlar `benchmark/rapor/data/` altında saklanır: `test_v2.jsonl` (test, ikinci
-bakış — raporun ana sonucu), `test.jsonl` (test, ilk bakış), `dev_r3.jsonl` ve `dev_r2.jsonl` (`benchmark/results/` git dışıdır).
+bakış — raporun ana sonucu), `test.jsonl` (test, ilk bakış), `test2.jsonl` (test2, temiz tek bakış), `dev_r3.jsonl` ve `dev_r2.jsonl` (`benchmark/results/` git dışıdır).
 
 ```bash
 python -m benchmark.runner --split dev --out benchmark/results/dev.jsonl --workers 4
 python -m benchmark.metrics --results benchmark/results/dev.jsonl
 python -m benchmark.report  --results benchmark/results/dev.jsonl --out benchmark/rapor
+# test2: varsayılan hedef dosyasında test2 satırı yoktur, --targets zorunludur
+python -m benchmark.metrics --results benchmark/rapor/data/test2.jsonl --targets benchmark/targets_test2.csv
+python -m benchmark.report --results benchmark/rapor/data/test2.jsonl --targets benchmark/targets_test2.csv --out benchmark/rapor_test2
 ```
 
 ## 🤖 Neden XGBoost? (ölçülmüş karşılaştırma)
@@ -243,7 +247,7 @@ edildi (katalog öznitelikleriyle).
 | Random Forest | 0.961 ± 0.007 | 0.924 | 0.886 | 12 sn |
 | Lojistik regresyon (log öznitelikler) | 0.783 ± 0.008 | 0.569 | 0.788 | 2 sn |
 
-Bu tablo önceki modelle üretildi; test2 öncesi yeniden eğitimde ölçüt yıldızları dışlandığı için tablo yeniden üretilmedi.
+Bu tablo test2 yeniden eğitiminden önce koşuldu (yalnızca özgün 200 ölçüt yıldızı dışlanmıştı) ve yeniden koşulmadı.
 
 - Ağaç tabanlı modeller ve sinir ağı istatistiksel olarak berabere (farklar katlar arası saçılmanın içinde);
   XGBoost en yüksek ve en hızlı olduğu için korundu. MLP'nin 235 KOI'deki küçük üstünlüğü tek bir küçük kümede ve
