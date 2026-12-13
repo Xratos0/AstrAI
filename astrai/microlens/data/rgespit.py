@@ -7,6 +7,7 @@ yalnızca gerekli kolonlar okunur.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -121,18 +122,35 @@ def _groups(df: pd.DataFrame, key: str) -> dict:
 # Çeviri
 # --------------------------------------------------------------------------- #
 
+def event_id_for(name: str) -> str:
+    """Kaynak adından opak olay kimliği.
+
+    Ham adlar sınıfı ele verir: ML kimlik aralıkları simülasyona göre ayrıdır,
+    FP adları değişen türünü içerir. Bu yüzden `MLLightCurve.event_id` ve
+    `MLLabel.event_id` opaktır. Ada dönüş gerçek tablosundadır (`load_truth`).
+    ML ve FP aynı öneki kullanır, kimlik kaynağı da ele vermez.
+    """
+    return "ev-" + hashlib.sha1(str(name).encode("utf-8")).hexdigest()[:16]
+
+
+# lc.meta yalnızca sınıfı ele vermeyen köken bilgisi taşır.
+LC_META_KEYS = frozenset({"n_dropped_saturated", "n_dropped_nonpositive"})
+
+
 def to_internal(obs: pd.DataFrame, meta: pd.DataFrame) -> tuple[list[MLLightCurve], list[MLLabel]]:
     """ML tablolarını iç şemaya çevirir.
 
     `obs` gözlem satırlarıdır ve epoch tablosuyla önceden birleştirilmiş olmalıdır
     (`bjd` kolonu). Doymuş ve akısı ≤ 0 olan noktalar atılır. Gözlemi olmayan meta
     satırları atlanır. Haritada olmayan `sim_label` ValueError fırlatır.
+    Olay kimlikleri opaktır (`event_id_for`). Simülasyon gerçeği `ml_truth` ile
+    ayrı üretilir, `lc.meta`'ya girmez.
     """
     co, cm = COLUMN_MAP["obs"], COLUMN_MAP["meta"]
     t_col = COLUMN_MAP["epoch"]["time"]
     _require(obs, [co["event_key"], co["band"], co["flux"], co["flux_err"], co["saturated"], t_col], "obs")
     _require(meta, [cm[k] for k in ("event_key", "event_id", "label", "t0", "u0", "tE", "rho",
-                                     "q", "s", "anomaly_chi2", "out_of_season")], "meta")
+                                     "q", "s")], "meta")
     groups = _groups(obs, co["event_key"])
     flux_all = obs[co["flux"]].to_numpy(dtype=float)
     err_all = obs[co["flux_err"]].to_numpy(dtype=float)
@@ -154,28 +172,20 @@ def to_internal(obs: pd.DataFrame, meta: pd.DataFrame) -> tuple[list[MLLightCurv
         nonpos = ~sat & ~(flux > 0)
         keep = ~sat & (flux > 0)
         f = flux[keep]
-        name = str(r[cm["event_id"]])
-        sim = {
-            "sim_label": label,
-            "is_out_of_season": bool(r[cm["out_of_season"]]),
-            "obsgroup0_chi2": _opt(r[cm["anomaly_chi2"]]),
-            "final_weight": _opt(r.get(cm["weight"])),
-            "source_is_binary": _opt(r.get(cm["source_binary"])),
-        }
+        eid = event_id_for(r[cm["event_id"]])
         lcs.append(MLLightCurve(
-            event_id=name,
+            event_id=eid,
             t=t_all[idx][keep] - TIME_OFFSET,
             mag=AB_ZP_UJY - 2.5 * np.log10(f),
             mag_err=_MAG_ERR_K * err_all[idx][keep] / f,
             band=band_all[idx][keep],
-            meta={"name": name, "rgespit_event_id": int(r[cm["event_key"]]),
-                  "n_dropped_saturated": int(sat.sum()),
-                  "n_dropped_nonpositive": int(nonpos.sum()), "sim": sim},
+            meta={"n_dropped_saturated": int(sat.sum()),
+                  "n_dropped_nonpositive": int(nonpos.sum())},
         ))
         t0 = _opt(r[cm["t0"]])
         two = N_LENSES[label] == 2
         labels.append(MLLabel(
-            event_id=name, cls=cls,
+            event_id=eid, cls=cls,
             t0=None if t0 is None else t0 - TIME_OFFSET,
             u0=_opt(r[cm["u0"]]), tE=_opt(r[cm["tE"]]),
             q=q if two else None, s=_opt(r[cm["s"]]) if two else None,
@@ -184,8 +194,30 @@ def to_internal(obs: pd.DataFrame, meta: pd.DataFrame) -> tuple[list[MLLightCurv
     return lcs, labels
 
 
+def ml_truth(meta: pd.DataFrame) -> dict[str, dict]:
+    """Olay başına simülasyon gerçeği ve kimlik (yalnızca değerlendirme için)."""
+    cm = COLUMN_MAP["meta"]
+    _require(meta, [cm[k] for k in ("event_key", "event_id", "label", "anomaly_chi2",
+                                     "out_of_season")], "meta")
+    out = {}
+    for row in meta.itertuples(index=False):
+        r = row._asdict()
+        name = str(r[cm["event_id"]])
+        out[event_id_for(name)] = {
+            "name": name,
+            "rgespit_event_id": int(r[cm["event_key"]]),
+            "sim_label": r[cm["label"]],
+            "is_out_of_season": bool(r[cm["out_of_season"]]),
+            "obsgroup0_chi2": _opt(r[cm["anomaly_chi2"]]),
+            "final_weight": _opt(r.get(cm["weight"])),
+            "source_is_binary": _opt(r.get(cm["source_binary"])),
+        }
+    return out
+
+
 def fp_to_internal(obs: pd.DataFrame, meta: pd.DataFrame) -> tuple[list[MLLightCurve], list[MLLabel]]:
-    """FalsePositives eğrilerini iç şemaya çevirir. Hepsi VARIABLE_OR_ARTIFACT."""
+    """FalsePositives eğrilerini iç şemaya çevirir. Hepsi VARIABLE_OR_ARTIFACT.
+    Kimlikler opaktır, ad ve tür `fp_truth` ile ayrı tutulur."""
     co, cm = COLUMN_MAP["fp_obs"], COLUMN_MAP["fp_meta"]
     _require(obs, list(co.values()), "fp obs")
     _require(meta, list(cm.values()), "fp meta")
@@ -201,35 +233,56 @@ def fp_to_internal(obs: pd.DataFrame, meta: pd.DataFrame) -> tuple[list[MLLightC
         idx = groups.get(name)
         if idx is None:
             continue
-        name = str(name)
+        eid = event_id_for(name)
         lcs.append(MLLightCurve(
-            event_id=name, t=t_all[idx] - TIME_OFFSET, mag=mag_all[idx],
-            mag_err=err_all[idx], band=band_all[idx],
-            meta={"name": name, "vartype": vartype},
+            event_id=eid, t=t_all[idx] - TIME_OFFSET, mag=mag_all[idx],
+            mag_err=err_all[idx], band=band_all[idx], meta={},
         ))
-        labels.append(MLLabel(event_id=name, cls=MLClass.VARIABLE_OR_ARTIFACT,
+        labels.append(MLLabel(event_id=eid, cls=MLClass.VARIABLE_OR_ARTIFACT,
                               t0=None, u0=None, tE=None, q=None, s=None, rho=None,
                               source=f"rgespit-fp:{vartype}"))
     return lcs, labels
+
+
+def fp_truth(meta: pd.DataFrame) -> dict[str, dict]:
+    cm = COLUMN_MAP["fp_meta"]
+    return {event_id_for(n): {"name": str(n), "vartype": v}
+            for n, v in zip(meta[cm["event_id"]], meta[cm["label"]])}
 
 
 # --------------------------------------------------------------------------- #
 # Seçim ve row group bulma
 # --------------------------------------------------------------------------- #
 
+def _check_labels(values, allowed) -> None:
+    unknown = sorted({str(v) for v in pd.unique(pd.Series(values)) if v not in allowed})
+    if unknown:
+        raise ValueError(f"Bilinmeyen etiket: {unknown[0]!r}"
+                         + (f" (+{len(unknown) - 1} başka)" if len(unknown) > 1 else ""))
+
+
 def select_events(meta: pd.DataFrame, n_per_class: int, seed: int) -> pd.DataFrame:
     """İzin listesindeki adaylardan sınıf başına en çok n_per_class olay seçer (seed'li).
 
+    Haritada olmayan bir `sim_label` varsa hiçbir süzme yapılmadan ValueError
+    fırlatılır (veri sürümü değişmiş demektir). Sonra yalnızca fizik kuralları
+    uygulanır. Dışarıda kalan sayılar `result.attrs["excluded"]` içindedir.
     Dönen tabloda meta kolonlarına ek olarak `cls` (MLClass) vardır.
     """
     cm = COLUMN_MAP["meta"]
-    m = meta[meta[cm["label"]].isin(list(LABEL_MAP))].copy()
+    _check_labels(meta[cm["label"]], LABEL_MAP)
+    m = meta.copy()
     two = m[cm["label"]].map(N_LENSES).to_numpy() == 2
-    q = m[cm["q"]].to_numpy(dtype=float)
-    keep = ~two | np.isfinite(q)
-    keep &= ~two | (m[cm["anomaly_chi2"]].to_numpy(dtype=float) > ANOMALY_CHI2_MIN)
+    q_ok = np.isfinite(m[cm["q"]].to_numpy(dtype=float))
+    chi2_ok = m[cm["anomaly_chi2"]].to_numpy(dtype=float) > ANOMALY_CHI2_MIN
+    single_src = m[cm["source_binary"]].fillna(0.0).to_numpy(dtype=float) == 0
+    excluded = {"two_lens_nan_q": int((two & ~q_ok).sum())}
+    keep = ~two | q_ok
+    excluded["two_lens_chi2_le_min"] = int((keep & two & ~chi2_ok).sum())
+    keep &= ~two | chi2_ok
     if EXCLUDE_BINARY_SOURCE:
-        keep &= ~two | (m[cm["source_binary"]].fillna(0.0).to_numpy(dtype=float) == 0)
+        excluded["binary_source"] = int((keep & two & ~single_src).sum())
+        keep &= ~two | single_src
     m = m[keep]
     m["cls"] = [_ml_class(lab, _opt(qq)) for lab, qq in zip(m[cm["label"]], m[cm["q"]])]
     rng = np.random.default_rng(seed)
@@ -241,9 +294,19 @@ def select_events(meta: pd.DataFrame, n_per_class: int, seed: int) -> pd.DataFra
             continue
         pick = np.sort(rng.choice(len(pool), size=k, replace=False))
         parts.append(pool.iloc[pick])
-    if not parts:
-        return m.iloc[0:0]
-    return pd.concat(parts, ignore_index=True)
+    out = pd.concat(parts, ignore_index=True) if parts else m.iloc[0:0].copy()
+    out.attrs["excluded"] = excluded
+    return out
+
+
+def select_false_positives(meta: pd.DataFrame, n: int, seed: int) -> pd.DataFrame:
+    """FP meta'sından n nesne seçer (seed'li). Bilinmeyen `vartype` ValueError."""
+    cm = COLUMN_MAP["fp_meta"]
+    _check_labels(meta[cm["label"]], FP_FILES)
+    pool = meta.sort_values(cm["event_id"])
+    k = min(int(n), len(pool))
+    pick = np.sort(np.random.default_rng(seed).choice(len(pool), size=k, replace=False))
+    return pool.iloc[pick].reset_index(drop=True)
 
 
 def locate_row_groups(event_ids, emin, emax) -> dict[int, set[int]]:
@@ -439,7 +502,7 @@ def _stream_fetch(fs, path: str, md, wanted: dict[int, set], columns: list[str],
 # Önbellek
 # --------------------------------------------------------------------------- #
 
-CACHE_FORMAT = "2"  # t float64, mag/mag_err float32, zstd
+CACHE_FORMAT = "3"  # t float64, mag/mag_err float32, zstd, opak kimlik + gerçek tablosu
 _CACHE_SCHEMA = pa.schema([("event_id", pa.string()), ("t", pa.float64()), ("mag", pa.float32()),
                            ("mag_err", pa.float32()), ("band", pa.string())])
 
@@ -458,8 +521,9 @@ def _label_to_dict(lb: MLLabel) -> dict:
 
 
 class _CacheWriter:
-    """İç şemayı olay olay Parquet'e ekler. Etiketler ve lc.meta footer'a JSON yazılır.
-    Dosya önce .tmp olarak yazılır, kapanışta yerine taşınır."""
+    """İç şemayı olay olay Parquet'e ekler. Etiketler, lc.meta ve gerçek tablosu
+    (kimlik + simülasyon gerçeği) footer'a JSON yazılır. lc.meta yalnızca
+    LC_META_KEYS içerebilir. Dosya önce .tmp olarak yazılır, kapanışta yerine taşınır."""
 
     def __init__(self, path: Path, row_group_size: int | None = None):
         self.path = Path(path)
@@ -471,10 +535,16 @@ class _CacheWriter:
         self.lens: list[int] = []
         self.metas: list[dict] = []
         self.labels: list[dict] = []
+        self.truth: dict[str, dict] = {}
 
-    def add(self, lcs: list[MLLightCurve], labels: list[MLLabel]) -> None:
+    def add(self, lcs: list[MLLightCurve], labels: list[MLLabel],
+            truth: dict[str, dict] | None = None) -> None:
         if not lcs:
             return
+        for lc in lcs:
+            extra_keys = set(lc.meta) - LC_META_KEYS
+            if extra_keys:
+                raise ValueError(f"lc.meta yalnızca köken bilgisi taşıyabilir, fazla anahtar: {sorted(extra_keys)}")
         lens = [len(lc.t) for lc in lcs]
         table = pa.table({
             "event_id": pa.array(np.repeat([lc.event_id for lc in lcs], lens).astype(object), pa.string()),
@@ -488,6 +558,10 @@ class _CacheWriter:
         self.lens += lens
         self.metas += [lc.meta for lc in lcs]
         self.labels += [_label_to_dict(lb) for lb in labels]
+        if truth:
+            for lc in lcs:
+                if lc.event_id in truth:
+                    self.truth[lc.event_id] = truth[lc.event_id]
 
     def close(self, extra: dict | None = None) -> None:
         kv = {
@@ -496,6 +570,7 @@ class _CacheWriter:
             "astrai.lengths": json.dumps(self.lens),
             "astrai.lc_meta": json.dumps(self.metas),
             "astrai.labels": json.dumps(self.labels),
+            "astrai.truth": json.dumps(self.truth),
         }
         for k, v in (extra or {}).items():
             kv[f"astrai.{k}"] = json.dumps(v)
@@ -511,9 +586,10 @@ class _CacheWriter:
 
 
 def _save_cache(path: Path, lcs: list[MLLightCurve], labels: list[MLLabel],
-                extra: dict | None = None, row_group_size: int | None = None) -> None:
+                extra: dict | None = None, row_group_size: int | None = None,
+                truth: dict[str, dict] | None = None) -> None:
     w = _CacheWriter(path, row_group_size=row_group_size)
-    w.add(lcs, labels)
+    w.add(lcs, labels, truth)
     w.close(extra)
 
 
@@ -526,6 +602,19 @@ def cache_info(path: Path) -> dict:
         if k.startswith("astrai."):
             out[k[len("astrai."):]] = v.decode() if k == "astrai.format" else json.loads(v)
     return out
+
+
+def load_truth(cache_path: Path) -> dict[str, dict]:
+    """Önbellekteki olayların gerçek tablosu: opak event_id → {name, ...}.
+
+    ML için: name, rgespit_event_id, sim_label, is_out_of_season,
+    obsgroup0_chi2, final_weight, source_is_binary. FP için: name, vartype.
+    Yalnızca değerlendirme ve analiz içindir. Fit ya da öznitelik koduna verilmez.
+    """
+    info = cache_info(cache_path)
+    if info.get("format") != CACHE_FORMAT:
+        raise ValueError(f"Önbellek biçimi desteklenmiyor: {cache_path}")
+    return info.get("truth", {})
 
 
 def _cache_ok(path: Path) -> bool:
@@ -623,6 +712,8 @@ def _build_subset(out_path: Path, n_per_class: int, seed: int, cache_dir: Path,
     epoch_path = hf_hub_download(repo_id, EPOCH_FILE, repo_type="dataset", revision=revision, local_dir=raw)
     meta = pq.read_table(meta_path, columns=META_COLUMNS).to_pandas()
     pool = select_events(meta, 10**12, 0)  # izin listesindeki tüm adaylar
+    excluded = dict(pool.attrs.get("excluded", {}))
+    log.info("İzin listesi dışında kalanlar: %s", excluded)
     del meta
 
     fs = HfFileSystem()
@@ -650,9 +741,10 @@ def _build_subset(out_path: Path, n_per_class: int, seed: int, cache_dir: Path,
     def on_events(tbl: pa.Table, done):
         obs = tbl.to_pandas()
         obs[ec["time"]] = bjd[obs[COLUMN_MAP["obs"]["epoch_key"]].to_numpy()]
-        lcs, labels = to_internal(obs, sel_by_id.loc[done].reset_index(drop=True))
+        sub = sel_by_id.loc[done].reset_index(drop=True)
+        lcs, labels = to_internal(obs, sub)
         written[0] += len(lcs)
-        writer.add(lcs, labels)
+        writer.add(lcs, labels, ml_truth(sub))
 
     t_fetch = time.time()
     try:
@@ -660,7 +752,7 @@ def _build_subset(out_path: Path, n_per_class: int, seed: int, cache_dir: Path,
         if written[0] != len(sel):
             raise RuntimeError(f"Gözlemi okunamayan olay var: {written[0]}/{len(sel)}")
         writer.close({"sampling": "cluster_row_groups", "seed": seed, "n_per_class": n_per_class,
-                      "revision": revision, "sampled_row_groups": sampled,
+                      "revision": revision, "excluded": excluded, "sampled_row_groups": sampled,
                       "fetched_row_groups": sorted(int(r) for r in wanted)})
     except BaseException:
         writer.abort()
@@ -669,6 +761,7 @@ def _build_subset(out_path: Path, n_per_class: int, seed: int, cache_dir: Path,
     LAST_FETCH_STATS.update({
         "kind": "subset", "n_events": written[0],
         "class_counts": {k.value: int(v) for k, v in sel["cls"].value_counts().items()},
+        "excluded": excluded,
         "n_row_groups": len(wanted), "planned_bytes": planned, "obs_bytes": int(obs_bytes),
         "footer_bytes": int(footer_bytes), "fetch_seconds": time.time() - t_fetch,
         "meta_bytes": os.path.getsize(meta_path) + os.path.getsize(epoch_path),
@@ -685,10 +778,7 @@ def _build_false_positives(out_path: Path, n: int, seed: int, cache_dir: Path,
     raw = cache_dir / "raw" / f"fp_{revision[:8]}"
     meta_path = hf_hub_download(repo_id, FP_META_FILE, repo_type="dataset", revision=revision, local_dir=raw)
     meta = pq.read_table(meta_path).to_pandas()
-    pool = meta[meta[cm["label"]].isin(list(FP_FILES))].sort_values(cm["event_id"])
-    k = min(int(n), len(pool))
-    pick = np.sort(np.random.default_rng(seed).choice(len(pool), size=k, replace=False))
-    sel = pool.iloc[pick].reset_index(drop=True)
+    sel = select_false_positives(meta, n, seed)
     sel_by_name = sel.set_index(cm["event_id"], drop=False)
 
     fs = HfFileSystem()
@@ -697,9 +787,10 @@ def _build_false_positives(out_path: Path, n: int, seed: int, cache_dir: Path,
     written = [0]
 
     def on_events(tbl: pa.Table, done):
-        lcs, labels = fp_to_internal(tbl.to_pandas(), sel_by_name.loc[done].reset_index(drop=True))
+        sub = sel_by_name.loc[done].reset_index(drop=True)
+        lcs, labels = fp_to_internal(tbl.to_pandas(), sub)
         written[0] += len(lcs)
-        writer.add(lcs, labels)
+        writer.add(lcs, labels, fp_truth(sub))
 
     obs_bytes = footer_bytes = n_rg = planned = 0
     fetched: dict[str, list[int]] = {}

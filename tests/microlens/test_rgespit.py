@@ -1,4 +1,6 @@
 """RGES-PIT adaptörü testleri. Kolon adları docs/microlens-data-schema.md'den."""
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pyarrow as pa
@@ -9,6 +11,7 @@ from astrai.microlens.data import rgespit as R
 from astrai.microlens.schema import MLClass
 
 IDS = [3000, 306455, 342102]
+NAMES = ["RMDC26_003000", "RMDC26_306455", "RMDC26_342102"]
 
 
 def _meta(labels=("RMDC26_1S1L_ML", "RMDC26_1S2L_ML", "RMDC26_2S2L_ML")):
@@ -46,7 +49,7 @@ def _obs():
 
 def test_to_internal_roundtrip():
     lcs, labels = R.to_internal(_obs(), _meta())
-    assert [lc.event_id for lc in lcs] == ["RMDC26_003000", "RMDC26_306455", "RMDC26_342102"]
+    assert [lc.event_id for lc in lcs] == [R.event_id_for(n) for n in NAMES]
     assert [lb.event_id for lb in labels] == [lc.event_id for lc in lcs]
     assert [lb.cls for lb in labels] == [
         MLClass.SINGLE_LENS, MLClass.PLANETARY_ANOMALY, MLClass.PLANETARY_ANOMALY]
@@ -59,8 +62,13 @@ def test_to_internal_roundtrip():
         assert list(lc.band) == ["F087", "F146", "F146", "F213"]
     assert lcs[0].meta["n_dropped_saturated"] == 1
     assert lcs[0].meta["n_dropped_nonpositive"] == 1
-    assert lcs[1].meta["sim"]["is_out_of_season"] is True
-    assert lcs[1].meta["sim"]["obsgroup0_chi2"] == 500.0
+    assert all(set(lc.meta) <= R.LC_META_KEYS for lc in lcs)
+    truth = R.ml_truth(_meta())
+    assert truth[lcs[1].event_id]["name"] == "RMDC26_306455"
+    assert truth[lcs[1].event_id]["rgespit_event_id"] == 306455
+    assert truth[lcs[1].event_id]["is_out_of_season"] is True
+    assert truth[lcs[1].event_id]["obsgroup0_chi2"] == 500.0
+    assert truth[lcs[2].event_id]["sim_label"] == "RMDC26_2S2L_ML"
     single, planet = labels[0], labels[1]
     assert single.t0 == pytest.approx(11500.5)
     assert single.q is None and single.s is None
@@ -100,7 +108,10 @@ def test_fp_to_internal():
     meta = pd.DataFrame({"name": ["OGLE-BLG-CEP-019", "FL_0_1_2_WFmag_16"],
                          "filename": ["a.fits", "b.fits"], "vartype": ["cep", "fl"]})
     lcs, labels = R.fp_to_internal(obs, meta)
-    assert [lc.event_id for lc in lcs] == ["OGLE-BLG-CEP-019", "FL_0_1_2_WFmag_16"]
+    assert [lc.event_id for lc in lcs] == [R.event_id_for("OGLE-BLG-CEP-019"),
+                                           R.event_id_for("FL_0_1_2_WFmag_16")]
+    assert all(lc.meta == {} for lc in lcs)
+    assert R.fp_truth(meta)[lcs[1].event_id] == {"name": "FL_0_1_2_WFmag_16", "vartype": "fl"}
     assert all(lb.cls == MLClass.VARIABLE_OR_ARTIFACT for lb in labels)
     assert labels[1].source == "rgespit-fp:fl"
     assert labels[0].t0 is None and labels[0].tE is None
@@ -125,9 +136,6 @@ def _select_meta():
                 Source_Is_Binary=(float(i % 2) if label == "RMDC26_2S2L_ML" else np.nan),
                 is_out_of_season=bool(i % 4 == 0)))
             eid += 1
-    rows.append(dict(name="RMDC26_999999", event_id=999999, sim_label="RMDC26_XYZ",
-                     Planet_q=np.nan, ObsGroup_0_chi2=1e4, Source_Is_Binary=np.nan,
-                     is_out_of_season=False))
     meta = pd.DataFrame(rows)
     meta.loc[meta.index[45], "Planet_q"] = np.nan  # 1S2L, q eksik
     return meta
@@ -146,11 +154,30 @@ def test_select_events_allow_list_and_seed():
     assert (s2["Source_Is_Binary"] == 0).all()
     singles = pool[pool["cls"] == MLClass.SINGLE_LENS]
     assert len(singles) == 40  # 1S1L'de chi2 ve sezon filtresi yok
-    assert 999999 not in set(pool["event_id"])
+    assert pool.attrs["excluded"]["two_lens_nan_q"] == 1
+    assert pool.attrs["excluded"]["two_lens_chi2_le_min"] == 20
+    assert pool.attrs["excluded"]["binary_source"] == 10
     again = R.select_events(meta, n_per_class=5, seed=7)
     assert list(again["event_id"]) == list(sel["event_id"])
     other = R.select_events(meta, n_per_class=5, seed=8)
     assert list(other["event_id"]) != list(sel["event_id"])
+
+
+def test_select_events_unknown_label_raises_before_filtering():
+    meta = _select_meta()
+    extra = meta.iloc[[0]].assign(name="RMDC26_999999", event_id=999999,
+                                  sim_label="RMDC26_XYZ", ObsGroup_0_chi2=1.0)
+    with pytest.raises(ValueError, match="Bilinmeyen etiket: 'RMDC26_XYZ'"):
+        R.select_events(pd.concat([meta, extra], ignore_index=True), n_per_class=5, seed=0)
+
+
+def test_select_false_positives_unknown_vartype_raises():
+    meta = pd.DataFrame({"name": ["A", "B", "C"], "filename": ["a", "b", "c"],
+                         "vartype": ["cep", "fl", "nova"]})
+    with pytest.raises(ValueError, match="Bilinmeyen etiket: 'nova'"):
+        R.select_false_positives(meta, n=2, seed=0)
+    sel = R.select_false_positives(meta.iloc[:2], n=5, seed=0)
+    assert sorted(sel["name"]) == ["A", "B"]
 
 
 def test_locate_row_groups():
@@ -257,6 +284,46 @@ def test_cluster_select_skips_boundary_events():
     assert set(wanted) <= set(sampled["single_lens"])
 
 
+FORBIDDEN_META = {"sim", "sim_label", "vartype", "name", "rgespit_event_id",
+                  "is_out_of_season", "obsgroup0_chi2", "final_weight", "source_is_binary"}
+
+
+def test_cached_lc_meta_has_no_truth_and_truth_sidecar(tmp_path):
+    lcs, labels = R.to_internal(_obs(), _meta())
+    path = tmp_path / "c.parquet"
+    R._save_cache(path, lcs, labels, truth=R.ml_truth(_meta()))
+    for lc, lb in R.iter_cached(path):
+        assert set(lc.meta) <= R.LC_META_KEYS
+        assert not (set(lc.meta) & FORBIDDEN_META)
+        assert lc.event_id.startswith("ev-") and "RMDC26" not in lc.event_id
+    truth = R.load_truth(path)
+    assert sorted(t["name"] for t in truth.values()) == NAMES
+    assert set(truth) == {lc.event_id for lc in lcs}
+
+
+def test_cache_writer_rejects_truth_on_lc_meta(tmp_path):
+    lcs, labels = R.to_internal(_obs(), _meta())
+    lcs[0].meta["sim_label"] = "RMDC26_1S1L_ML"
+    with pytest.raises(ValueError, match="lc.meta"):
+        R._save_cache(tmp_path / "c.parquet", lcs, labels)
+
+
+_REAL_CACHES = sorted(Path("data/microlens/cache").glob("*.parquet"))
+
+
+@pytest.mark.skipif(not _REAL_CACHES, reason="yerel RGES-PIT önbelleği yok")
+@pytest.mark.parametrize("path", _REAL_CACHES, ids=lambda p: p.name)
+def test_real_cache_lc_meta_has_no_truth(path):
+    info = R.cache_info(path)
+    if info.get("format") != R.CACHE_FORMAT:
+        pytest.skip("eski biçim (bir sonraki çağrıda yeniden kurulur)")
+    assert len(info["lc_meta"]) == len(info["event_ids"]) == len(info["labels"])
+    for m in info["lc_meta"]:
+        assert set(m) <= R.LC_META_KEYS
+    assert all(e.startswith("ev-") for e in info["event_ids"])
+    assert set(info["truth"]) == set(info["event_ids"])
+
+
 def _no_network(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("ağ çağrısı yapılmamalıydı")
@@ -310,6 +377,11 @@ def test_load_subset_small(tmp_path, monkeypatch):
     assert R.LAST_FETCH_STATS["obs_bytes"] > 0
     info = R.cache_info(R.subset_cache_path(tmp_path, R.REVISION, 5, 0))
     assert info["sampling"] == "cluster_row_groups" and info["sampled_row_groups"]
+    assert info["excluded"]["two_lens_nan_q"] == 0
+    assert all(set(lc.meta) <= R.LC_META_KEYS for lc in lcs)
+    truth = R.load_truth(R.subset_cache_path(tmp_path, R.REVISION, 5, 0))
+    assert set(truth) == {lc.event_id for lc in lcs}
+    assert all(t["name"].startswith("RMDC26_") for t in truth.values())
 
     fp_lcs, fp_labels = R.load_false_positives(n=5, seed=0, cache_dir=tmp_path)
     assert len(fp_labels) == 5

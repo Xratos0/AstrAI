@@ -71,19 +71,19 @@ F213 1,499 nokta.
 
 | Kolon | Tip | Anlam | İç şemadaki yeri |
 | :--- | :--- | :--- | :--- |
-| `name` | string | `RMDC26_XXXXXX` | `MLLightCurve.event_id`, `MLLabel.event_id` |
-| `event_id` | int64 | obs ile birleştirme anahtarı | birleştirme |
-| `sim_label` | string | simülasyon kategorisi (etiket) | `MLLabel.cls` (aşağıdaki eşleme) |
+| `name` | string | `RMDC26_XXXXXX` | gerçek tablosu `name`. `event_id` bundan türetilen opak kimlik (`event_id_for`) |
+| `event_id` | int64 | obs ile birleştirme anahtarı | birleştirme, gerçek tablosu `rgespit_event_id` |
+| `sim_label` | string | simülasyon kategorisi (etiket) | `MLLabel.cls` (aşağıdaki eşleme), gerçek tablosu `sim_label` |
 | `t0lens1` | double | birincil merceğin en yakın geçiş zamanı, tam JD (BJD) | `MLLabel.t0` (− 2450000) |
 | `u0lens1` | double | etki parametresi, θE biriminde | `MLLabel.u0` |
 | `tE_helio` | double | Einstein süresi, gün, barimerkezli çerçeve | `MLLabel.tE` |
 | `rho` | double | kaynak yarıçapı / θE | `MLLabel.rho` |
 | `Planet_q` | double | gezegen/yıldız kütle oranı (tek mercekte NaN) | `MLLabel.q` |
 | `Planet_s` | double | izdüşüm ayrımı, θE biriminde (tek mercekte NaN) | `MLLabel.s` |
-| `ObsGroup_0_chi2` | double | iki mercekte χ²(PSPL fit) − χ²(gerçek); tek mercekte χ²(düz) − χ²(gerçek) | `lc.meta["sim"]["obsgroup0_chi2"]` ve seçim filtresi |
-| `is_out_of_season` | bool | t0lens1 sezon boşluğunda mı | `lc.meta["sim"]["is_out_of_season"]` |
+| `ObsGroup_0_chi2` | double | iki mercekte χ²(PSPL fit) − χ²(gerçek); tek mercekte χ²(düz) − χ²(gerçek) | gerçek tablosu `obsgroup0_chi2` ve seçim filtresi |
+| `is_out_of_season` | bool | t0lens1 sezon boşluğunda mı | gerçek tablosu `is_out_of_season` |
 | `Source_Is_Binary` | double | 2S2L'de 0/1/2 (1S1L ve 1S2L'de NaN) | seçim filtresi |
-| `final_weight` | double | popülasyon ağırlığı | `lc.meta["sim"]["final_weight"]` |
+| `final_weight` | double | popülasyon ağırlığı | gerçek tablosu `final_weight` |
 
 Diğer kolonlar (README ile aynı adlar): `SubRun`, `Field`, `EventID`,
 `tE_ref`, `alpha`, `piE`, `piEE`, `piEN`, `piEll`, `piErp`, `rE`, `thetaE`,
@@ -94,8 +94,27 @@ fiziksel parametreler), `Source_q`, `Source_combined_logP`,
 `Source_total_mass`, `Planet_mass`, `Planet_period`, `Planet_semimajoraxis`,
 `Planet_orbphase`, `Planet_inclination`, `extinction_F087/F146/F213`.
 
-`lc.meta["sim"]` simülasyon gerçeğidir. Yalnızca değerlendirme ve alt küme
-analizi içindir, öznitelik ya da fit girdisi olarak kullanılmaz.
+### Kimlik, `lc.meta` ve gerçek tablosu
+
+Sınıfı ele veren hiçbir bilgi `MLLightCurve` üzerinde taşınmaz:
+
+- **`event_id` opaktır.** `event_id_for(name) = "ev-" + sha1(name)[:16]`
+  kullanılır, ML ve FP için aynı önek. Ham adlar sınıfı ele verirdi: ML
+  kimlik aralıkları simülasyona göre ayrıdır, FP adları değişen türünü içerir.
+  `MLLabel.event_id` de aynı opak kimliktir.
+- **`lc.meta` yalnızca `LC_META_KEYS` içerir:** ML'de `n_dropped_saturated`
+  ve `n_dropped_nonpositive`, FP'de boş. Önbellek yazıcısı fazladan anahtarı
+  `ValueError` ile reddeder.
+- **Simülasyon gerçeği ve kimlik ayrı bir tabloda tutulur:** önbellek
+  footer'ında `astrai.truth`, okumak için `load_truth(cache_path) ->
+  dict[event_id, dict]`.
+  - ML: `name`, `rgespit_event_id`, `sim_label`, `is_out_of_season`,
+    `obsgroup0_chi2`, `final_weight`, `source_is_binary`.
+  - FP: `name`, `vartype`.
+- Gerçek tablosu yalnızca değerlendirme ve alt küme analizi içindir. Fit ya da
+  öznitelik koduna verilmez. `is_out_of_season` gerçek `t0lens1`'den
+  hesaplandığı için bu ayrım zorunludur. Gerçek t0 modele ve fite girmez
+  (Global Constraint).
 
 Olay kimlikleri ardışıktır (adım çoğunlukla 1). Alan (`Field`, 129 değer)
 ve alt koşu (`SubRun`) kimlik boyunca karışıktır, komşu kimlikler aynı alandan
@@ -168,16 +187,23 @@ Gerekçe:
 
 ## `load_subset` seçim izin listesi
 
-`load_subset` metadata'dan seçim yaparken yalnızca şu olayları aday sayar
-(`select_events`). Kurallar sırayla uygulanır, sayılar bir önceki kuraldan
-sonra ek olarak dışarıda kalanlardır.
+`select_events` önce etiket kümesini denetler. Metadata'da `LABEL_MAP`'te
+olmayan tek bir `sim_label` bile varsa, hiçbir süzme yapılmadan
+`ValueError("Bilinmeyen etiket: ...")` fırlatır. Bu, veri sürümünün değiştiği
+anlamına gelir (Review Focus 5). Bilinmeyen sınıf sessizce düşürülmez.
+FalsePositives tarafında `select_false_positives` bilinmeyen `vartype` için
+aynısını yapar.
+
+Ardından yalnızca fizik kuralları uygulanır. Kurallar sırayla uygulanır,
+sayılar bir önceki kuraldan sonra ek olarak dışarıda kalanlardır. Sayılar
+`select_events(...).attrs["excluded"]` içinde döner ve önbellek footer'ına
+`astrai.excluded` olarak yazılır.
 
 | Kural | Ek olarak dışarıda kalan (bu revizyon) | Neden |
 | :--- | ---: | :--- |
-| `sim_label` `LABEL_MAP`'te olmalı | 0 | bilinmeyen sınıf seçime girmez |
-| İki mercekte `Planet_q` sonlu olmalı | 0 | q'suz olay sınıflanamaz |
-| İki mercekte `ObsGroup_0_chi2 > 160` | 8,195 (1S2L) + 8,995 (2S2L) = 17,190 | README'ye göre 160 altında ışık eğrisinde anomali görünmez. Bunları `PLANETARY_ANOMALY` saymak etiket gürültüsü olur |
-| 2S2L'de `Source_Is_Binary == 0` | 11,338 (=1) + 9,084 (=2) = 20,422 | ikili kaynakta χ² farkı gezegenden değil kaynaktan gelebilir. Etiket saflığı için dışarıda |
+| İki mercekte `Planet_q` sonlu olmalı (`two_lens_nan_q`) | 0 | q'suz olay sınıflanamaz. Sayılır ve kaydedilir |
+| İki mercekte `ObsGroup_0_chi2 > 160` (`two_lens_chi2_le_min`) | 8,195 (1S2L) + 8,995 (2S2L) = 17,190 | README'ye göre 160 altında ışık eğrisinde anomali görünmez. Bunları `PLANETARY_ANOMALY` saymak etiket gürültüsü olur |
+| 2S2L'de `Source_Is_Binary == 0` (`binary_source`) | 11,338 (=1) + 9,084 (=2) = 20,422 | ikili kaynakta χ² farkı gezegenden değil kaynaktan gelebilir. Etiket saflığı için dışarıda |
 
 Kalan adaylar: `SINGLE_LENS` 299,466, `PLANETARY_ANOMALY` 27,452 (1S2L) +
 13,469 (2S2L) = 40,921, `BINARY_STAR` 0.
@@ -224,8 +250,14 @@ Orada row group başına çoğunlukla tek nesne vardır, kümelemenin kazancı y
   `fp_<rev8>_<n>_<seed>.parquet`.
 - Kolonlar: `event_id` (string), `t` (float64), `mag` ve `mag_err`
   (**float32**), `band` (string). zstd sıkıştırma.
-- Footer'da (`astrai.format = "2"`) olay sırası, uzunluklar, `lc.meta` ve
-  etiketler JSON olarak durur. Eski biçimli dosya bulunursa yeniden kurulur.
+- Footer'da (`astrai.format = "3"`) JSON olarak şunlar durur: opak olay
+  kimlikleri, uzunluklar, `lc.meta` (yalnızca köken bilgisi), etiketler ve
+  gerçek tablosu (`astrai.truth`). Eski biçimli dosya bulunursa yeniden kurulur.
+- Biçim 2'den 3'e (2026-12-13) mevcut iki önbellek yerelde, indirme yapılmadan
+  dönüştürüldü:
+  - Satırlar aynen kopyalandı, yalnızca `event_id` kolonu opak kimliğe çevrildi.
+  - Gerçek bilgisi `lc.meta`'dan gerçek tablosuna taşındı.
+  - `astrai.migrated_from_format = "2"` eklendi.
 - float32 kadir hassasiyeti ~1e-6 mag'dır, fotometrik hatanın çok altındadır.
   Zaman float64 kalır.
 - Önbellek kurulurken row group'lar 16'lık partilerle okunur. Tamamlanan olaylar
@@ -279,7 +311,7 @@ Eğri dosyalarının kolonları (hepsinde aynı):
 
 | Kolon | Tip | Birim | İç şema |
 | :--- | :--- | :--- | :--- |
-| `name` | string | nesne adı, meta ile anahtar | `event_id` |
+| `name` | string | nesne adı, meta ile anahtar | gerçek tablosu `name`, `event_id = event_id_for(name)` |
 | `JD` | double | Julian Date, tam JD (2461631.5 – 2462613.5). Zaman standardı belirtilmemiş | `t = JD − 2450000` |
 | `mag` | double | kadir (fotometrik sistem belirtilmemiş) | `mag` |
 | `mag_error` | double | kadir | `mag_err` |
