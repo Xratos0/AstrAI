@@ -17,42 +17,10 @@ import pandas as pd  # noqa: E402
 import transit_analyzer  # noqa: E402
 import vetting  # noqa: E402
 from benchmark import metrics  # noqa: E402
+from benchmark.rows import row_to_inputs  # noqa: E402
 
 DATA = ROOT / "benchmark" / "rapor" / "data"
 GOLDEN = ROOT / "tests" / "golden"
-
-_STATUS_FROM_VERDICT = {
-    "UNTESTED": "TEST EDİLEMEDİ (golden)",
-    "EB": "ŞÜPHELİ (golden)",
-    "HALF_PERIOD": "ŞÜPHELİ (golden)",
-    "SECONDARY": "ŞÜPHELİ (golden)",
-    "OK": "TEMİZ (golden)",
-}
-
-
-def row_to_inputs(row: dict) -> tuple[dict, dict | None]:
-    """Benchmark satırını decide()/vetting_checks() girdisine çevirir."""
-    transit = {
-        "detected": row.get("detected"),
-        "period_days": row.get("period_days"),
-        "snr": row.get("snr"),
-        "a_rs": row.get("a_rs"),
-        "mission": "Kepler",
-        "odd_even_verdict": row.get("odd_even_verdict"),
-        "secondary_verdict": row.get("secondary_verdict"),
-        "centroid_status": row.get("centroid_status"),
-        "centroid_method": row.get("centroid_method"),
-        "centroid_offset_arcsec": row.get("centroid_offset_arcsec"),
-    }
-    for verdict_key, status_key in (("odd_even_verdict", "odd_even_status"),
-                                    ("secondary_verdict", "secondary_status")):
-        status = _STATUS_FROM_VERDICT.get(row.get(verdict_key))
-        if status is not None:
-            transit[status_key] = status
-    ml = None
-    if row.get("detected"):
-        ml = {"planet_prob": row.get("ml_prob_physical"), "estimated_radius_earth": row.get("rp_earth")}
-    return transit, ml
 
 
 def _known_for(row: dict, idx: int):
