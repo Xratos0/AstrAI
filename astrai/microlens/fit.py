@@ -12,8 +12,9 @@ U0_BOUNDS = (1e-4, 3.0)
 TE_BOUNDS = (0.05, 500.0)  # gün
 # Başlangıç kuralları (spec bunları sabitlemez; C5 düzeltme turu 1):
 # t0 adayları = medyan kutularının en parlakları (< MIN_BIN_PTS noktalı kutu yok sayılır,
-# tek aykırı nokta kazanamaz); her aday için u0 × tE ızgarasında kaba χ²; en iyi N_FULL
-# aday tam Nelder-Mead ile optimize edilir, en iyisi bir kez daha yeniden başlatılır.
+# tek aykırı nokta kazanamaz) + her zaman tek en parlak noktanın zamanı (seyrek örneklemede
+# kısa olay); her aday için u0 × tE ızgarasında kaba χ²; en iyi N_FULL aday tam
+# Nelder-Mead ile optimize edilir, en iyisi bir kez daha yeniden başlatılır.
 BIN_WIDTHS = (0.1, 1.0)  # gün: kısa olaylar için dar, zayıf uzun olaylar için geniş kutu
 MIN_BIN_PTS = 3
 N_CAND_PER_WIDTH = 3
@@ -124,6 +125,12 @@ def _t0_candidates(t: np.ndarray, mag: np.ndarray) -> list[float]:
                 taken += 1
     if not cands:  # seyrek eğri: geçerli kutu yok → en parlak noktalar
         cands.append(float(np.median(t[np.argsort(mag, kind="stable")[:N_BRIGHT]])))
+    # Her zaman ek aday: tek en parlak noktanın zamanı (Review Focus 4: seyrek örneklemede
+    # kısa olayın zirvesi tek noktadır, kutu medyanı onu siler). Aykırı mı olay mı,
+    # u0 × tE ızgarasının χ²'si karar verir.
+    t_peak = float(t[np.argmin(mag)])
+    if t_peak not in cands:
+        cands.append(t_peak)
     return cands
 
 

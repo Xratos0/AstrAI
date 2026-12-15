@@ -1,6 +1,7 @@
 import inspect
 
 import numpy as np
+import pytest
 
 from astrai.microlens.fit import PSPLFit, fit_pspl
 from astrai.microlens.schema import MLLightCurve
@@ -170,3 +171,16 @@ def test_negative_blend_clamped_to_zero():
     ac = a - abar
     fs_free = float((w * ac) @ (flux - fmean)) / float((w * ac) @ ac)
     assert fmean - fs_free * abar < 0
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_short_event_sparse_sampling_uses_peak_point(seed):
+    # Review Focus 4: 12 saatlik kadans, tE = 0,2 gün → zirvede tek parlak nokta; 3 noktalık
+    # kutu yok. Fit t0 için en parlak noktayı aday almalı (yoksa olay hiç bulunmuyordu).
+    lc = make_pspl(tE=0.2, u0=0.5, cadence_min=720.0, season_days=300.0, t0=36.1, seed=seed)
+    f = fit_pspl(lc)
+    assert f.converged
+    assert abs(f.t0 - 36.1) < 0.5
+    flat = fit_pspl(make_flat(cadence_min=720.0, season_days=300.0, seed=seed))
+    assert flat.delta_chi2 < 50
+    assert f.delta_chi2 > 500
