@@ -10,9 +10,19 @@ from astrai.microlens.schema import MLLightCurve
 
 U0_BOUNDS = (1e-4, 3.0)
 TE_BOUNDS = (0.05, 500.0)  # gün
-U0_START = 0.3
-TE_START = 10.0  # gün
-N_BRIGHT = 5
+# Başlangıç kuralları (spec bunları sabitlemez; C5 düzeltme turu 1):
+# t0 adayları = medyan kutularının en parlakları (< MIN_BIN_PTS noktalı kutu yok sayılır,
+# tek aykırı nokta kazanamaz); her aday için u0 × tE ızgarasında kaba χ²; en iyi N_FULL
+# aday tam Nelder-Mead ile optimize edilir, en iyisi bir kez daha yeniden başlatılır.
+BIN_WIDTHS = (0.1, 1.0)  # gün: kısa olaylar için dar, zayıf uzun olaylar için geniş kutu
+MIN_BIN_PTS = 3
+N_CAND_PER_WIDTH = 3
+T0_SEP_DAYS = 5.0  # adaylar arası en küçük ayrım
+U0_GRID = (0.01, 0.05, 0.15, 0.4, 1.0)
+TE_GRID = (0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0)  # gün
+N_FULL = 3
+N_BRIGHT = 5  # yedek: hiç geçerli kutu yoksa en parlak 5 noktanın medyan zamanı
+BOUND_TOL = 1e-3  # log10 cinsinden; u0/tE bu kadar yakınsa "sınırda"
 N_PARAMS = 5  # t0, u0, tE, fs, fb
 MAG_ZP = 22.0  # MulensModel'in akı sıfır noktası; fs/fb aynı birimde
 LOG_STEP = 0.3  # log10 u0 / log10 tE için başlangıç simpleks adımı
@@ -29,6 +39,7 @@ class PSPLFit:
     chi2_flat: float
     dof: int
     converged: bool
+    at_bound: bool = False  # son u0 ya da tE bir sınırda (BOUND_TOL içinde)
 
     @property
     def delta_chi2(self) -> float:
@@ -70,10 +81,44 @@ def fit_pspl(lc: MLLightCurve, band: str | None = None) -> PSPLFit:
         chi2_flat = float(w @ (flux - fmean) ** 2)  # sabit parlaklık (ağırlıklı ortalama)
         if n <= N_PARAMS or not np.isfinite(chi2_flat):
             return _failed(chi2_flat, n)
-        t0_start = float(np.median(t[np.argsort(mag, kind="stable")[:N_BRIGHT]]))
-        return _fit(t, flux, w, fmean, chi2_flat, t0_start)
+        return _fit(t, flux, w, fmean, chi2_flat, _t0_candidates(t, mag))
     except Exception:
         return _failed(chi2_flat, n)
+
+
+def _brightest_bins(t: np.ndarray, mag: np.ndarray, width: float) -> tuple[np.ndarray, np.ndarray]:
+    """width günlük kutuların (en az MIN_BIN_PTS nokta) ortalama zamanı ve medyan mag'ı,
+    parlaktan sönüğe sıralı. t artan sıralıdır (şema garantisi)."""
+    idx = np.floor((t - t[0]) / width).astype(np.int64)
+    order = np.lexsort((mag, idx))  # kutular bitişik kalır, kutu içinde mag artan
+    ms, ids = mag[order], idx[order]
+    starts = np.flatnonzero(np.r_[True, ids[1:] != ids[:-1]])
+    counts = np.diff(np.r_[starts, len(ids)])
+    tmean = np.add.reduceat(t[order], starts) / counts
+    ok = counts >= MIN_BIN_PTS
+    starts, counts, tmean = starts[ok], counts[ok], tmean[ok]
+    if starts.size == 0:
+        return np.empty(0), np.empty(0)
+    med = 0.5 * (ms[starts + (counts - 1) // 2] + ms[starts + counts // 2])
+    rank = np.argsort(med, kind="stable")
+    return tmean[rank], med[rank]
+
+
+def _t0_candidates(t: np.ndarray, mag: np.ndarray) -> list[float]:
+    """Etiket ya da lc.meta kullanmadan t0 başlangıç adayları (birbirinden > T0_SEP_DAYS)."""
+    cands: list[float] = []
+    for width in BIN_WIDTHS:
+        times, _ = _brightest_bins(t, mag, width)
+        taken = 0
+        for tc in times:
+            if taken >= N_CAND_PER_WIDTH:
+                break
+            if all(abs(tc - c) > T0_SEP_DAYS for c in cands):
+                cands.append(float(tc))
+                taken += 1
+    if not cands:  # seyrek eğri: geçerli kutu yok → en parlak noktalar
+        cands.append(float(np.median(t[np.argsort(mag, kind="stable")[:N_BRIGHT]])))
+    return cands
 
 
 def _magnification(t, t0, u0, tE):
@@ -83,7 +128,7 @@ def _magnification(t, t0, u0, tE):
     return (u2 + 2.0) / np.sqrt(u2 * (u2 + 4.0))
 
 
-def _fit(t, flux, w, fmean, chi2_flat, t0_start) -> PSPLFit:
+def _fit(t, flux, w, fmean, chi2_flat, t0_cands: list[float]) -> PSPLFit:
     # Akı ağırlıklı ortalamaya göre merkezlenir: F' = F − F̄. Model fs·A + fb'in doğrusal
     # ağırlıklı en küçük kareler çözümü fs = Σw·Ac·F' / Σw·Ac², χ² = χ²_düz − fs·Σw·Ac·F'
     # (Ac = A − Ā). MulensModel Event.get_chi2 ile aynı χ² (testte karşılaştırılır).
@@ -118,15 +163,25 @@ def _fit(t, flux, w, fmean, chi2_flat, t0_start) -> PSPLFit:
         return minimize(chi2, x0, method="Nelder-Mead", bounds=bounds,
                         options=dict(initial_simplex=np.array(simplex)))
 
-    first = run(t0_start, U0_START, TE_START)
-    t0_1, u0_1, tE_1 = first.x[0], 10.0 ** first.x[1], 10.0 ** first.x[2]
-    best = first
-    for k in (-1.0, 0.0, 1.0):  # ±tE ızgarasında 3 t0 başlangıcı, en düşük χ² seçilir
-        r = run(t0_1 + k * tE_1, u0_1, tE_1)
-        if r.fun < best.fun:
+    # Kaba geçiş: her t0 adayı için u0 × tE ızgarasında χ²; adayın en iyi noktası saklanır.
+    starts = []
+    for tc in t0_cands:
+        grid = [(chi2(np.array([tc, np.log10(u), np.log10(te)])), tc, u, te)
+                for u in U0_GRID for te in TE_GRID]
+        starts.append(min(grid))
+    starts.sort()
+    best = None
+    for _, tc, u, te in starts[:N_FULL]:
+        r = run(tc, u, te)
+        if best is None or r.fun < best.fun:
             best = r
+    r = run(best.x[0], 10.0 ** best.x[1], 10.0 ** best.x[2])  # yeniden başlatma (cilalama)
+    if r.fun <= best.fun:
+        best = r
     x = best.x
     c, fs, fb = solve(x)
     ok = bool(best.success) and np.isfinite(c) and np.isfinite(fs) and np.isfinite(fb)
+    edge = np.minimum(np.abs(x[1:] - lo[1:]), np.abs(x[1:] - hi[1:]))
+    at_bound = bool(np.any(edge < BOUND_TOL))
     return PSPLFit(float(x[0]), float(10.0 ** x[1]), float(10.0 ** x[2]), float(fs),
-                   float(fb), float(c), chi2_flat, len(t) - N_PARAMS, ok)
+                   float(fb), float(c), chi2_flat, len(t) - N_PARAMS, ok, at_bound)

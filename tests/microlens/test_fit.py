@@ -4,7 +4,7 @@ import numpy as np
 
 from astrai.microlens.fit import PSPLFit, fit_pspl
 from astrai.microlens.schema import MLLightCurve
-from tests.microlens.synth_ml import make_flat, make_pspl
+from tests.microlens.synth_ml import add_outlier, make_flat, make_pspl
 
 
 def test_recovers_pspl():
@@ -14,6 +14,7 @@ def test_recovers_pspl():
     assert abs(f.u0 - 0.1) < 0.01
     assert abs(f.tE / 20.0 - 1.0) < 0.05
     assert f.delta_chi2 > 1000
+    assert not f.at_bound
 
 
 def test_flat_curve_small_delta():
@@ -96,3 +97,50 @@ def test_chi2_matches_mulensmodel():
     fs, fb = ev.get_flux_for_dataset(0)
     assert abs(float(np.ravel(fs)[0]) - f.fs) / abs(f.fs) < 1e-6
     assert abs(float(fb) - f.fb) <= 1e-6 * abs(f.fs) + 1e-9
+
+
+def test_at_bound_field_backward_compatible():
+    f = PSPLFit(36.0, 0.1, 20.0, 1.0, 0.0, 10.0, 20.0, 5, True)
+    assert f.at_bound is False
+
+
+def test_at_bound_flags_pinned_tE():
+    # Gerçek tE alt sınırın altında: fit tE = 0,05'e dayanır ve bayrak kalkar.
+    f = fit_pspl(make_pspl(tE=0.02, u0=0.05))
+    assert f.converged
+    assert f.tE == 0.05 or abs(np.log10(f.tE / 0.05)) < 1e-3
+    assert f.at_bound
+
+
+def test_single_outliers_do_not_capture_t0():
+    # Olaydan parlak, tek noktalık aykırılar (kozmik ışın): t0 başlangıcı onlara kaymamalı.
+    lc = make_pspl(u0=0.5, tE=5.0, season_days=72.0)
+    for tt in (5.0, 10.0, 15.0, 60.0, 65.0):
+        lc = add_outlier(lc, int(np.argmin(np.abs(lc.t - tt))), delta_mag=-2.0)
+    f = fit_pspl(lc)
+    assert f.converged
+    assert abs(f.t0 - 36.0) < 0.1
+    assert abs(f.tE / 5.0 - 1.0) < 0.1
+
+
+def test_weak_long_event_multi_season():
+    # İki sezon, olay ikinci sezonda, zayıf (u0 = 1) ve uzun (tE = 40).
+    a = make_pspl(t0=150.0, u0=1.0, tE=40.0, season_days=72.0, seed=1)
+    lc = make_pspl(t0=150.0 - 120.0, u0=1.0, tE=40.0, season_days=72.0, seed=2)
+    t = np.concatenate([a.t, lc.t + 120.0])
+    mag = np.concatenate([a.mag, lc.mag])
+    both = MLLightCurve("e", t, mag, np.concatenate([a.mag_err, lc.mag_err]),
+                        np.concatenate([a.band, lc.band]))
+    f = fit_pspl(both)
+    assert f.converged
+    assert abs(f.t0 - 150.0) < 2.0
+    assert abs(f.tE / 40.0 - 1.0) < 0.2
+
+
+def test_sparse_curve_uses_brightest_points_fallback():
+    # ~2 günde bir nokta: hiçbir kutuda 3 nokta yok → en parlak noktalar yedeği; hata yok.
+    lc = make_pspl(u0=0.1, tE=20.0, cadence_min=2880.0, season_days=200.0, t0=100.0)
+    f = fit_pspl(lc)
+    assert isinstance(f, PSPLFit)
+    assert f.converged
+    assert abs(f.t0 - 100.0) < 2.0
