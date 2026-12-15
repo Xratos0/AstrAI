@@ -180,8 +180,8 @@ def test_dimming_dip_blend_frac_above_one():
     assert _all_finite(d)
     assert abs(d["blend_frac"] - 1.2) < 1e-9
     # Referans gözlenen taban (pencere dışı medyan): pencere içi noktalar sönük, yalnızca
-    # gürültü 3σ'yı geçebilir (~1200 noktada beklenen ~1,6).
-    assert d["n_event_points"] <= 5
+    # gürültü 3σ'yı geçebilir (~1200 noktada beklenen ~1,6) ve fazlalık formülü onu düşer.
+    assert d["n_event_points"] <= 2
     assert d["peak_snr"] < 5  # en parlak noktalar tabanda: anlamlı parlama yok
 
 
@@ -196,7 +196,7 @@ def test_nonpositive_baseline_flux_guard():
     d = extract(dip, f)
     assert _all_finite(d)
     assert d["blend_frac"] == BLEND_FRAC_MAX
-    assert d["n_event_points"] <= 5
+    assert d["n_event_points"] <= 2
     assert d["peak_snr"] < 5
     # Fitin kendisi sönükleşmede de hata vermez ve sonlu öznitelik üretir.
     assert _all_finite(_feat(dip))
@@ -305,11 +305,30 @@ def test_collapsed_window_no_raise(t0, tE):
     assert d["chi2_dof"] == 2000.0 / (n - 5)  # kullanılamayan fit: χ²_düz/dof
 
 
-# Gözlenen taban: 3σ'lık tek yanlı gürültü kuyruğu P(z > 3) ≈ 0,00135. tE = 500'de pencere
-# tüm sezonu (8568 nokta) kapsar → saf gürültüden beklenen ≈ 11,6 ± 3,4 nokta. Eski fs + fb
-# tabanıyla her nokta (8567) sayılıyordu. "≤ 2" bu tanımla tüm-sezon penceresinde
-# erişilemez; sınır gürültü tabanına göre konur.
-NOISE_FLOOR_MAX = 25  # ≈ 0,3 % × 8568
+# Gözlenen taban + gürültü fazlalığı: tE = 500'de pencere tüm sezonu (8568 nokta) kapsar →
+# saf gürültüden beklenen 3σ sayısı ≈ 0,00135 × 8568 ≈ 11,6. n_event_points bunun üstündeki
+# fazlalıktır (max(0, round(N_3σ − 0,00135 · N_pencere))). Eski fs + fb tabanıyla 8567.
+
+
+def test_excess_count_formula():
+    from astrai.microlens.features import NOISE_TAIL_3SIGMA, _excess_count
+
+    assert NOISE_TAIL_3SIGMA == 0.00135
+    assert _excess_count(12, 8568) == 0  # 12 − 11,57 = 0,43 → 0
+    assert _excess_count(5, 8568) == 0  # negatif fazlalık → 0
+    assert _excess_count(20, 8568) == 8  # 20 − 11,57 = 8,43 → 8
+    assert _excess_count(3, 20) == 3  # dar pencere: düzeltme 0,027
+    assert _excess_count(0, 0) == 0
+
+
+def test_noise_only_wide_window_has_no_event_points():
+    # Saf gürültü, tE = 500 (tüm sezon) penceresi, kapıdan geçen elle kurulmuş fit.
+    lc = make_flat()
+    n = len(lc.t)
+    f0 = 10 ** (-0.4 * (20.0 - MAG_ZP))
+    f = PSPLFit(36.0, 1.0, 500.0, 0.01 * f0, f0, 1000.0, 1100.0, n - 5, True)
+    d = extract(lc, f)
+    assert d["n_event_points"] <= 2
 
 
 @pytest.mark.parametrize("seed, t_out", [(1, 0.5), (3, 71.5)])
@@ -320,7 +339,7 @@ def test_dimming_outlier_long_window_uses_observed_baseline(seed, t_out):
     assert f.delta_chi2 >= NO_EVENT_DCHI2 and f.tE >= 499.0  # ön koşul: kapıdan geçen fit
     d = extract(lc, f)
     assert _all_finite(d)
-    assert d["n_event_points"] <= NOISE_FLOOR_MAX  # önce 8567
+    assert d["n_event_points"] <= 2  # önce 8567; ham 3σ sayısı 5–8 < beklenen 11,6
     assert d["peak_snr"] < 5  # önce 51–59; saf gürültüde en parlak 3'ün ortalaması ≈ 3,7σ
 
 
@@ -334,6 +353,30 @@ def test_linear_trend_uses_observed_baseline(seed):
     assert _all_finite(d)
     assert d["n_event_points"] <= 50  # önce 6910–8568
     assert d["peak_snr"] < 6  # önce 7,9–27
+
+
+def test_short_weak_event_three_points_kept():
+    # Dar pencerede (~12 nokta) 3 parlak nokta: gürültü düzeltmesi 0,016 → sayı 3 kalır.
+    lc = make_flat()
+    i = int(np.argmin(np.abs(lc.t - 36.0)))
+    mag = lc.mag.copy()
+    mag[i - 1:i + 2] -= 0.06  # 3 ardışık nokta, her biri ~6σ parlak
+    spike = MLLightCurve("e", lc.t, mag, lc.mag_err, lc.band)
+    f0 = 10 ** (-0.4 * (20.0 - MAG_ZP))
+    f = PSPLFit(float(lc.t[i]), 1.0, 0.05, 0.1 * f0, f0, 8600.0, 8700.0, len(lc.t) - 5, True)
+    d = extract(spike, f)
+    assert 2 <= d["n_event_points"] <= 4
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_short_weak_event_fit_keeps_event_points(seed):
+    # Uçtan uca: kısa (tE = 0,07 g), zayıf (u0 = 1, zirvede %34 akı ≈ 3,7σ) olay; dar
+    # pencerede birkaç 3σ nokta. Fazlalık formülü bunları silmemeli.
+    lc = make_pspl(t0=36.0, u0=1.0, tE=0.07, noise_mag=0.1, seed=seed)
+    f = fit_pspl(lc)
+    assert f.delta_chi2 >= NO_EVENT_DCHI2 and abs(f.t0 - 36.0) < 0.05  # ön koşul
+    d = extract(lc, f)
+    assert d["n_event_points"] >= 2
 
 
 def test_hand_made_fit_values():

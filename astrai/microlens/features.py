@@ -32,6 +32,11 @@ EVENT_SIGMA = 3.0  # n_event_points: gözlenen referans tabandan > 3σ parlak
 # uzatılmış fs + fb tabanı kullanılmaz: tE = 500'e dayanmış ya da eğilim fitlerinde gözlenen
 # seviyenin çok altına düşüp her noktayı "olay noktası" sayıyordu.
 MIN_REF_PTS = 20
+# n_event_points = max(0, round(N_3σ − NOISE_TAIL_3SIGMA · N_pencere)): pencere içinde
+# referanstan > 3σ parlak nokta sayısının, tek yanlı Gauss 3σ kuyruğu beklentisini
+# (P(z > 3) ≈ 0,00135) aşan kısmı. Geniş pencerede (ör. tE = 500, 8,5k nokta) saf gürültü
+# ~12 nokta verir; fazlalık ~0 olur. Dar pencerede (kısa olay) düzeltme ihmal edilebilir.
+NOISE_TAIL_3SIGMA = 0.00135
 WINDOW_DAYS = 1.0  # max_window_chi2 kayan pencere
 # Daha az noktalı pencere sayılmaz: sezon/boşluk kenarındaki 3–9 noktalık pencerelerde tek
 # nokta orana hükmeder (temiz PSPL'de 1,4 yerine 2,6). 12,1 dk kadansta tam pencere ~119 nokta.
@@ -50,6 +55,10 @@ def extract(lc: MLLightCurve, fit: PSPLFit) -> dict[str, float]:
     chi2_dof her zaman hesaplanır: kullanılabilir fitte χ²/dof (Δχ² < 50 olsa da), aksi
     halde χ²_düz/dof (dof ≤ 0 ya da sonlu değilse 0). delta_chi2_per_dof öznitelik olarak
     kalır (Δχ²/dof), ama kapı değildir.
+
+    n_event_points = max(0, round(N_3σ − 0,00135 · N_pencere)); N_pencere [t0 − tE, t0 + tE]
+    içindeki bant noktaları, N_3σ bunlardan akısı gözlenen referans tabanı (pencere dışı
+    medyan; < 20 nokta varsa tüm bandın medyanı) kendi σ'sının 3 katından fazla aşanlar.
     """
     m = _band_mask(lc, None)  # fit_pspl'in varsayılan bandı
     t, mag, err = lc.t[m], lc.mag[m], lc.mag_err[m]
@@ -107,7 +116,8 @@ def _fit_features(t, mag, err, fit: PSPLFit, band) -> dict[str, float]:
     # fs + fb ≤ 0 fiziksel olmayan taban (yalnızca fs < 0'da olası)
     blend = min(max(fit.fb / base, 0.0), BLEND_FRAC_MAX) if base > 0.0 else BLEND_FRAC_MAX
     ref_flux, ref_mag = _reference(flux, mag, win)
-    n_event = np.count_nonzero(win & (flux - ref_flux > EVENT_SIGMA * sig))
+    n_event = _excess_count(np.count_nonzero(win & (flux - ref_flux > EVENT_SIGMA * sig)),
+                            np.count_nonzero(win))
 
     band_lc = MLLightCurve("", t, mag, err, band)
     return dict(
@@ -123,6 +133,12 @@ def _fit_features(t, mag, err, fit: PSPLFit, band) -> dict[str, float]:
         near_edge=float(near_season_edge(fit.t0, season_windows(t))),
         n_event_points=float(n_event),
     )
+
+
+def _excess_count(n_above: int, n_window: int) -> int:
+    """max(0, round(n_above − NOISE_TAIL_3SIGMA · n_window)): gürültü beklentisini aşan
+    3σ nokta sayısı (Python round, yarımda çifte yuvarlar)."""
+    return max(0, round(n_above - NOISE_TAIL_3SIGMA * n_window))
 
 
 def _reference(flux, mag, win) -> tuple[float, float]:
