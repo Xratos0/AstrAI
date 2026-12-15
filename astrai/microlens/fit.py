@@ -67,6 +67,12 @@ def fit_pspl(lc: MLLightCurve, band: str | None = None) -> PSPLFit:
     """Tek bantta PSPL fiti. Hata fırlatmaz; başarısızlıkta converged=False.
 
     Yalnızca lc.t / lc.mag / lc.mag_err / lc.band okunur; lc.meta (gerçek değerler) asla.
+
+    Akı modeli fs·A(u) + fb, fs/fb ağırlıklı doğrusal en küçük kareler. Bilinçli sapma:
+    MulensModel'in varsayılanı serbest harmanlamadır (fb < 0 olabilir); burada fb ≥ 0
+    kısıtı uygulanır. Serbest çözüm fb < 0 verirse fb = 0 alınır ve fs yeniden çözülür.
+    Sebep: serbest harmanlamada zayıf, büyük u0'lı olaylarda yalnızca u0·tE belirlenir,
+    u0 üst sınıra (3) kayar ve tE düşük çıkar; fb ≥ 0 bu yozlaşmayı fiziksel olarak keser.
     """
     chi2_flat, n = 0.0, 0
     try:
@@ -131,7 +137,11 @@ def _magnification(t, t0, u0, tE):
 def _fit(t, flux, w, fmean, chi2_flat, t0_cands: list[float]) -> PSPLFit:
     # Akı ağırlıklı ortalamaya göre merkezlenir: F' = F − F̄. Model fs·A + fb'in doğrusal
     # ağırlıklı en küçük kareler çözümü fs = Σw·Ac·F' / Σw·Ac², χ² = χ²_düz − fs·Σw·Ac·F'
-    # (Ac = A − Ā). MulensModel Event.get_chi2 ile aynı χ² (testte karşılaştırılır).
+    # (Ac = A − Ā). fb ≥ 0 iken MulensModel Event.get_chi2 ile aynı χ² (testte karşılaştırılır).
+    # Serbest çözüm fb < 0 verirse fb = 0 sabitlenip fs yeniden çözülür:
+    #   fs = Σw·A·F / Σw·A² = (S_af + Σw·Ā·F̄) / (S_aa + Σw·Ā²),
+    #   χ² = χ²_serbest + fb² · Σw · S_aa / Σw·A²  (iki parametreli karesel formun kesin
+    # kısıtlı minimumu; büyük sayıların farkı alınmaz).
     sw = float(w.sum())
     wfc = w * (flux - fmean)
 
@@ -142,7 +152,12 @@ def _fit(t, flux, w, fmean, chi2_flat, t0_cands: list[float]) -> PSPLFit:
         saa = float((w * ac) @ ac)
         saf = float(wfc @ ac)
         fs = saf / saa if saa > 0.0 else 0.0
-        return chi2_flat - fs * saf, fs, fmean - fs * abar
+        fb = fmean - fs * abar
+        c = chi2_flat - fs * saf
+        if fb >= 0.0:
+            return c, fs, fb
+        sa2 = saa + sw * abar * abar  # Σw·A²
+        return c + fb * fb * sw * saa / sa2, (saf + sw * abar * fmean) / sa2, 0.0
 
     def chi2(x):
         c = solve(x)[0]

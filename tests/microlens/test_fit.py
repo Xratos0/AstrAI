@@ -88,8 +88,10 @@ def test_default_band_is_most_populated():
 def test_chi2_matches_mulensmodel():
     import MulensModel as mm
 
-    lc = make_pspl(u0=0.1, tE=20, noise_mag=0.01)
+    # Pozitif harmanlama (fs = 0,7 → fb > 0): fb ≥ 0 kısıtı devrede değil, iki çözüm aynı.
+    lc = make_pspl(u0=0.1, tE=20, noise_mag=0.01, fs=0.7)
     f = fit_pspl(lc)
+    assert f.fb > 0
     data = mm.MulensData([lc.t, lc.mag, lc.mag_err], phot_fmt="mag")
     model = mm.Model(dict(t_0=f.t0, u_0=f.u0, t_E=f.tE))
     ev = mm.Event(datasets=data, model=model)
@@ -144,3 +146,27 @@ def test_sparse_curve_uses_brightest_points_fallback():
     assert isinstance(f, PSPLFit)
     assert f.converged
     assert abs(f.t0 - 100.0) < 2.0
+
+
+def test_negative_blend_clamped_to_zero():
+    # fs = 1,3 → gerçek harmanlama akısı negatif; serbest çözüm fb < 0 verir.
+    from astrai.microlens.fit import MAG_ZP, _magnification
+
+    lc = make_pspl(u0=0.3, tE=10.0, noise_mag=0.01, fs=1.3)
+    f = fit_pspl(lc)
+    assert f.converged
+    assert f.fb == 0.0
+    # fs, fb = 0 ile yeniden çözülmüş olmalı; χ² doğrudan artıklardan hesaplananla aynı.
+    flux = 10.0 ** (-0.4 * (lc.mag - MAG_ZP))
+    w = 1.0 / (flux * lc.mag_err * 0.4 * np.log(10.0)) ** 2
+    a = _magnification(lc.t, f.t0, f.u0, f.tE)
+    fs = float((w * a) @ flux) / float((w * a) @ a)
+    assert abs(f.fs - fs) / fs < 1e-9
+    chi2 = float(w @ (flux - fs * a) ** 2)
+    assert abs(f.chi2 - chi2) / chi2 < 1e-9
+    # Serbest çözüm burada gerçekten negatif harmanlama verir (kısıt boşuna değil).
+    abar = float(w @ a) / float(w.sum())
+    fmean = float(w @ flux) / float(w.sum())
+    ac = a - abar
+    fs_free = float((w * ac) @ (flux - fmean)) / float((w * ac) @ ac)
+    assert fmean - fs_free * abar < 0
