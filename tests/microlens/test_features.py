@@ -1,0 +1,250 @@
+import numpy as np
+import pytest
+
+from astrai.microlens.features import FEATURE_NAMES, extract
+from astrai.microlens.fit import MAG_ZP, PSPLFit, fit_pspl
+from astrai.microlens.schema import MLLightCurve
+from tests.microlens.synth_ml import (
+    add_outlier,
+    make_binary_star,
+    make_flat,
+    make_planetary,
+    make_pspl,
+    make_variable,
+    with_gap,
+)
+
+NON_FIT = {"eta_von_neumann", "skew_mag"}
+
+
+def _feat(lc):
+    return extract(lc, fit_pspl(lc))
+
+
+def _all_finite(d):
+    return all(np.isfinite(v) for v in d.values())
+
+
+def test_feature_names():
+    assert FEATURE_NAMES == [
+        "delta_chi2_per_dof", "log_tE", "u0", "blend_frac", "peak_snr", "asymmetry",
+        "max_resid_run", "max_window_chi2", "peak_coverage", "near_edge",
+        "eta_von_neumann", "skew_mag", "n_event_points", "chi2_dof",
+    ]
+    assert "n_points" not in FEATURE_NAMES  # ham nokta sayısı kaynak sızıntısı (C3 kararı)
+
+
+@pytest.mark.parametrize("make", [make_pspl, make_planetary, make_binary_star, make_variable, make_flat])
+def test_all_finite_and_named(make):
+    d = _feat(make())
+    assert set(d) == set(FEATURE_NAMES)
+    assert list(d) == FEATURE_NAMES  # C7 matrisi bu sırayla kurar
+    assert _all_finite(d)
+    assert all(isinstance(v, float) for v in d.values())
+
+
+def test_planetary_has_resid_run():
+    assert _feat(make_planetary())["max_resid_run"] >= 5
+    assert _feat(make_pspl())["max_resid_run"] <= 2
+
+
+def test_single_outlier_not_run():
+    assert _feat(add_outlier(make_pspl(), 1000))["max_resid_run"] <= 2
+
+
+def test_flat_no_nan():
+    lc = make_flat()
+    f = fit_pspl(lc)
+    d = extract(lc, f)
+    assert _all_finite(d)
+    assert f.delta_chi2 / f.dof < 0.01  # olay yok
+    for k in FEATURE_NAMES:
+        if k not in NON_FIT:
+            assert d[k] == 0.0, k
+    assert 1.8 < d["eta_von_neumann"] < 2.2  # beyaz gürültü ≈ 2
+    assert abs(d["skew_mag"]) < 0.2
+
+
+def test_n_event_points_pspl():
+    d = _feat(make_pspl())
+    assert d["n_event_points"] >= 5
+
+
+@pytest.mark.parametrize("delta_mag", [-0.3, -1.0, -2.0])
+def test_cosmic_ray_on_flat_is_not_an_event(delta_mag):
+    # C5: tek kozmik ışın düz eğride tek noktalık "olay" olarak fitlenebilir.
+    lc = make_flat()
+    lc = add_outlier(lc, int(np.argmin(np.abs(lc.t - 25.2))), delta_mag)
+    d = _feat(lc)
+    assert _all_finite(d)
+    assert d["n_event_points"] <= 2
+    assert d["max_resid_run"] <= 2
+
+
+def test_chi2_dof_clean_pspl():
+    d = _feat(make_pspl())
+    assert 0.9 < d["chi2_dof"] < 1.1
+
+
+def test_residuals_reproduce_fit_chi2():
+    # Artıklar fit.py'nin modeli ve ağırlıklarıyla kurulur: Σr² = fit.chi2.
+    from astrai.microlens.features import _residuals
+
+    lc = make_planetary()
+    f = fit_pspl(lc)
+    r = _residuals(lc.t, lc.mag, lc.mag_err, f)
+    assert abs(float(r @ r) - f.chi2) / f.chi2 < 1e-9
+
+
+def test_pspl_values():
+    d = _feat(make_pspl(u0=0.1, tE=20.0, fs=1.0))
+    assert abs(d["log_tE"] - np.log10(20.0)) < 0.03
+    assert abs(d["u0"] - 0.1) < 0.01
+    assert 0.0 <= d["blend_frac"] < 0.05
+    assert d["peak_snr"] > 100  # ~2,6 mag / 0,01
+    assert abs(d["asymmetry"]) < 0.2
+    assert d["max_window_chi2"] < 2.0
+    assert d["peak_coverage"] > 0.95
+    assert d["near_edge"] == 0.0
+    assert d["delta_chi2_per_dof"] > 1.0
+    assert d["skew_mag"] < 0  # parlama: kadir dağılımı negatif çarpık
+
+
+def test_planetary_window_chi2_and_asymmetry():
+    p, s = _feat(make_planetary()), _feat(make_pspl())
+    assert p["max_window_chi2"] > 20 * s["max_window_chi2"]
+    assert abs(p["asymmetry"]) > abs(s["asymmetry"])
+
+
+def test_blended_pspl_blend_frac():
+    d = _feat(make_pspl(u0=0.1, tE=20.0, fs=0.4))
+    assert abs(d["blend_frac"] - 0.6) < 0.05
+
+
+def _dip():
+    lc = make_pspl(u0=0.3, tE=5.0)
+    return MLLightCurve("e", lc.t, 2 * 20.0 - lc.mag, lc.mag_err, lc.band)
+
+
+def test_dimming_dip_blend_frac_above_one():
+    # C5 ertelenen not: fs < 0 (sönükleşme) blend_frac > 1 olarak görünür; olay noktası yok.
+    # fit_pspl t0'ı parlak kutulardan başlattığı için sönükleşmeyi kendisi bulmayabilir;
+    # tanım elle kurulmuş fs < 0 fitiyle sınanır.
+    dip = _dip()
+    f0 = 10 ** (-0.4 * (20.0 - MAG_ZP))
+    f = PSPLFit(36.0, 0.3, 5.0, -0.2 * f0, 1.2 * f0, 1e5, 1e7, len(dip.t) - 5, True)
+    d = extract(dip, f)
+    assert _all_finite(d)
+    assert abs(d["blend_frac"] - 1.2) < 1e-9
+    assert d["n_event_points"] <= 2
+    assert d["peak_snr"] < 5  # en parlak noktalar tabanda: anlamlı parlama yok
+
+
+def test_nonpositive_baseline_flux_guard():
+    # fs + fb ≤ 0 (fiziksel olmayan taban): blend_frac sınırda, taban kadiri medyandan.
+    from astrai.microlens.features import BLEND_FRAC_MAX
+
+    dip = _dip()
+    f0 = 10 ** (-0.4 * (20.0 - MAG_ZP))
+    f = PSPLFit(36.0, 0.3, 5.0, -2.0 * f0, 1.0 * f0, 1e5, 1e7, len(dip.t) - 5, True)
+    d = extract(dip, f)
+    assert _all_finite(d)
+    assert d["blend_frac"] == BLEND_FRAC_MAX
+    assert d["n_event_points"] == 0.0  # anlamsız taban: olay noktası sayılmaz
+    # Fitin kendisi sönükleşmede de hata vermez ve sonlu öznitelik üretir.
+    assert _all_finite(_feat(dip))
+
+
+def test_gap_over_peak_low_coverage():
+    d = _feat(with_gap(make_pspl(tE=6.0), 30.0, 42.0))
+    assert _all_finite(d)
+    assert d["peak_coverage"] < 0.1
+
+
+def test_event_at_season_edge():
+    lc = make_pspl(t0=71.9, tE=5.0)
+    d = _feat(lc)
+    assert d["near_edge"] == 1.0
+
+
+def test_truncated_before_peak_finite():
+    from astrai.microlens.cadence import truncate
+
+    d = _feat(truncate(make_pspl(), 31.0))
+    assert _all_finite(d)
+
+
+def test_fitting_band_only():
+    # Azınlık banttaki noktalar (aynı epoklar, başka kadir) öznitelikleri değiştirmemeli.
+    lc = make_pspl()
+    k = slice(None, None, 7)
+    t = np.concatenate([lc.t, lc.t[k]])
+    mag = np.concatenate([lc.mag, lc.mag[k] + 1.5])
+    err = np.concatenate([lc.mag_err, lc.mag_err[k] * 3])
+    band = np.concatenate([lc.band.astype(object), np.full(len(lc.t[k]), "F087", dtype=object)])
+    multi = MLLightCurve("e", t, mag, err, band)
+    f = fit_pspl(multi)
+    assert extract(multi, f) == extract(lc, f)
+
+
+def test_does_not_read_meta():
+    lc = make_planetary()
+    f = fit_pspl(lc)
+    d0 = extract(lc, f)
+    lc.meta = dict(t0=0.0, u0=2.0, tE=400.0, kind="flat", n_points=1, mag_base=99.0)
+    assert extract(lc, f) == d0
+
+
+def _zeros_except_non_fit(d):
+    return all(d[k] == 0.0 for k in FEATURE_NAMES if k not in NON_FIT)
+
+
+def test_empty_curve():
+    lc = MLLightCurve("e", np.array([]), np.array([]), np.array([]), np.array([]))
+    d = extract(lc, fit_pspl(lc))
+    assert list(d) == FEATURE_NAMES and _all_finite(d)
+    assert _zeros_except_non_fit(d)
+
+
+def test_three_points():
+    lc = make_pspl()
+    small = MLLightCurve("e", lc.t[:3], lc.mag[:3], lc.mag_err[:3], lc.band[:3])
+    d = extract(small, fit_pspl(small))
+    assert _all_finite(d) and _zeros_except_non_fit(d)
+
+
+def test_constant_magnitudes():
+    lc = make_pspl()
+    const = MLLightCurve("e", lc.t, np.full(len(lc.t), 20.0), lc.mag_err, lc.band)
+    d = extract(const, fit_pspl(const))
+    assert _all_finite(d) and _zeros_except_non_fit(d)
+    assert d["skew_mag"] == 0.0
+
+
+def test_not_converged_is_no_event():
+    lc = make_pspl()
+    nan = float("nan")
+    f = PSPLFit(nan, nan, nan, nan, nan, 100.0, 5000.0, len(lc.t) - 5, False)
+    d = extract(lc, f)
+    assert _all_finite(d) and _zeros_except_non_fit(d)
+    # Yakınsamış ama parametreleri bozuk (sonsuz) fit de olay sayılmaz.
+    f2 = PSPLFit(36.0, 0.1, np.inf, 1.0, 0.0, 100.0, 5000.0, len(lc.t) - 5, True)
+    assert _zeros_except_non_fit(extract(lc, f2))
+
+
+def test_zero_dof_no_raise():
+    lc = make_pspl()
+    f = PSPLFit(36.0, 0.1, 20.0, 1.0, 0.0, 0.0, 10.0, 0, True)
+    d = extract(lc, f)
+    assert _all_finite(d) and _zeros_except_non_fit(d)
+
+
+def test_hand_made_fit_values():
+    # Elle kurulmuş fit: blend_frac ve chi2_dof tanımlarını doğrudan sınar.
+    lc = make_pspl(u0=0.1, tE=20.0, fs=1.0)
+    fs, fb = 0.75 * 10 ** (-0.4 * (20.0 - MAG_ZP)), 0.25 * 10 ** (-0.4 * (20.0 - MAG_ZP))
+    f = PSPLFit(36.0, 0.1, 20.0, fs, fb, 2000.0, 90000.0, 1000, True)
+    d = extract(lc, f)
+    assert abs(d["blend_frac"] - 0.25) < 1e-12
+    assert d["chi2_dof"] == 2.0
+    assert d["delta_chi2_per_dof"] == 88.0

@@ -1,0 +1,176 @@
+"""Sınıflandırıcı öznitelikleri: PSPL fiti + ışık eğrisi. Her değer sonlu (NaN/inf yok).
+
+Hepsi yalnızca fitin kullandığı bantta (en çok noktalı bant) hesaplanır; çok bantlı eş
+zamanlı epoklar dizi uzunluklarını şişirmez. lc.meta asla okunmaz. Mutlak parlaklık, taban
+çizgisi uzunluğu ya da ham nokta sayısı öznitelik değildir (FalsePositives / RGES-PIT
+kaynak sızıntısı); hepsi göreli ya da ölçekten bağımsızdır.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from astrai.microlens.cadence import near_season_edge, peak_coverage, season_windows
+from astrai.microlens.fit import MAG_ZP, PSPLFit, _band_mask, _magnification
+from astrai.microlens.schema import MLLightCurve
+
+FEATURE_NAMES: list[str] = [
+    "delta_chi2_per_dof", "log_tE", "u0", "blend_frac", "peak_snr", "asymmetry",
+    "max_resid_run", "max_window_chi2", "peak_coverage", "near_edge",
+    "eta_von_neumann", "skew_mag", "n_event_points", "chi2_dof",
+]
+NON_FIT_FEATURES = ("eta_von_neumann", "skew_mag")  # olay yokken de hesaplanır
+
+NO_EVENT_DCHI2_PER_DOF = 0.01  # altında "olay yok": fit tabanlı alanlar 0
+RESID_SIGMA = 3.0  # max_resid_run eşiği (|r| > 3)
+EVENT_SIGMA = 3.0  # n_event_points: tabandan > 3σ parlak
+WINDOW_DAYS = 1.0  # max_window_chi2 kayan pencere
+# Daha az noktalı pencere sayılmaz: sezon/boşluk kenarındaki 3–9 noktalık pencerelerde tek
+# nokta orana hükmeder (temiz PSPL'de 1,4 yerine 2,6). 12,1 dk kadansta tam pencere ~119 nokta.
+MIN_WINDOW_PTS = 10
+N_BRIGHTEST = 3  # peak_snr: en parlak 3 nokta
+BLEND_FRAC_MAX = 10.0  # fs < 0 iken fs + fb → 0 sınırında patlamasın
+WHITE_NOISE_ETA = 2.0  # varyans 0 ya da < 2 nokta: beyaz gürültü değeri (yapı yok)
+_LN = 0.4 * np.log(10.0)
+
+
+def extract(lc: MLLightCurve, fit: PSPLFit) -> dict[str, float]:
+    """FEATURE_NAMES sırasıyla öznitelikler. Hata fırlatmaz; her değer sonlu float.
+
+    Olay yok (fit yakınsamadı, parametre sonlu değil, dof ≤ 0 ya da Δχ²/dof < 0,01):
+    eta_von_neumann ve skew_mag dışındaki tüm alanlar 0.
+    """
+    m = _band_mask(lc, None)  # fit_pspl'in varsayılan bandı
+    t, mag, err = lc.t[m], lc.mag[m], lc.mag_err[m]
+    out = dict.fromkeys(FEATURE_NAMES, 0.0)
+    out["eta_von_neumann"] = _eta(mag)
+    out["skew_mag"] = _skew(mag)
+    if _is_event(fit) and len(t) > 0:
+        out.update(_fit_features(t, mag, err, fit, lc.band[m]))
+    return {k: _finite(out[k]) for k in FEATURE_NAMES}
+
+
+def _finite(x) -> float:
+    """Son güvenlik ağı: açık korumalardan kaçan NaN/inf 0 olur."""
+    x = float(x)
+    return x if np.isfinite(x) else 0.0
+
+
+def _is_event(fit: PSPLFit) -> bool:
+    params = (fit.t0, fit.u0, fit.tE, fit.fs, fit.fb, fit.chi2, fit.chi2_flat)
+    if not fit.converged or fit.dof <= 0 or not all(np.isfinite(p) for p in params):
+        return False
+    if fit.tE <= 0 or fit.u0 <= 0:
+        return False
+    return fit.delta_chi2 / fit.dof >= NO_EVENT_DCHI2_PER_DOF
+
+
+def _flux_sigma(mag, err) -> tuple[np.ndarray, np.ndarray]:
+    """fit.py ile aynı akı ve akı hatası (ağırlık w = 1/σ²)."""
+    flux = 10.0 ** (-0.4 * (mag - MAG_ZP))
+    return flux, flux * err * _LN
+
+
+def _residuals(t, mag, err, fit: PSPLFit) -> np.ndarray:
+    """Akı uzayında (gözlem − model)/σ; fit.py ile aynı model ve ağırlıklar (Σr² = fit.chi2).
+    Pozitif = modelden parlak."""
+    flux, sig = _flux_sigma(mag, err)
+    model = fit.fs * _magnification(t, fit.t0, fit.u0, fit.tE) + fit.fb
+    return (flux - model) / sig
+
+
+def _fit_features(t, mag, err, fit: PSPLFit, band) -> dict[str, float]:
+    flux, sig = _flux_sigma(mag, err)
+    r = _residuals(t, mag, err, fit)
+    base = fit.fs + fit.fb  # büyütme 1'deki (taban) akı
+    win = np.abs(t - fit.t0) <= fit.tE
+
+    if base > 0.0:
+        blend = min(max(fit.fb / base, 0.0), BLEND_FRAC_MAX)
+        base_mag = MAG_ZP - 2.5 * np.log10(base)
+        n_event = np.count_nonzero(win & (flux - base > EVENT_SIGMA * sig))
+    else:  # fiziksel olmayan taban (yalnızca fs < 0'da olası): olay noktası sayılmaz
+        blend, base_mag, n_event = BLEND_FRAC_MAX, float(np.median(mag)), 0
+
+    band_lc = MLLightCurve("", t, mag, err, band)
+    return dict(
+        delta_chi2_per_dof=fit.delta_chi2 / fit.dof,
+        log_tE=np.log10(fit.tE),
+        u0=fit.u0,
+        blend_frac=blend,
+        peak_snr=_peak_snr(mag, err, base_mag),
+        asymmetry=_asymmetry(t, r, win, fit.t0),
+        max_resid_run=_max_run(r),
+        max_window_chi2=_max_window_chi2(t, r),
+        peak_coverage=peak_coverage(band_lc, fit.t0, fit.tE),
+        near_edge=float(near_season_edge(fit.t0, season_windows(t))),
+        n_event_points=float(n_event),
+        chi2_dof=fit.chi2 / fit.dof,
+    )
+
+
+def _peak_snr(mag, err, base_mag: float) -> float:
+    """(taban mag − en parlak N_BRIGHTEST noktanın ortalaması) / medyan hata."""
+    k = min(N_BRIGHTEST, len(mag))
+    med_err = float(np.median(err))
+    if k == 0 or med_err <= 0.0:
+        return 0.0
+    brightest = np.partition(mag, k - 1)[:k]
+    return (base_mag - float(brightest.mean())) / med_err
+
+
+def _asymmetry(t, r, win, t0: float) -> float:
+    """log10 oranı: [t0 − tE, t0) ve (t0, t0 + tE] yanlarının nokta başına artık χ²'si.
+
+    Nokta başına normalize edilir (tek yanlı boşluk asimetri gibi görünmesin) ve her yana
+    beklenen değeri 1 olan bir sahte nokta eklenir: (Σr² + 1)/(n + 1). Boş yan (ör. zirve
+    öncesi kesilmiş eğri) böylece sonlu ve nötr kalır.
+    """
+    r2 = r * r
+    pre, post = win & (t < t0), win & (t > t0)
+    q_pre = (float(r2[pre].sum()) + 1.0) / (np.count_nonzero(pre) + 1.0)
+    q_post = (float(r2[post].sum()) + 1.0) / (np.count_nonzero(post) + 1.0)
+    return float(np.log10(q_pre / q_post))
+
+
+def _max_run(r) -> float:
+    """|r| > RESID_SIGMA olan, aynı işaretli ardışık en uzun nokta dizisi (zaman sırası)."""
+    s = (r > RESID_SIGMA).astype(np.int8) - (r < -RESID_SIGMA).astype(np.int8)
+    if s.size == 0 or not s.any():
+        return 0.0
+    starts = np.flatnonzero(np.r_[True, s[1:] != s[:-1]])
+    lens = np.diff(np.r_[starts, s.size])
+    return float(lens[s[starts] != 0].max())
+
+
+def _max_window_chi2(t, r) -> float:
+    """[t_i, t_i + WINDOW_DAYS) pencerelerinde Σr² / n (beklenen değer n) en büyüğü.
+    MIN_WINDOW_PTS'ten az noktalı pencereler sayılmaz; hiç pencere yoksa 0."""
+    c = np.r_[0.0, np.cumsum(r * r)]
+    i = np.arange(t.size)
+    j = np.searchsorted(t, t + WINDOW_DAYS, side="left")
+    n = j - i
+    ok = n >= MIN_WINDOW_PTS
+    if not ok.any():
+        return 0.0
+    return float(((c[j[ok]] - c[i[ok]]) / n[ok]).max())
+
+
+def _eta(mag) -> float:
+    """von Neumann η = ardışık farkların karesel ortalaması / varyans (beyaz gürültüde ≈ 2)."""
+    if len(mag) < 2:
+        return WHITE_NOISE_ETA
+    var = float(np.var(mag))
+    if not var > 0.0:
+        return WHITE_NOISE_ETA
+    return float(np.mean(np.diff(mag) ** 2)) / var
+
+
+def _skew(mag) -> float:
+    """Kadir dağılımının çarpıklığı (m3 / m2^1,5); varyans 0 ya da < 3 nokta → 0."""
+    if len(mag) < 3:
+        return 0.0
+    d = mag - mag.mean()
+    m2 = float(np.mean(d * d))
+    if not m2 > 0.0:
+        return 0.0
+    return float(np.mean(d ** 3)) / m2 ** 1.5
