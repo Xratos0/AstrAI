@@ -20,7 +20,10 @@ FEATURE_NAMES: list[str] = [
 ]
 NON_FIT_FEATURES = ("eta_von_neumann", "skew_mag")  # olay yokken de hesaplanır
 
-NO_EVENT_DCHI2_PER_DOF = 0.01  # altında "olay yok": fit tabanlı alanlar 0
+# Mutlak Δχ² kapısı: altında "olay yok", fit tabanlı alanlar 0. Δχ²/dof eğri uzunluğuna
+# bağlıydı (46,5k noktada 0,01/dof = Δχ² < ~465; doğru fitlenmiş zayıf gerçek olayları
+# siliyordu). Düz sentetik eğrilerde Δχ² ≈ 11–20.
+NO_EVENT_DCHI2 = 50.0
 RESID_SIGMA = 3.0  # max_resid_run eşiği (|r| > 3)
 EVENT_SIGMA = 3.0  # n_event_points: tabandan > 3σ parlak
 WINDOW_DAYS = 1.0  # max_window_chi2 kayan pencere
@@ -36,8 +39,9 @@ _LN = 0.4 * np.log(10.0)
 def extract(lc: MLLightCurve, fit: PSPLFit) -> dict[str, float]:
     """FEATURE_NAMES sırasıyla öznitelikler. Hata fırlatmaz; her değer sonlu float.
 
-    Olay yok (fit yakınsamadı, parametre sonlu değil, dof ≤ 0 ya da Δχ²/dof < 0,01):
-    eta_von_neumann ve skew_mag dışındaki tüm alanlar 0.
+    Olay yok (fit yakınsamadı, parametre sonlu değil, dof ≤ 0 ya da Δχ² < NO_EVENT_DCHI2):
+    eta_von_neumann ve skew_mag dışındaki tüm alanlar 0. delta_chi2_per_dof öznitelik
+    olarak kalır (Δχ²/dof), ama kapı değildir.
     """
     m = _band_mask(lc, None)  # fit_pspl'in varsayılan bandı
     t, mag, err = lc.t[m], lc.mag[m], lc.mag_err[m]
@@ -61,7 +65,7 @@ def _is_event(fit: PSPLFit) -> bool:
         return False
     if fit.tE <= 0 or fit.u0 <= 0:
         return False
-    return fit.delta_chi2 / fit.dof >= NO_EVENT_DCHI2_PER_DOF
+    return fit.delta_chi2 >= NO_EVENT_DCHI2
 
 
 def _flux_sigma(mag, err) -> tuple[np.ndarray, np.ndarray]:

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from astrai.microlens.features import FEATURE_NAMES, extract
+from astrai.microlens.features import FEATURE_NAMES, NO_EVENT_DCHI2, extract
 from astrai.microlens.fit import MAG_ZP, PSPLFit, fit_pspl
 from astrai.microlens.schema import MLLightCurve
 from tests.microlens.synth_ml import (
@@ -57,12 +57,45 @@ def test_flat_no_nan():
     f = fit_pspl(lc)
     d = extract(lc, f)
     assert _all_finite(d)
-    assert f.delta_chi2 / f.dof < 0.01  # olay yok
+    assert f.delta_chi2 < NO_EVENT_DCHI2  # olay yok (mutlak Δχ² kapısı)
     for k in FEATURE_NAMES:
         if k not in NON_FIT:
             assert d[k] == 0.0, k
     assert 1.8 < d["eta_von_neumann"] < 2.2  # beyaz gürültü ≈ 2
     assert abs(d["skew_mag"]) < 0.2
+
+
+def test_no_event_gate_is_absolute_dchi2():
+    assert NO_EVENT_DCHI2 == 50.0
+    lc = make_pspl()
+    n = len(lc.t)
+    # Δχ² = 49 → olay yok; Δχ² = 51 → olay (dof'tan bağımsız: 51/dof ≈ 0,006 < 0,01).
+    weak = PSPLFit(36.0, 0.1, 20.0, 1.0, 0.0, 1000.0, 1049.0, n - 5, True)
+    assert _zeros_except_non_fit(extract(lc, weak))
+    kept = PSPLFit(36.0, 0.1, 20.0, 1.0, 0.0, 1000.0, 1051.0, n - 5, True)
+    d = extract(lc, kept)
+    assert 51.0 / (n - 5) < 0.01
+    assert d["delta_chi2_per_dof"] == 51.0 / (n - 5)  # tanım değişmedi
+    assert d["log_tE"] != 0.0 and d["chi2_dof"] > 0.0
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_weak_event_on_long_curve_keeps_fit_features(seed):
+    # ~45k nokta (380 gün, 12,1 dk), zayıf ama gerçek PSPL: Δχ² ≈ 370 ≫ 50, Δχ²/dof ≈ 0,008.
+    # Eski Δχ²/dof < 0,01 kapısı bu olayın fit özniteliklerini siliyordu (gerçek veride
+    # Δχ² ≈ 130'luk doğru fitlenmiş tek mercek olayı gibi).
+    lc = make_pspl(t0=190.0, u0=1.5, tE=1.0, noise_mag=0.1, season_days=380.0, seed=seed)
+    assert len(lc.t) > 45000
+    f = fit_pspl(lc)
+    d = extract(lc, f)
+    assert abs(f.t0 - 190.0) < 0.1
+    assert f.delta_chi2 > 5 * NO_EVENT_DCHI2
+    assert d["delta_chi2_per_dof"] < 0.01
+    assert d["delta_chi2_per_dof"] > 0.0
+    assert d["chi2_dof"] > 0.0 and d["log_tE"] != 0.0 and d["peak_coverage"] > 0.9
+    assert d["u0"] > 0.0 and d["peak_snr"] != 0.0
+    # n_event_points burada ~1: zirvede akı fazlası %13, nokta başına σ ≈ %9 (≈1,4σ);
+    # olay toplam Δχ²'de görünür, tek tek 3σ noktalarda değil. Kapı bunu silmemeli.
 
 
 def test_n_event_points_pspl():
