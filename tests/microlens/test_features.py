@@ -14,7 +14,8 @@ from tests.microlens.synth_ml import (
     with_gap,
 )
 
-NON_FIT = {"eta_von_neumann", "skew_mag"}
+# Olay yokken de hesaplananlar (inceleme düzeltmesi: chi2_dof her zaman hesaplanır).
+NON_FIT = {"eta_von_neumann", "skew_mag", "chi2_dof"}
 
 
 def _feat(lc):
@@ -32,6 +33,9 @@ def test_feature_names():
         "eta_von_neumann", "skew_mag", "n_event_points", "chi2_dof",
     ]
     assert "n_points" not in FEATURE_NAMES  # ham nokta sayısı kaynak sızıntısı (C3 kararı)
+    from astrai.microlens.features import NON_FIT_FEATURES
+
+    assert set(NON_FIT_FEATURES) == NON_FIT
 
 
 @pytest.mark.parametrize("make", [make_pspl, make_planetary, make_binary_star, make_variable, make_flat])
@@ -63,6 +67,10 @@ def test_flat_no_nan():
             assert d[k] == 0.0, k
     assert 1.8 < d["eta_von_neumann"] < 2.2  # beyaz gürültü ≈ 2
     assert abs(d["skew_mag"]) < 0.2
+    # chi2_dof olay yokken de hesaplanır: fit kullanılabilir (yakınsadı) → χ²/dof ≈ 1.
+    assert f.converged
+    assert d["chi2_dof"] == f.chi2 / f.dof
+    assert 0.9 < d["chi2_dof"] < 1.1
 
 
 def test_no_event_gate_is_absolute_dchi2():
@@ -71,7 +79,9 @@ def test_no_event_gate_is_absolute_dchi2():
     n = len(lc.t)
     # Δχ² = 49 → olay yok; Δχ² = 51 → olay (dof'tan bağımsız: 51/dof ≈ 0,006 < 0,01).
     weak = PSPLFit(36.0, 0.1, 20.0, 1.0, 0.0, 1000.0, 1049.0, n - 5, True)
-    assert _zeros_except_non_fit(extract(lc, weak))
+    dw = extract(lc, weak)
+    assert _zeros_except_non_fit(dw)
+    assert dw["chi2_dof"] == 1000.0 / (n - 5)  # kullanılabilir fit: χ²/dof (kapı geçilmese de)
     kept = PSPLFit(36.0, 0.1, 20.0, 1.0, 0.0, 1000.0, 1051.0, n - 5, True)
     d = extract(lc, kept)
     assert 51.0 / (n - 5) < 0.01
@@ -169,12 +179,15 @@ def test_dimming_dip_blend_frac_above_one():
     d = extract(dip, f)
     assert _all_finite(d)
     assert abs(d["blend_frac"] - 1.2) < 1e-9
-    assert d["n_event_points"] <= 2
+    # Referans gözlenen taban (pencere dışı medyan): pencere içi noktalar sönük, yalnızca
+    # gürültü 3σ'yı geçebilir (~1200 noktada beklenen ~1,6).
+    assert d["n_event_points"] <= 5
     assert d["peak_snr"] < 5  # en parlak noktalar tabanda: anlamlı parlama yok
 
 
 def test_nonpositive_baseline_flux_guard():
-    # fs + fb ≤ 0 (fiziksel olmayan taban): blend_frac sınırda, taban kadiri medyandan.
+    # fs + fb ≤ 0 (fiziksel olmayan taban): blend_frac sınırda. n_event_points / peak_snr
+    # fitin tabanını değil gözlenen tabanı kullandığından etkilenmez (yalnızca gürültü).
     from astrai.microlens.features import BLEND_FRAC_MAX
 
     dip = _dip()
@@ -183,7 +196,8 @@ def test_nonpositive_baseline_flux_guard():
     d = extract(dip, f)
     assert _all_finite(d)
     assert d["blend_frac"] == BLEND_FRAC_MAX
-    assert d["n_event_points"] == 0.0  # anlamsız taban: olay noktası sayılmaz
+    assert d["n_event_points"] <= 5
+    assert d["peak_snr"] < 5
     # Fitin kendisi sönükleşmede de hata vermez ve sonlu öznitelik üretir.
     assert _all_finite(_feat(dip))
 
@@ -237,6 +251,7 @@ def test_empty_curve():
     d = extract(lc, fit_pspl(lc))
     assert list(d) == FEATURE_NAMES and _all_finite(d)
     assert _zeros_except_non_fit(d)
+    assert d["chi2_dof"] == 0.0  # dof = 0
 
 
 def test_three_points():
@@ -244,6 +259,7 @@ def test_three_points():
     small = MLLightCurve("e", lc.t[:3], lc.mag[:3], lc.mag_err[:3], lc.band[:3])
     d = extract(small, fit_pspl(small))
     assert _all_finite(d) and _zeros_except_non_fit(d)
+    assert d["chi2_dof"] == 0.0  # dof = max(3 − 5, 0) = 0
 
 
 def test_constant_magnitudes():
@@ -252,6 +268,7 @@ def test_constant_magnitudes():
     d = extract(const, fit_pspl(const))
     assert _all_finite(d) and _zeros_except_non_fit(d)
     assert d["skew_mag"] == 0.0
+    assert 0.0 <= d["chi2_dof"] < 1e-12  # χ² = χ²_düz ≈ 0 (yuvarlama ~1e-25)
 
 
 def test_not_converged_is_no_event():
@@ -260,9 +277,12 @@ def test_not_converged_is_no_event():
     f = PSPLFit(nan, nan, nan, nan, nan, 100.0, 5000.0, len(lc.t) - 5, False)
     d = extract(lc, f)
     assert _all_finite(d) and _zeros_except_non_fit(d)
+    assert d["chi2_dof"] == 5000.0 / (len(lc.t) - 5)  # kullanılamayan fit: χ²_düz/dof
     # Yakınsamış ama parametreleri bozuk (sonsuz) fit de olay sayılmaz.
     f2 = PSPLFit(36.0, 0.1, np.inf, 1.0, 0.0, 100.0, 5000.0, len(lc.t) - 5, True)
-    assert _zeros_except_non_fit(extract(lc, f2))
+    d2 = extract(lc, f2)
+    assert _zeros_except_non_fit(d2)
+    assert d2["chi2_dof"] == 5000.0 / (len(lc.t) - 5)
 
 
 def test_zero_dof_no_raise():
@@ -270,6 +290,50 @@ def test_zero_dof_no_raise():
     f = PSPLFit(36.0, 0.1, 20.0, 1.0, 0.0, 0.0, 10.0, 0, True)
     d = extract(lc, f)
     assert _all_finite(d) and _zeros_except_non_fit(d)
+    assert d["chi2_dof"] == 0.0
+
+
+@pytest.mark.parametrize("t0, tE", [(1e17, 0.05), (36.0, 1e-15)])
+def test_collapsed_window_no_raise(t0, tE):
+    # t0 ± tE tek bir float'a çöküyor (peak_coverage hi − lo = 0'a bölüyordu): olay yok.
+    lc = make_pspl()
+    n = len(lc.t)
+    f = PSPLFit(t0, 0.1, tE, 1.0, 0.0, 1000.0, 2000.0, n - 5, True)
+    d = extract(lc, f)
+    assert list(d) == FEATURE_NAMES and _all_finite(d)
+    assert _zeros_except_non_fit(d)
+    assert d["chi2_dof"] == 2000.0 / (n - 5)  # kullanılamayan fit: χ²_düz/dof
+
+
+# Gözlenen taban: 3σ'lık tek yanlı gürültü kuyruğu P(z > 3) ≈ 0,00135. tE = 500'de pencere
+# tüm sezonu (8568 nokta) kapsar → saf gürültüden beklenen ≈ 11,6 ± 3,4 nokta. Eski fs + fb
+# tabanıyla her nokta (8567) sayılıyordu. "≤ 2" bu tanımla tüm-sezon penceresinde
+# erişilemez; sınır gürültü tabanına göre konur.
+NOISE_FLOOR_MAX = 25  # ≈ 0,3 % × 8568
+
+
+@pytest.mark.parametrize("seed, t_out", [(1, 0.5), (3, 71.5)])
+def test_dimming_outlier_long_window_uses_observed_baseline(seed, t_out):
+    lc = make_flat(seed=seed)
+    lc = add_outlier(lc, int(np.argmin(np.abs(lc.t - t_out))), +1.0)  # +1 mag sönük
+    f = fit_pspl(lc)
+    assert f.delta_chi2 >= NO_EVENT_DCHI2 and f.tE >= 499.0  # ön koşul: kapıdan geçen fit
+    d = extract(lc, f)
+    assert _all_finite(d)
+    assert d["n_event_points"] <= NOISE_FLOOR_MAX  # önce 8567
+    assert d["peak_snr"] < 5  # önce 51–59; saf gürültüde en parlak 3'ün ortalaması ≈ 3,7σ
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_linear_trend_uses_observed_baseline(seed):
+    lc = make_flat(seed=seed)
+    trend = MLLightCurve("e", lc.t, lc.mag + 0.02 * (lc.t / 72.0 - 0.5), lc.mag_err, lc.band)
+    f = fit_pspl(trend)
+    assert f.delta_chi2 >= NO_EVENT_DCHI2  # ön koşul: eğilim "olay" olarak fitleniyor
+    d = extract(trend, f)
+    assert _all_finite(d)
+    assert d["n_event_points"] <= 50  # önce 6910–8568
+    assert d["peak_snr"] < 6  # önce 7,9–27
 
 
 def test_hand_made_fit_values():

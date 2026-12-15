@@ -18,14 +18,20 @@ FEATURE_NAMES: list[str] = [
     "max_resid_run", "max_window_chi2", "peak_coverage", "near_edge",
     "eta_von_neumann", "skew_mag", "n_event_points", "chi2_dof",
 ]
-NON_FIT_FEATURES = ("eta_von_neumann", "skew_mag")  # olay yokken de hesaplanır
+# Olay yokken de hesaplanır (chi2_dof: kullanılamayan fitte χ²_düz/dof).
+NON_FIT_FEATURES = ("eta_von_neumann", "skew_mag", "chi2_dof")
 
 # Mutlak Δχ² kapısı: altında "olay yok", fit tabanlı alanlar 0. Δχ²/dof eğri uzunluğuna
 # bağlıydı (46,5k noktada 0,01/dof = Δχ² < ~465; doğru fitlenmiş zayıf gerçek olayları
 # siliyordu). Düz sentetik eğrilerde Δχ² ≈ 11–20.
 NO_EVENT_DCHI2 = 50.0
 RESID_SIGMA = 3.0  # max_resid_run eşiği (|r| > 3)
-EVENT_SIGMA = 3.0  # n_event_points: tabandan > 3σ parlak
+EVENT_SIGMA = 3.0  # n_event_points: gözlenen referans tabandan > 3σ parlak
+# n_event_points / peak_snr referansı: [t0 ± tE] DIŞINDAKİ noktaların medyanı (gözlenen
+# taban); dışarıda bundan az nokta varsa bandın tüm noktalarının medyanı. Fitin dışa
+# uzatılmış fs + fb tabanı kullanılmaz: tE = 500'e dayanmış ya da eğilim fitlerinde gözlenen
+# seviyenin çok altına düşüp her noktayı "olay noktası" sayıyordu.
+MIN_REF_PTS = 20
 WINDOW_DAYS = 1.0  # max_window_chi2 kayan pencere
 # Daha az noktalı pencere sayılmaz: sezon/boşluk kenarındaki 3–9 noktalık pencerelerde tek
 # nokta orana hükmeder (temiz PSPL'de 1,4 yerine 2,6). 12,1 dk kadansta tam pencere ~119 nokta.
@@ -39,15 +45,19 @@ _LN = 0.4 * np.log(10.0)
 def extract(lc: MLLightCurve, fit: PSPLFit) -> dict[str, float]:
     """FEATURE_NAMES sırasıyla öznitelikler. Hata fırlatmaz; her değer sonlu float.
 
-    Olay yok (fit yakınsamadı, parametre sonlu değil, dof ≤ 0 ya da Δχ² < NO_EVENT_DCHI2):
-    eta_von_neumann ve skew_mag dışındaki tüm alanlar 0. delta_chi2_per_dof öznitelik
-    olarak kalır (Δχ²/dof), ama kapı değildir.
+    Olay yok (fit yakınsamadı, parametre sonlu değil, dof ≤ 0, t0 ± tE penceresi tek bir
+    float'a çöküyor ya da Δχ² < NO_EVENT_DCHI2): NON_FIT_FEATURES dışındaki tüm alanlar 0.
+    chi2_dof her zaman hesaplanır: kullanılabilir fitte χ²/dof (Δχ² < 50 olsa da), aksi
+    halde χ²_düz/dof (dof ≤ 0 ya da sonlu değilse 0). delta_chi2_per_dof öznitelik olarak
+    kalır (Δχ²/dof), ama kapı değildir.
     """
     m = _band_mask(lc, None)  # fit_pspl'in varsayılan bandı
     t, mag, err = lc.t[m], lc.mag[m], lc.mag_err[m]
     out = dict.fromkeys(FEATURE_NAMES, 0.0)
     out["eta_von_neumann"] = _eta(mag)
     out["skew_mag"] = _skew(mag)
+    if fit.dof > 0:
+        out["chi2_dof"] = (fit.chi2 if _usable(fit) else fit.chi2_flat) / fit.dof
     if _is_event(fit) and len(t) > 0:
         out.update(_fit_features(t, mag, err, fit, lc.band[m]))
     return {k: _finite(out[k]) for k in FEATURE_NAMES}
@@ -59,13 +69,20 @@ def _finite(x) -> float:
     return x if np.isfinite(x) else 0.0
 
 
-def _is_event(fit: PSPLFit) -> bool:
+def _usable(fit: PSPLFit) -> bool:
+    """Fit kullanılabilir mi (Δχ² kapısından bağımsız)."""
     params = (fit.t0, fit.u0, fit.tE, fit.fs, fit.fb, fit.chi2, fit.chi2_flat)
     if not fit.converged or fit.dof <= 0 or not all(np.isfinite(p) for p in params):
         return False
     if fit.tE <= 0 or fit.u0 <= 0:
         return False
-    return fit.delta_chi2 >= NO_EVENT_DCHI2
+    # Pencere tek bir float'a çöküyorsa (ör. t0 = 1e17 ya da tE = 1e-15) peak_coverage
+    # hi − lo = 0'a böler; böyle bir fit kullanılamaz.
+    return bool(fit.t0 + fit.tE > fit.t0 - fit.tE)
+
+
+def _is_event(fit: PSPLFit) -> bool:
+    return _usable(fit) and fit.delta_chi2 >= NO_EVENT_DCHI2
 
 
 def _flux_sigma(mag, err) -> tuple[np.ndarray, np.ndarray]:
@@ -85,15 +102,12 @@ def _residuals(t, mag, err, fit: PSPLFit) -> np.ndarray:
 def _fit_features(t, mag, err, fit: PSPLFit, band) -> dict[str, float]:
     flux, sig = _flux_sigma(mag, err)
     r = _residuals(t, mag, err, fit)
-    base = fit.fs + fit.fb  # büyütme 1'deki (taban) akı
     win = np.abs(t - fit.t0) <= fit.tE
-
-    if base > 0.0:
-        blend = min(max(fit.fb / base, 0.0), BLEND_FRAC_MAX)
-        base_mag = MAG_ZP - 2.5 * np.log10(base)
-        n_event = np.count_nonzero(win & (flux - base > EVENT_SIGMA * sig))
-    else:  # fiziksel olmayan taban (yalnızca fs < 0'da olası): olay noktası sayılmaz
-        blend, base_mag, n_event = BLEND_FRAC_MAX, float(np.median(mag)), 0
+    base = fit.fs + fit.fb  # fitin büyütme 1'deki akısı (yalnızca blend_frac için)
+    # fs + fb ≤ 0 fiziksel olmayan taban (yalnızca fs < 0'da olası)
+    blend = min(max(fit.fb / base, 0.0), BLEND_FRAC_MAX) if base > 0.0 else BLEND_FRAC_MAX
+    ref_flux, ref_mag = _reference(flux, mag, win)
+    n_event = np.count_nonzero(win & (flux - ref_flux > EVENT_SIGMA * sig))
 
     band_lc = MLLightCurve("", t, mag, err, band)
     return dict(
@@ -101,19 +115,26 @@ def _fit_features(t, mag, err, fit: PSPLFit, band) -> dict[str, float]:
         log_tE=np.log10(fit.tE),
         u0=fit.u0,
         blend_frac=blend,
-        peak_snr=_peak_snr(mag, err, base_mag),
+        peak_snr=_peak_snr(mag, err, ref_mag),
         asymmetry=_asymmetry(t, r, win, fit.t0),
         max_resid_run=_max_run(r),
         max_window_chi2=_max_window_chi2(t, r),
         peak_coverage=peak_coverage(band_lc, fit.t0, fit.tE),
         near_edge=float(near_season_edge(fit.t0, season_windows(t))),
         n_event_points=float(n_event),
-        chi2_dof=fit.chi2 / fit.dof,
     )
 
 
+def _reference(flux, mag, win) -> tuple[float, float]:
+    """Gözlenen taban: pencere dışı noktaların medyan akısı ve medyan kadiri; dışarıda
+    MIN_REF_PTS'ten az nokta varsa bandın tüm noktalarının medyanı."""
+    out = ~win
+    sel = out if np.count_nonzero(out) >= MIN_REF_PTS else np.ones_like(win)
+    return float(np.median(flux[sel])), float(np.median(mag[sel]))
+
+
 def _peak_snr(mag, err, base_mag: float) -> float:
-    """(taban mag − en parlak N_BRIGHTEST noktanın ortalaması) / medyan hata."""
+    """(gözlenen taban mag − en parlak N_BRIGHTEST noktanın ortalaması) / medyan hata."""
     k = min(N_BRIGHTEST, len(mag))
     med_err = float(np.median(err))
     if k == 0 or med_err <= 0.0:
