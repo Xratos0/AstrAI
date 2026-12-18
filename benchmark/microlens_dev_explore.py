@@ -1,9 +1,13 @@
 """Mikromercek dev keşfi: durma gerekçesindeki sınıflandırıcı tavanını yeniden üretir.
 
-Yalnız `train` bölümünde eğitir, yalnız `dev` bölümünde ölçer; test satırları okunduktan hemen
-sonra atılır, etiketlerine bakılmaz. Her varyant için gezegensel–tek mercek ayrımında AUC ve
+Yalnız `train` bölümünde eğitir, yalnız `dev` bölümünde ölçer. JSONL'nin tüm satırları
+ayrıştırılır, ama test satırları hemen atılır: etiketleri ve öznitelikleri kullanılmaz. Her varyant için gezegensel–tek mercek ayrımında AUC ve
 %3 / %5 yanlış pozitifte (FPR ≤ x) en yüksek doğru pozitif oranı, hem ham booster skoru hem
-kalibre olasılık için yazılır. Ayrıca kural tavanlarını (run = 1, zirve kapsaması < 0,3) sayar.
+kalibre olasılık için yazılır. Ayrıca kural tavanlarını (run = 1, zirve kapsaması < 0,3) sayar
+ve Tur 1 gerekçesini yeniden üretir: kayıtlı modelle dev payları (p ≥ 0,5, run ≥ 2 / ≥ 3) ve
+gerçek `decide_microlens` hattından (evaluate.build_frame + metrics.score) üç eşik çiftinin
+anomaly_recall / single_false_anomaly değerleri ve %95 grup bootstrap aralıkları. Eşik çiftleri
+yalnız bu betik içinde, geçici olarak vetting modülünde değiştirilip geri alınır.
 
     python -X utf8 -m benchmark.microlens_dev_explore --rows benchmark/microlens_results/microlens_all.jsonl
 """
@@ -19,8 +23,9 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.metrics import roc_auc_score, roc_curve
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from astrai.microlens import classify
-from astrai.microlens.bench.evaluate import load_rows
+from astrai.microlens import classify, vetting
+from astrai.microlens.bench.evaluate import build_frame, load_rows, train_model
+from astrai.microlens.bench.metrics import score
 from astrai.microlens.features import FEATURE_NAMES_V1 as FEATURE_NAMES  # v1 JSONL (Tur 0/1)
 
 CLASSES = ["planetary_anomaly", "single_lens", "variable_or_artifact"]
@@ -127,6 +132,37 @@ def main(argv=None) -> None:
         k = ydv == j
         print(f"{name}: at_bound {Fdv['at_bound'].to_numpy()[k].mean():.3f}, "
               f"tE sınırda {tE_bound[k].mean():.3f}, tE = 0,05 {(tE[k] <= 0.0501).mean():.3f}")
+
+    tur1(rows)
+
+
+TUR1_PAIRS = [(0.5, 3), (0.5, 2), (0.6, 2)]  # (ANOMALY_PROB, ANOMALY_MIN_RUN): Tur 0, ara, Tur 1
+
+
+def tur1(rows: list[dict]) -> None:
+    """Tur 1 gerekçesindeki paylar ve eşik çiftleri (yalnız dev; v1 satırlarında binned dal kapalı)."""
+    model = train_model(rows, seed=0)   # evaluate ile aynı eğitim
+    dev = [r for r in rows if r.get("split") == "dev"]
+    full = [r for r in dev if r.get("error") is None and (r.get("cuts") or {}).get("full")]
+    X = pd.DataFrame([r["cuts"]["full"]["feats"] for r in full])[FEATURE_NAMES]
+    p_pl = classify.predict_proba(model, X)["planetary_anomaly"].to_numpy()
+    truth = np.array([r["truth_cls"] for r in full])
+    run = X["max_resid_run"].to_numpy()
+    for cls in ("planetary_anomaly", "single_lens"):
+        k = truth == cls
+        print(f"Tur 1 payları — {cls}: p(gezegensel) ≥ 0,5 {(p_pl[k] >= 0.5).mean():.3f}, "
+              f"run ≥ 2 {(run[k] >= 2).mean():.3f}, run ≥ 3 {(run[k] >= 3).mean():.3f}")
+    saved = (vetting.ANOMALY_PROB, vetting.ANOMALY_MIN_RUN)
+    try:
+        for prob, min_run in TUR1_PAIRS:
+            vetting.ANOMALY_PROB, vetting.ANOMALY_MIN_RUN = prob, min_run
+            s = score(build_frame(dev, model))
+            ar, sf = s["ci"]["anomaly_recall"], s["ci"]["single_false_anomaly"]
+            print(f"Tur 1 eşik çifti p ≥ {prob:g}, run ≥ {min_run}: anomaly_recall "
+                  f"{s['anomaly_recall']:.3f} [{ar[0]:.3f}, {ar[1]:.3f}], single_false_anomaly "
+                  f"{s['single_false_anomaly']:.3f} [{sf[0]:.3f}, {sf[1]:.3f}]")
+    finally:
+        vetting.ANOMALY_PROB, vetting.ANOMALY_MIN_RUN = saved
 
 
 if __name__ == "__main__":

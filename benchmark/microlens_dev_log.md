@@ -39,13 +39,26 @@ variable_catch sınır içinde).
 Kural sırası ve statüler değişmedi (kapsama / sezon kenarı / olay içi nokta kapısı anomaliden
 önce gelmeye devam ediyor; run = 1, yani tek aykırı nokta, anomali olamaz).
 
-**Gerekçe (dev, tam kesit):** Gezegensel olayların %86'sı p(gezegensel) ≥ 0,5 alıyor ama yalnız
-%41'i `max_resid_run ≥ 3`; kural 4'ün run kapısı sınıflandırıcının doğru kararlarının yarısını
-siliyordu. run ≥ 2 gezegenlerin %57'sini, tek merceklerin %18'ini geçiriyor. Tüm artefakt
-kapılarıyla birlikte run ≥ 2 eğrisi: p ≥ 0,5'te recall 0,480 / tek mercek yanlış anomali 0,047
-(GA üst sınırı 0,05'i aşacak), p ≥ 0,6'da 0,451 / 0,029. İzotonik kalibrasyon yalnız 64 farklı
-olasılık değeri üretiyor; 0,5 ile 0,6 arasında bir basamak var, 0,6–0,65 aynı platoda. Eşik bu
-platonun alt ucu (0,6) seçildi; tek tek değer denenmedi.
+**Gerekçe (dev, tam kesit; kayıtlı modelle):** Gezegensel olayların %86,2'si p(gezegensel) ≥ 0,5
+alıyor ama yalnız %41,2'si `max_resid_run ≥ 3`; kural 4'ün run kapısı sınıflandırıcının doğru
+kararlarının yarısını siliyordu. run ≥ 2 gezegenlerin %57,0'ını, tek merceklerin %18,0'ını
+geçiriyor (run ≥ 3: %2,2; tek merceklerde p ≥ 0,5: %22,8). Gerçek `decide_microlens` hattıyla
+(tüm artefakt kapıları dahil), %95 grup bootstrap aralıklarıyla:
+
+| eşik çifti | anomaly_recall | single_false_anomaly |
+|---|---|---|
+| p ≥ 0,5, run ≥ 3 (Tur 0) | 0.374 [0.344, 0.404] | 0.019 [0.011, 0.027] |
+| p ≥ 0,5, run ≥ 2 | 0.480 [0.451, 0.507] | 0.047 [0.035, 0.061] |
+| p ≥ 0,6, run ≥ 2 (Tur 1) | 0.451 [0.420, 0.479] | 0.029 [0.019, 0.040] |
+
+p ≥ 0,5'te single_false_anomaly'nin GA üst sınırı 0,061 > 0,05; bu yüzden eşik 0,6'ya
+çekildi. İzotonik kalibrasyon kaba basamaklı (gezegensel + tek mercekte 61 farklı değer,
+durma tablosu). 0,5 ile 0,6 arasındaki ve 0,6'nın üstündeki eşikler kayıtlı bir betikle
+ölçülmedi; yalnız bu üç çift ölçüldü.
+
+Yeniden üretim (paylar ve tablo; yalnız train → dev; JSONL'nin tüm satırları ayrıştırılır ama
+test satırlarının etiketleri ve öznitelikleri kullanılmaz):
+`python -X utf8 -m benchmark.microlens_dev_explore --rows benchmark/microlens_results/microlens_all.jsonl`
 
 | metrik | değer | %95 GA (grup bootstrap, 1560 grup) |
 |---|---|---|
@@ -84,7 +97,7 @@ Kalan ucuz değişikliklerin hiçbiri anomaly_recall ≥ 0,80'e yaklaşamaz; iki
    78 gezegen (2'si zaten olay kapısında OLAY YOK; olay kapısını geçen 76) de Review Focus #1
    gereği anomali olamaz.
 
-Yeniden üretim (yalnız train → dev, test okunmaz; ~30 s):
+Yeniden üretim (yalnız train → dev; test satırlarının etiketleri ve öznitelikleri kullanılmaz; ~30 s):
 `python -X utf8 -m benchmark.microlens_dev_explore --rows benchmark/microlens_results/microlens_all.jsonl`
 
 | varyant | AUC ham | TPR@3% ham | TPR@5% ham | AUC kalibre | TPR@3% kalibre | TPR@5% kalibre | farklı kalibre değer |
@@ -105,7 +118,7 @@ Kök neden fit tarafında: PSPL fiti kısa sıçramalara kilitleniyor (dev'de `a
 tE sınırda — gezegenlerin %19'u, tek merceklerin %27'si; yalnız tE sınırda %12 / %12, çoğu
 tE = 0,05 gün alt sınırı); gezegen sapması artıkta görünmüyor. Bu ancak yeni bir
 ağır geçişle (ör. sapma bölgesi maskelenmiş ikinci fit ya da yeni artık öznitelikleri) çözülür.
-Test bölümüne bakılmadı.
+Test bölümü skorlanmadı; test satırlarının etiketleri ve öznitelikleri kullanılmadı.
 
 ## Tur 2 — yerel ön deneme (go/no-go)
 
