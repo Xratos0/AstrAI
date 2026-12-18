@@ -1,0 +1,175 @@
+"""Mikromercek statü kuralları: sahte fit/öznitelik/olasılıklarla, fit ya da veri yok."""
+import math
+
+import pytest
+
+from astrai.core.verdict import CheckResult
+from astrai.microlens.fit import PSPLFit
+from astrai.microlens.schema import MLClass
+from astrai.microlens.vetting import (ANOMALY_MIN_RUN, EVENT_DCHI2, MLStatus,
+                                      decide_microlens, microlens_checks)
+
+FORBIDDEN = ("gezegen bulundu", "onay", "confirmed")
+
+
+def mkfit(tE=10.0, fs=1.0, dchi2=500.0, converged=True):
+    return PSPLFit(t0=100.0, u0=0.1, tE=tE, fs=fs, fb=0.0, chi2=1000.0,
+                   chi2_flat=1000.0 + dchi2, dof=990, converged=converged)
+
+
+def mkfeats(**kw):
+    f = {"peak_coverage": 1.0, "near_edge": False, "max_resid_run": 0,
+         "n_event_points": 50, "chi2_dof": 1.0}
+    f.update(kw)
+    return f
+
+
+def mkprobs(single=0.9, planet=0.0, variable=0.0, binary=None):
+    p = {MLClass.SINGLE_LENS: single, MLClass.PLANETARY_ANOMALY: planet,
+         MLClass.VARIABLE_OR_ARTIFACT: variable}
+    if binary is not None:
+        p[MLClass.BINARY_STAR] = binary
+    return p
+
+
+def status(fit=None, feats=None, probs=None):
+    return decide_microlens(fit or mkfit(), feats or mkfeats(), probs or mkprobs())["status"]
+
+
+def test_no_event_small_delta_chi2():
+    assert status(fit=mkfit(dchi2=EVENT_DCHI2 - 1)) is MLStatus.NO_EVENT
+
+
+def test_no_event_not_converged():
+    assert status(fit=mkfit(converged=False)) is MLStatus.NO_EVENT
+
+
+def test_gate_is_absolute_not_per_dof():
+    big = mkfit(dchi2=EVENT_DCHI2 + 1)
+    assert status(fit=big) is not MLStatus.NO_EVENT
+
+
+def test_non_positive_source_flux_is_no_event_with_reason():
+    out = decide_microlens(mkfit(fs=-0.5), mkfeats(), mkprobs(planet=0.9))
+    assert out["status"] is MLStatus.NO_EVENT
+    assert any("kaynak akısı" in r for r in out["reasons"])
+
+
+def test_no_event_beats_variable():
+    assert status(fit=mkfit(dchi2=1.0), probs=mkprobs(variable=0.9)) is MLStatus.NO_EVENT
+
+
+def test_variable():
+    assert status(probs=mkprobs(single=0.3, variable=0.6)) is MLStatus.VARIABLE
+
+
+def test_variable_beats_artifact():
+    s = status(feats=mkfeats(peak_coverage=0.1), probs=mkprobs(variable=0.7))
+    assert s is MLStatus.VARIABLE
+
+
+def test_low_coverage_artifact():
+    assert status(feats=mkfeats(peak_coverage=0.1)) is MLStatus.ARTIFACT_SUSPECT
+
+
+def test_season_edge_artifact():
+    assert status(feats=mkfeats(near_edge=True)) is MLStatus.ARTIFACT_SUSPECT
+
+
+def test_few_event_points_artifact():
+    assert status(feats=mkfeats(n_event_points=4)) is MLStatus.ARTIFACT_SUSPECT
+
+
+def test_gap_over_peak_never_anomaly():
+    out = decide_microlens(mkfit(), mkfeats(peak_coverage=0.1, max_resid_run=10),
+                           mkprobs(single=0.05, planet=0.9))
+    assert out["status"] is MLStatus.ARTIFACT_SUSPECT
+    assert any("kapsama" in r.lower() for r in out["reasons"])
+
+
+def test_single_cosmic_ray_never_anomaly():
+    out = decide_microlens(mkfit(), mkfeats(n_event_points=1, max_resid_run=1),
+                           mkprobs(single=0.05, planet=0.95))
+    assert out["status"] is MLStatus.ARTIFACT_SUSPECT
+
+
+def test_t0_outside_span_artifact():
+    out = decide_microlens(mkfit(), mkfeats(near_edge=True, peak_coverage=0.0),
+                           mkprobs(planet=0.9))
+    assert out["status"] is MLStatus.ARTIFACT_SUSPECT
+
+
+def test_anomaly_planet():
+    s = status(feats=mkfeats(max_resid_run=ANOMALY_MIN_RUN), probs=mkprobs(single=0.2, planet=0.6))
+    assert s is MLStatus.ANOMALY
+
+
+def test_anomaly_sums_planet_and_binary():
+    s = status(feats=mkfeats(max_resid_run=5), probs=mkprobs(single=0.2, planet=0.3, binary=0.3))
+    assert s is MLStatus.ANOMALY
+
+
+def test_high_prob_short_run_not_anomaly():
+    p = mkprobs(single=0.1, planet=0.9)
+    assert status(feats=mkfeats(max_resid_run=ANOMALY_MIN_RUN - 1), probs=p) is MLStatus.SINGLE_LENS
+    assert status(fit=mkfit(tE=0.5), feats=mkfeats(max_resid_run=1), probs=p) is MLStatus.SHORT_EVENT
+
+
+def test_probs_without_binary_key():
+    out = decide_microlens(mkfit(), mkfeats(max_resid_run=5), mkprobs(planet=0.6))
+    assert set(out["probs"]) == {c.value for c in MLClass}
+    assert out["probs"][MLClass.BINARY_STAR.value] == 0.0
+    assert out["status"] is MLStatus.ANOMALY
+
+
+def test_short_event():
+    assert status(fit=mkfit(tE=0.8)) is MLStatus.SHORT_EVENT
+
+
+def test_anomaly_beats_short():
+    s = status(fit=mkfit(tE=0.8), feats=mkfeats(max_resid_run=6), probs=mkprobs(single=0.1, planet=0.8))
+    assert s is MLStatus.ANOMALY
+
+
+def test_single_lens():
+    assert status() is MLStatus.SINGLE_LENS
+
+
+def test_output_shape():
+    out = decide_microlens(mkfit(), mkfeats(), mkprobs())
+    assert out["status_tr"] == out["status"].tr and out["status_code"] == out["status"].code
+    assert out["reasons"] and all(isinstance(r, str) for r in out["reasons"])
+    assert [c["code"] for c in out["checks"]][:1] == ["event"]
+    assert {"event", "variable", "coverage", "edge", "anomaly", "short"} <= {c["code"] for c in out["checks"]}
+
+
+def test_nan_coverage_is_not_a_pass():
+    s = status(feats=mkfeats(peak_coverage=math.nan))
+    assert s is MLStatus.ARTIFACT_SUSPECT
+
+
+def test_checks_event_fail_result():
+    ch = {c.code: c for c in microlens_checks(mkfit(dchi2=1.0), mkfeats(), mkprobs())}
+    assert ch["event"].result is CheckResult.FAIL
+
+
+CASES = [
+    dict(fit=mkfit(dchi2=1.0)),
+    dict(fit=mkfit(fs=-1.0)),
+    dict(probs=mkprobs(variable=0.9)),
+    dict(feats=mkfeats(peak_coverage=0.1)),
+    dict(feats=mkfeats(near_edge=True)),
+    dict(feats=mkfeats(n_event_points=1, max_resid_run=1)),
+    dict(feats=mkfeats(max_resid_run=6), probs=mkprobs(single=0.1, planet=0.8)),
+    dict(fit=mkfit(tE=0.5)),
+    dict(),
+]
+
+
+@pytest.mark.parametrize("kw", CASES)
+def test_never_says_confirmed(kw):
+    out = decide_microlens(kw.get("fit") or mkfit(), kw.get("feats") or mkfeats(),
+                           kw.get("probs") or mkprobs())
+    texts = [out["status_tr"], *out["reasons"]]
+    for t in texts:
+        assert not any(w in t.lower() for w in FORBIDDEN), t
