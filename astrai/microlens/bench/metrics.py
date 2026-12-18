@@ -13,6 +13,7 @@ STOP_RULE = StopRule({"anomaly_recall": (">=", 0.80), "single_false_anomaly": ("
                       "variable_catch": (">=", 0.90)}, max_rounds=5)
 
 _ANOMALY_TRUTH = {MLClass.PLANETARY_ANOMALY.value, MLClass.BINARY_STAR.value}
+MIN_GROUPS_FOR_CLUSTER = 10  # bunun altında grup bootstrap anlamsız (tek grup → sıfır genişlik)
 _RATES = ("anomaly_recall", "planetary_recall", "single_false_anomaly", "variable_catch",
           "early_anomaly_rate")
 
@@ -46,7 +47,8 @@ def score(rows: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
 
     Geçerli: `error` boş ve `status_full` dolu. Payda 0 ise oran ve aralık None.
     `group` kolonu varsa (ve geçerli satırlarda dolu) aralıklar grupları yeniden örnekleyerek
-    hesaplanır (`ci_method` = "group", `n_groups`); yoksa olay bootstrap'i ("event")."""
+    hesaplanır (`ci_method` = "group", `n_groups`); yoksa ya da grup sayısı MIN_GROUPS_FOR_CLUSTER'ın altındaysa olay bootstrap'i ("event";
+    `n_groups` yine raporlanır)."""
     err = rows["error"].notna().to_numpy(dtype=bool)
     empty = (~err) & rows["status_full"].isna().to_numpy(dtype=bool)
     v = rows[~err & ~empty].reset_index(drop=True)
@@ -66,9 +68,11 @@ def score(rows: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
     out: dict = {"n": int(len(rows)), "n_errors": int(err.sum()), "n_empty": int(empty.sum())}
     for k, (num, den) in flags.items():
         out[k] = float(num.sum() / den.sum()) if den.sum() else None
-    by_group = "group" in v.columns and len(v) > 0 and bool(v["group"].notna().all())
+    has_group = "group" in v.columns and len(v) > 0 and bool(v["group"].notna().all())
+    n_groups = int(v["group"].nunique()) if has_group else None
+    by_group = has_group and n_groups >= MIN_GROUPS_FOR_CLUSTER
     out["ci_method"] = "group" if by_group else "event"
-    out["n_groups"] = int(v["group"].nunique()) if by_group else None
+    out["n_groups"] = n_groups
     if not len(v):
         out["ci"] = {k: None for k in flags}
     elif by_group:

@@ -283,9 +283,9 @@ def test_group_bootstrap_is_wider_than_event_bootstrap():
 
 
 def test_group_bootstrap_resamples_whole_groups():
-    s = metrics.score(_clustered_rows(n_groups=2, per_group=5), n_boot=200)
+    s = metrics.score(_clustered_rows(n_groups=10, per_group=5), n_boot=200)
     lo, hi = s["ci"]["anomaly_recall"]
-    assert lo in (0.0, 0.5, 1.0) and hi in (0.0, 0.5, 1.0)     # tüm grup birlikte gelir; ara değer yok
+    assert s["ci_method"] == "group" and hi - lo >= 0.4        # 10 homojen grup: aralık geniş
 
 
 def test_build_frame_carries_group(monkeypatch):
@@ -338,3 +338,14 @@ def test_crashed_worker_row_keeps_truth_and_group(tmp_path, monkeypatch):
     row = json.loads(out.read_text(encoding="utf-8"))
     assert row["truth_cls"] == "planetary_anomaly" and row["group"] == "ml-9" and row["split"] == "dev"
     assert row["error"].startswith("RuntimeError")
+
+
+def test_too_few_groups_falls_back_to_event_bootstrap():
+    s = metrics.score(_clustered_rows(n_groups=metrics.MIN_GROUPS_FOR_CLUSTER - 1, per_group=10))
+    assert s["ci_method"] == "event" and s["n_groups"] == metrics.MIN_GROUPS_FOR_CLUSTER - 1
+    one = _clustered_rows(n_groups=4, per_group=10)
+    one["group"] = "ext2018"
+    s1 = metrics.score(one)
+    assert s1["ci_method"] == "event" and s1["n_groups"] == 1
+    lo, hi = s1["ci"]["anomaly_recall"]
+    assert hi > lo                                              # sıfır genişlikli aralık yok

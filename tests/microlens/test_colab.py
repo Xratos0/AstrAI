@@ -75,3 +75,22 @@ def test_notebook_uses_real_runner_flags_and_trains_nothing():
     for banned in ("evaluate", "train(", "score(", "pip install -r requirements.txt"):
         assert banned not in code, banned
     assert "OPENBLAS_NUM_THREADS" in code and "microlens_all.jsonl" in code
+
+
+def _code():
+    return "\n".join("".join(c["source"]) for c in _cells() if c["cell_type"] == "code")
+
+
+def test_notebook_kernel_imports_no_numeric_stack_and_pins_nothing():
+    code = _code()
+    assert not re.search(r"^\s*(import|from)\s+(pandas|numpy|pyarrow|scipy|xgboost|sklearn)\b", code, re.M)
+    pips = [ln for ln in code.splitlines() if "pip install" in ln]
+    assert pips == ["!pip install -q -r requirements-microlens.txt"]
+    assert not re.search(r"(numpy|scipy|xgboost|pandas|scikit-learn)==", code)
+
+
+def test_notebook_atomic_backup_and_exit_code():
+    code = _code()
+    assert code.count("os.replace(") == 1 and "safe_copy(OUT, DRIVE_OUT)" in code
+    assert "shutil.copy(OUT, DRIVE_OUT)" not in code                 # Drive'a doğrudan yazılmaz
+    assert "HEAVY_RC" in code and "UYARI" in code
