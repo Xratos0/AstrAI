@@ -176,3 +176,76 @@ def test_challenge2018_missing_folder(tmp_path):
     with pytest.raises(FileNotFoundError) as e:
         challenge2018.load(tmp_path / "yok")
     assert "microlensing-source.org" in str(e.value)
+
+
+# --- ucuz geçiş: kesit başına öznitelik ve uçtan uca main -------------------------------------
+
+def _fit_dict(t0=36.0):
+    return dict(t0=t0, u0=0.1, tE=20.0, fs=1.0, fb=0.0, chi2=100.0, chi2_flat=5000.0, dof=90,
+                converged=True, at_bound=False)
+
+
+def _cut_rec(marker, **feat_over):
+    from astrai.microlens.features import FEATURE_NAMES
+    feats = dict.fromkeys(FEATURE_NAMES, 0.0)
+    feats.update(chi2_dof=marker, peak_coverage=1.0, n_event_points=50.0, max_resid_run=0.0)
+    feats.update(feat_over)
+    return {"fit": _fit_dict(), "feats": feats}
+
+
+def test_build_frame_uses_each_cuts_own_features(monkeypatch):
+    seen = {}
+
+    def spy(model, X):
+        seen[len(seen)] = X["chi2_dof"].tolist()
+        return pd.DataFrame([[0.0, 1.0, 0.0, 0.0]] * len(X), columns=[c.value for c in MLClass], index=X.index)
+
+    monkeypatch.setattr(evaluate, "predict_proba", spy)
+    rows = []
+    for i in range(2):
+        cuts = {name: _cut_rec(10.0 * (j + 1) + i) for j, name in enumerate(("full", "m5", "0", "p5"))}
+        rows.append({"event_id": f"e{i}", "split": "dev", "truth_cls": "single_lens", "group": "g",
+                     "cuts": cuts, "runtime_s": 1.0, "error": None})
+    rows[1]["cuts"]["m5"] = None                        # boş kesit: o kesite satır gitmez
+    evaluate.build_frame(rows, model=object())
+    # çağrı sırası full, m5, 0, p5; her çağrı yalnız kendi kesitinin değerlerini görür
+    assert seen == {0: [10.0, 11.0], 1: [20.0], 2: [30.0, 31.0], 3: [40.0, 41.0]}
+
+
+def _heavy_rows():
+    rng = np.random.default_rng(0)
+    rows = []
+    for cls, base in (("single_lens", 1.0), ("planetary_anomaly", 5.0), ("variable_or_artifact", 25.0)):
+        for split, n in (("train", 30), ("dev", 8)):
+            for i in range(n):
+                feats = dict(chi2_dof=base + rng.normal(0, 0.3))
+                cut = _cut_rec(feats["chi2_dof"])
+                rows.append({"event_id": f"{cls}-{split}-{i}", "split": split, "truth_cls": cls,
+                             "group": f"g-{cls}-{split}-{i}", "cuts": {"full": cut, "m5": cut, "0": cut, "p5": cut}
+                             if split == "dev" else {"full": cut},
+                             "runtime_s": 1.0 + i, "error": None})
+    return rows
+
+
+def test_evaluate_main_end_to_end(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "heavy.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in _heavy_rows()) + "\n", encoding="utf-8")
+    log = tmp_path / "dev_log.md"
+    monkeypatch.setattr(evaluate, "DEV_LOG", log)
+
+    with pytest.raises(SystemExit) as e:                  # --final yok: reddedilir, günlük yazılmaz
+        evaluate.main(["--rows", str(path), "--split", "test"])
+    assert e.value.code not in (0, None) and not log.exists()
+
+    model_out = tmp_path / "m.joblib"
+    evaluate.main(["--rows", str(path), "--split", "dev", "--final", "--model-out", str(model_out)])
+    printed = json.loads(capsys.readouterr().out)
+    saved = json.loads((tmp_path / "heavy_dev_score.json").read_text(encoding="utf-8"))
+    assert printed == saved and model_out.exists()
+    for k in ("anomaly_recall", "planetary_recall", "single_false_anomaly", "variable_catch",
+              "early_anomaly_rate", "confusion", "ece", "median_runtime_s", "ci", "n", "n_errors", "n_empty"):
+        assert k in printed, k
+    assert printed["n"] == 24 and printed["n_errors"] == 0   # yalnız dev satırları skorlandı
+    assert printed["variable_catch"] >= 0.5                       # sınıflar ayrılabilir: model gerçekten eğitildi
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert sum("split=dev" in x for x in lines) == 1
