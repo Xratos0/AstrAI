@@ -14,3 +14,6 @@ benchmark/cache/
 
 /live/
 data/microlens/
+
+models/*
+!models/.gitkeep
