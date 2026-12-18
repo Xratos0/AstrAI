@@ -26,12 +26,22 @@ def _all_finite(d):
     return all(np.isfinite(v) for v in d.values())
 
 
+V1_NAMES = [
+    "delta_chi2_per_dof", "log_tE", "u0", "blend_frac", "peak_snr", "asymmetry",
+    "max_resid_run", "max_window_chi2", "peak_coverage", "near_edge",
+    "eta_von_neumann", "skew_mag", "n_event_points", "chi2_dof",
+]
+V2_NEW = ["exc_chi2_1h", "exc_chi2_3h", "exc_chi2_12h", "binned_run_1h", "bump_dchi2",
+          "robust_log_tE", "robust_at_bound", "dchi2_std_vs_robust"]
+
+
 def test_feature_names():
-    assert FEATURE_NAMES == [
-        "delta_chi2_per_dof", "log_tE", "u0", "blend_frac", "peak_snr", "asymmetry",
-        "max_resid_run", "max_window_chi2", "peak_coverage", "near_edge",
-        "eta_von_neumann", "skew_mag", "n_event_points", "chi2_dof",
-    ]
+    from astrai.microlens.features import FEATURE_NAMES_BY_VERSION, FEATURE_NAMES_V1, FEATURE_VERSION
+
+    assert FEATURE_NAMES_V1 == V1_NAMES  # sürüm 1 değişmez (Tur 0/1 yeniden üretimi)
+    assert FEATURE_VERSION == 2
+    assert FEATURE_NAMES == V1_NAMES + V2_NEW
+    assert FEATURE_NAMES_BY_VERSION == {1: V1_NAMES, 2: V1_NAMES + V2_NEW}
     assert "n_points" not in FEATURE_NAMES  # ham nokta sayısı kaynak sızıntısı (C3 kararı)
     from astrai.microlens.features import NON_FIT_FEATURES
 
@@ -388,3 +398,191 @@ def test_hand_made_fit_values():
     assert abs(d["blend_frac"] - 0.25) < 1e-12
     assert d["chi2_dof"] == 2.0
     assert d["delta_chi2_per_dof"] == 88.0
+
+
+# --- Tur 2: öznitelik sürümü 2 (dayanıklı fit artıkları, pencereli artık öznitelikleri) ----------
+
+CADENCE_D = 12.1 / 1440.0
+MIN_BINNED_RUN = 3  # vetting.ANOMALY_MIN_BINNED_RUN'ın başlangıç değeri (brief D)
+
+
+def _inject_sigma(lc, mask, k):
+    """Akı uzayında maskeli noktalara k·σ ekler (σ = fit.py'nin akı hatası)."""
+    flux = 10.0 ** (-0.4 * (lc.mag - MAG_ZP))
+    sig = flux * lc.mag_err * 0.4 * np.log(10.0)
+    flux = flux + k * sig * mask
+    return MLLightCurve(lc.event_id, lc.t, MAG_ZP - 2.5 * np.log10(flux), lc.mag_err, lc.band)
+
+
+def _box(lc, start, hours):
+    return ((lc.t >= start) & (lc.t < start + hours / 24.0)).astype(float)
+
+
+def test_version1_is_exact_subset_of_version2():
+    from astrai.microlens.features import FEATURE_NAMES_V1
+
+    for lc in (make_pspl(), make_planetary(), make_variable(), make_flat()):
+        f = fit_pspl(lc)
+        d1 = extract(lc, f, version=1)
+        d2 = extract(lc, f)
+        assert list(d1) == FEATURE_NAMES_V1 and list(d2) == FEATURE_NAMES
+        assert d1 == {k: d2[k] for k in FEATURE_NAMES_V1}
+
+
+def test_unknown_version_raises():
+    lc = make_pspl()
+    with pytest.raises(ValueError):
+        extract(lc, fit_pspl(lc), version=3)
+
+
+def test_v2_fields_zero_without_event():
+    for lc in (make_flat(), MLLightCurve("e", np.array([]), np.array([]), np.array([]), np.array([]))):
+        d = extract(lc, fit_pspl(lc))
+        assert all(d[k] == 0.0 for k in V2_NEW), d
+
+
+def test_exc_chi2_definition():
+    from astrai.microlens.features import _exc_chi2
+
+    t = np.arange(0.0, 2.0, CADENCE_D)
+    r = np.zeros_like(t)
+    r[100:105] = 3.0  # 5 nokta, Σr² = 45
+    assert _exc_chi2(t, r, 1 / 24) == pytest.approx(45.0 - 5.0)   # 1 sa pencere 5 nokta
+    assert _exc_chi2(t, r, 3 / 24) == pytest.approx(45.0 - 15.0)  # 3 sa pencere 15 nokta
+    assert _exc_chi2(t, r, 0.5) == 0.0  # 60 noktalı pencere: 45 − 60 < 0 → 0'a kırpılır
+    # < 3 noktalı pencere sayılmaz
+    assert _exc_chi2(np.array([0.0, 0.5, 1.0]), np.array([50.0, 50.0, 50.0]), 1 / 24) == 0.0
+    assert _exc_chi2(np.array([]), np.array([]), 1 / 24) == 0.0
+
+
+def test_binned_run_definition():
+    from astrai.microlens.features import BIN_PHASES, _binned_run, _binned_run_phase
+
+    run0 = lambda t_, r_: _binned_run_phase(t_, r_, 0.0)  # noqa: E731 - tek faz, kutular t[0]'dan
+    t = np.arange(0.0, 1.0, CADENCE_D)
+    k = np.floor(t * 24.0 + 1e-9)
+    r = np.zeros_like(t)
+    r[(k >= 2) & (k <= 4)] = 2.0  # 3 ardışık kutu, kutu başına z = 2·√n ≈ 4,5
+    assert run0(t, r) == 3.0
+    ray = np.zeros_like(t)
+    ray[50] = 100.0  # tek nokta yalnız bir kutuyu etkiler
+    assert run0(t, ray) == 1.0 and _binned_run(t, ray) == 1.0  # her fazda tek kutu
+    alt = np.zeros_like(t)
+    alt[k == 2], alt[k == 3], alt[k == 4] = 2.0, -2.0, 2.0  # işaret değişirse dizi kırılır
+    assert run0(t, alt) == 1.0
+    gap = k != 3  # ortadaki kutu boş: kutular ardışık değil
+    assert run0(t[gap], r[gap]) == 1.0
+    one = ~((k == 3) & (np.arange(t.size) % 5 != 0))  # ortadaki kutuda tek nokta: geçersiz kutu
+    assert run0(t[one], r[one]) == 1.0
+    assert _binned_run(t, np.zeros_like(t)) == 0.0
+    assert _binned_run(np.array([]), np.array([])) == 0.0
+    # Faz: kutu ortasında başlayan 2 saatlik blok tek fazda yalnız 1 tam kutu kaplar;
+    # 15 dk kaydırılmış fazlardan biri 2 kutuyu (≥ %75 dolu) yakalar.
+    assert BIN_PHASES == 4
+    mid = np.zeros_like(t)
+    mid[(t >= 2.5 / 24) & (t < 4.5 / 24)] = 2.0
+    assert run0(t, mid) == 1.0
+    assert _binned_run(t, mid) == 2.0
+
+
+def test_bump_dchi2_recovers_injected_gaussian():
+    from astrai.microlens.features import _bump_dchi2
+
+    t = np.arange(0.0, 6.0, CADENCE_D)
+    sig = np.full(t.size, 0.5)
+    g = 3.0 * np.exp(-0.5 * ((t - 3.1) / 0.08) ** 2)  # akı tümseği
+    r = g / sig
+    gain = _bump_dchi2(t, r, sig, centres=[3.0])
+    assert gain == pytest.approx(float(r @ r), rel=1e-3)  # tam modellenebilir: Δχ² = Σr²
+    assert _bump_dchi2(t, -r, sig, centres=[3.0]) == pytest.approx(gain, rel=1e-6)  # çukur da
+    noise = np.random.default_rng(0).normal(size=t.size)
+    assert _bump_dchi2(t, noise, sig, centres=[1.0, 3.0, 5.0]) < 30.0
+    assert _bump_dchi2(t, r, sig, centres=[]) == 0.0
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("t_ray", [30.0, 36.03, 41.7])
+def test_cosmic_ray_cannot_reach_binned_run(seed, t_ray):
+    # Brief D: tek kozmik ışın noktası (100σ bile) binned_run_1h ≥ 3'e ulaşamaz; yalnız kendi
+    # kutusunu etkiler (seed 1'in temiz eğrisinde gürültüden zaten 2'lik bir dizi var).
+    lc = make_pspl(u0=0.1, tE=20.0, seed=seed)
+    one = np.zeros(len(lc.t))
+    one[int(np.argmin(np.abs(lc.t - t_ray)))] = 1.0
+    d = _feat(_inject_sigma(lc, one, 100.0))
+    assert _all_finite(d)
+    assert d["binned_run_1h"] < MIN_BINNED_RUN
+    assert d["binned_run_1h"] <= max(1.0, _feat(lc)["binned_run_1h"])
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_two_hour_two_sigma_bump(seed):
+    # 2 saatlik, nokta başına +2σ tümsek (~10 nokta, toplam S/N ≈ 6,3). 1 saatlik kutularda en
+    # çok 2 tam kutu kaplar → binned_run_1h ≥ 2; brief'in istediği ≥ 3'e ulaşamaz (bkz. rapor).
+    lc = make_pspl(u0=0.1, tE=20.0, seed=seed)
+    d = _feat(_inject_sigma(lc, _box(lc, 40.013, 2.0), 2.0))
+    assert d["binned_run_1h"] >= 2.0
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_four_hour_two_sigma_bump_reaches_binned_gate(seed):
+    # 4 saatlik +2σ tümsek her kutu fazında ≥ 3 tam kutu kaplar (kutu başına z ≈ 2·√5 ≈ 4,5).
+    lc = make_pspl(u0=0.1, tE=20.0, seed=seed)
+    clean = _feat(lc)
+    d = _feat(_inject_sigma(lc, _box(lc, 40.013, 4.0), 2.0))
+    assert d["binned_run_1h"] >= MIN_BINNED_RUN
+    assert d["max_resid_run"] <= 3.0  # nokta başına 3σ dizisi bunu görmez
+    assert d["exc_chi2_3h"] > clean["exc_chi2_3h"] + 15.0
+    assert d["bump_dchi2"] > clean["bump_dchi2"] + 30.0
+
+
+def test_planetary_v2_values():
+    p, s = _feat(make_planetary()), _feat(make_pspl())
+    assert p["exc_chi2_1h"] > 100.0 and p["exc_chi2_12h"] > p["exc_chi2_1h"]
+    assert p["binned_run_1h"] >= 3.0
+    assert p["bump_dchi2"] > 100.0
+    assert s["exc_chi2_3h"] < 30.0 and s["bump_dchi2"] < 40.0 and s["binned_run_1h"] <= 2.0
+    assert abs(s["robust_log_tE"] - np.log10(20.0)) < 0.03
+    assert s["robust_at_bound"] == 0.0
+    assert abs(s["dchi2_std_vs_robust"]) < 1e-3
+
+
+def test_robust_fit_is_used_and_compared_on_same_points():
+    from astrai.microlens.features import _residuals
+    from astrai.microlens.fit import fit_pspl_robust
+
+    lc = make_planetary()
+    f = fit_pspl(lc)
+    rob = fit_pspl_robust(lc, f)
+    d = extract(lc, f, robust=rob)
+    assert d == extract(lc, f)  # robust verilmezse aynısı burada hesaplanır
+    r = _residuals(lc.t, lc.mag, lc.mag_err, rob)
+    assert d["dchi2_std_vs_robust"] == pytest.approx((f.chi2 - float(r @ r)) / len(lc.t))
+    assert d["robust_log_tE"] == pytest.approx(np.log10(rob.tE))
+    same = extract(lc, f, robust=f)  # dayanıklı = standart → fark 0
+    assert same["dchi2_std_vs_robust"] == 0.0 and same["robust_log_tE"] == same["log_tE"]
+
+
+def test_robust_failure_falls_back_to_standard_fit(monkeypatch):
+    from astrai.microlens import features as F
+    from astrai.microlens.fit import _failed
+
+    lc = make_planetary()
+    f = fit_pspl(lc)
+    monkeypatch.setattr(F, "fit_pspl_robust", lambda lc_, start=None, band=None: _failed(1.0, 10))
+    d = extract(lc, f)
+    assert _all_finite(d)
+    assert d["robust_log_tE"] == d["log_tE"]
+    assert d["robust_at_bound"] == float(f.at_bound)
+    assert d["dchi2_std_vs_robust"] == 0.0
+    assert d == extract(lc, f, robust=f)  # pencereli alanlar standart fit artıklarından
+
+
+def test_v2_hand_made_fits_finite():
+    # Elle kurulmuş tuhaf fitler (sönükleşme, tE = 500, kısa tE) v2 alanlarında da sonlu.
+    dip = _dip()
+    f0 = 10 ** (-0.4 * (20.0 - MAG_ZP))
+    for lc, f in ((dip, PSPLFit(36.0, 0.3, 5.0, -0.2 * f0, 1.2 * f0, 1e5, 1e7, len(dip.t) - 5, True)),
+                  (make_flat(), PSPLFit(36.0, 1.0, 500.0, 0.01 * f0, f0, 1000.0, 1100.0, 8563, True)),
+                  (make_flat(), PSPLFit(36.0, 1.0, 0.05, 0.1 * f0, f0, 8600.0, 8700.0, 8563, True))):
+        d = extract(lc, f)
+        assert list(d) == FEATURE_NAMES and _all_finite(d)
