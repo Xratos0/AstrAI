@@ -106,3 +106,61 @@ tE sınırda — gezegenlerin %19'u, tek merceklerin %27'si; yalnız tE sınırd
 tE = 0,05 gün alt sınırı); gezegen sapması artıkta görünmüyor. Bu ancak yeni bir
 ağır geçişle (ör. sapma bölgesi maskelenmiş ikinci fit ya da yeni artık öznitelikleri) çözülür.
 Test bölümüne bakılmadı.
+
+## Tur 2 — yerel ön deneme (go/no-go)
+
+**Bu bir durma kuralı ölçümü değildir.** Yerel, sınırlı bir altkümede sürüm 1 ve sürüm 2
+özniteliklerinin karşılaştırmasıdır; Tur 2'nin dev ölçümü yeni Colab ağır geçişinden
+(`microlens_v2.jsonl`) sonra tam dev bölümünde yapılacak. **Test bölümüne dokunulmadı:** hedef
+tablosundaki test satırları her şeyden önce atıldı; test olaylarının eğrisi, etiketi ya da
+özniteliği hiçbir adımda okunmadı. Eşikler ayarlanmadı (`ANOMALY_PROB = 0.6`,
+`ANOMALY_MIN_RUN = 2`, `ANOMALY_MIN_BINNED_RUN = 3` başlangıç değeri).
+
+**Değişiklik (kod):** dayanıklı PSPL yeniden fiti (`fit_pspl_robust`, soft_l1, f_scale 2σ) ve
+öznitelik sürümü 2: sürüm 1'in 14 alanı aynen, ek olarak `exc_chi2_1h/3h/12h` (olay bölgesinde
+1 sa / 3 sa / 12 sa pencerede Σr² − n en büyüğü), `binned_run_1h` (1 saatlik kutularda
+z = ortalama(r)·√n, |z| > 3 aynı işaretli ardışık kutu dizisi, dört kutu fazının en büyüğü),
+`bump_dchi2` (Gauss tümsek/çukur eklemenin Δχ² kazancı), `robust_log_tE`, `robust_at_bound`,
+`dchi2_std_vs_robust`. Kural 4: olasılık ≥ 0,6 ve (`max_resid_run ≥ 2` ya da
+`binned_run_1h ≥ 3`); alan yoksa (sürüm 1 satırı) ikinci dal kapalı.
+
+**Veri:** yerel önbellek (sınıf başına 1500 ML + 1500 yanlış pozitif) ve
+`benchmark/microlens_targets.csv` (aynı grup karması bölmesi). Tohum 0 ile sınıf başına 400
+train; dev'de sınıf başına 300 hedeflendi ama yerelde daha az olduğu için gezegensel ve tek
+mercekte dev'in tamamı alındı: train 400 / 400 / 400, dev 260 gezegensel / 279 tek mercek /
+300 değişen (2039 olay), yalnız tam kesit. Sürüm 1 alanları sürüm 2'nin birebir alt kümesi
+(2039/2039 eşit); bu yüzden tek hesapla iki sürüm karşılaştırıldı. Sınıflandırıcı her sürüm için
+ayrı eğitildi (`classify.train`, aynı ayarlar).
+
+Komut: `python -X utf8 -m benchmark.microlens_tur2_gonogo --workers 4` (4 işçi, BLAS iş
+parçacığı 1). Duvar süresi 1920 s (32 dk; öznitelik hesabı 1917 s).
+
+Gezegensel–tek mercek ayrımı (dev; TPR@x = yanlış pozitif oranı ≤ x iken en yüksek doğru
+pozitif oranı, kural kapıları uygulanmadan):
+
+| sürüm | AUC ham | TPR@3% ham | TPR@5% ham | AUC kalibre | TPR@3% kalibre | TPR@5% kalibre |
+|---|---|---|---|---|---|---|
+| v1 | 0.890 | 0.458 | 0.515 | 0.886 | 0.435 | 0.477 |
+| v2 | 0.896 | 0.515 | 0.569 | 0.891 | 0.485 | 0.569 |
+
+Mevcut eşiklerle `decide_microlens` (dev, tam kesit):
+
+| sürüm, kural 4 kapısı | anomaly_recall | single_false_anomaly | variable_catch |
+|---|---|---|---|
+| v1, run ≥ 2 | 0.481 | 0.043 | 0.920 |
+| v2, run ≥ 2 | 0.481 | 0.043 | 0.920 |
+| v2, run ≥ 2 ya da binned ≥ 3 | 0.508 | 0.043 | 0.920 |
+
+v1 ve v2'nin "run ≥ 2" satırlarının aynı çıkması rastlantı: 839 dev olayının 10'unda statü
+farklı, değişimler oranlarda birbirini götürüyor. Olasılık kapısından önce: dev gezegenlerin
+%57,3'ü run ≥ 2, %38,1'i binned ≥ 3, %60,0'ı ikisinden biri; tek merceklerde %18,6 / %1,8 /
+%18,6 (binned dal tek mercekte yeni olay eklemiyor).
+
+Süre (tam kesit, işçi başına tek iş parçacığı, 4 işçi eş zamanlı; medyan / ortalama): sürüm 1
+1,80 / 1,95 s, sürüm 2 3,21 / 3,66 s, fark 1,33 / 1,71 s (neredeyse tamamı dayanıklı fit).
+Dört kesitli dev olaylarında (tek süreç, 12 olay) oran ≈ 2,5.
+
+Okuma: sürüm 2 kalibre TPR@5%'i yerel altkümede 0,477 → 0,569 (+0,09), binned dal anomaly_recall'u
+0,481 → 0,508 yaptı, tek mercek yanlış anomali değişmedi. Örneklem küçük (260 / 279), aralık
+verilmedi; bu yön göstergesidir. Tavan hâlâ 0,80'in çok altında (kapı tavanı %60). Karar yeni
+Colab ağır geçişi ve tam dev ölçümüne bırakıldı; test bölümüne bakılmadı.
