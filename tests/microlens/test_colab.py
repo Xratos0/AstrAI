@@ -74,7 +74,7 @@ def test_notebook_uses_real_runner_flags_and_trains_nothing():
     assert used <= runner_flags | select_flags, used - (runner_flags | select_flags)
     for banned in ("evaluate", "train(", "score(", "pip install -r requirements.txt"):
         assert banned not in code, banned
-    assert "OPENBLAS_NUM_THREADS" in code and "microlens_all.jsonl" in code
+    assert "OPENBLAS_NUM_THREADS" in code and "microlens_v2.jsonl" in code
 
 
 def _code():
@@ -94,3 +94,16 @@ def test_notebook_atomic_backup_and_exit_code():
     assert code.count("os.replace(") == 1 and "safe_copy(OUT, DRIVE_OUT)" in code
     assert "shutil.copy(OUT, DRIVE_OUT)" not in code                 # Drive'a doğrudan yazılmaz
     assert "HEAVY_RC" in code and "UYARI" in code
+
+
+def test_notebook_output_is_v2_everywhere():
+    """Tur 2: çıktı microlens_v2.jsonl (OUT, Drive yedeği, devam, özet, son not); eski v1 dosya adı
+    (microlens_all.jsonl) defterin hiçbir hücresinde geçmez, Drive'daki v1 sonucu ezilmez."""
+    cells = _cells()
+    code = _code()
+    text = "\n".join("".join(c["source"]) for c in cells)
+    assert "microlens_all.jsonl" not in text
+    assert "OUT = '/content/results/microlens_v2.jsonl'" in code
+    assert "DRIVE_OUT = f'{DRIVE}/microlens_v2.jsonl'" in code
+    assert "MyDrive/AstrAI_v2/microlens_v2.jsonl" in code                       # özetin son satırı
+    assert "microlens_v2.jsonl" in "".join(cells[-1]["source"])                  # sonuç notu
