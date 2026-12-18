@@ -136,6 +136,17 @@ def _is_event(fit: PSPLFit) -> bool:
     return _usable(fit) and fit.delta_chi2 >= NO_EVENT_DCHI2
 
 
+def is_event(fit: PSPLFit) -> bool:
+    """Fit tabanlı alanlar (sürüm 2 dahil) hesaplanır mı: kullanılabilir fit ve Δχ² ≥ 50."""
+    return _is_event(fit)
+
+
+def robust_used(fit: PSPLFit, robust: PSPLFit | None) -> bool:
+    """Sürüm 2 alanları dayanıklı fitten mi hesaplandı (False: olay yok ya da standart fite
+    düşüldü). Meta veri; öznitelik değil."""
+    return robust is not None and _is_event(fit) and _usable(robust)
+
+
 def _flux_sigma(mag, err) -> tuple[np.ndarray, np.ndarray]:
     """fit.py ile aynı akı ve akı hatası (ağırlık w = 1/σ²)."""
     flux = 10.0 ** (-0.4 * (mag - MAG_ZP))

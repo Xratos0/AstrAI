@@ -57,7 +57,7 @@ def test_run_event_synthetic():
     assert set(row["cuts"]) == set(CUT_KEYS)
     for k in CUT_KEYS:
         assert row["cuts"][k] is not None, k
-        assert set(row["cuts"][k]) == {"fit", "feats"}
+        assert set(row["cuts"][k]) == {"fit", "feats", "robust"}
     json.dumps(row)                                                    # JSONL'e yazılabilir
     probs = {MLClass.SINGLE_LENS: 1.0}
     out = evaluate.decide_cut(row["cuts"]["full"], probs)
@@ -435,3 +435,44 @@ def test_build_frame_binned_gate_only_for_v2_rows(monkeypatch):
     del v1["feat_version"]
     df1 = evaluate.build_frame([v1], model=object())
     assert df1.iloc[0].status_full == "TEK MERCEK"
+
+
+# --- Tur 2 düzeltme 1: dayanıklı fit durumu satırda, olay dışı kesitte atlanır -----------------
+
+ROBUST_KEYS = {"computed", "converged", "usable", "tE", "at_bound", "chi2", "robust_used"}
+
+
+def test_row_records_robust_status_for_event():
+    from astrai.microlens.features import FEATURE_NAMES
+    lc = make_pspl(t0=36.0, u0=0.1, tE=20.0, cadence_min=60.0, event_id="syn")
+    rob = runner.run_event(lc, _label("syn", MLClass.SINGLE_LENS), "train")["cuts"]["full"]["robust"]
+    assert set(rob) == ROBUST_KEYS
+    assert rob["computed"] and rob["converged"] and rob["usable"] and rob["robust_used"]
+    assert abs(rob["tE"] / 20.0 - 1.0) < 0.05 and rob["at_bound"] is False and rob["chi2"] > 0
+    assert not set(rob) & set(FEATURE_NAMES)                       # meta veri, öznitelik değil
+    json.dumps(rob)
+
+
+def test_row_records_forced_robust_failure(monkeypatch):
+    from astrai.microlens import fit as fitmod
+    monkeypatch.setattr(fitmod, "_robust", lambda d, start, grid: fitmod._failed(d.chi2_flat, d.n))
+    lc = make_pspl(t0=36.0, u0=0.1, tE=20.0, cadence_min=60.0, event_id="syn")
+    cut = runner.run_event(lc, _label("syn", MLClass.SINGLE_LENS), "train")["cuts"]["full"]
+    rob = cut["robust"]
+    assert rob["computed"] and not rob["converged"] and not rob["usable"] and rob["robust_used"] is False
+    assert rob["tE"] is None and rob["chi2"] is not None              # sonlu olmayan → None (geçerli JSON)
+    json.loads(json.dumps(rob, allow_nan=False))
+    assert cut["feats"]["robust_log_tE"] == cut["feats"]["log_tE"]   # standart fite düşüldü
+    assert cut["feats"]["dchi2_std_vs_robust"] == 0.0
+
+
+def test_non_event_cut_skips_robust_and_features_are_identical():
+    from astrai.microlens.features import extract, is_event
+    from astrai.microlens.fit import fit_pspl, fit_pspl_robust
+    lc = make_flat(cadence_min=60.0, event_id="flat")
+    fit = fit_pspl(lc)
+    assert not is_event(fit)                                           # ön koşul: olay yok
+    cut = runner.run_event(lc, _label("flat", MLClass.SINGLE_LENS), "train")["cuts"]["full"]
+    assert cut["robust"]["computed"] is False and cut["robust"]["robust_used"] is False
+    # atlamasız (dayanıklı fit hesaplanmış) özniteliklerle birebir aynı
+    assert cut["feats"] == extract(lc, fit, robust=fit_pspl_robust(lc, fit))

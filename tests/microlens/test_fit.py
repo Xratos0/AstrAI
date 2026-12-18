@@ -206,7 +206,7 @@ def test_robust_api_signature():
     assert params["start"].default is None
     for name in ("t0", "u0", "tE", "label", "truth"):
         assert name not in params
-    assert list(inspect.signature(fit_pspl_pair).parameters) == ["lc", "band"]
+    assert list(inspect.signature(fit_pspl_pair).parameters) == ["lc", "band", "when"]
 
 
 def test_robust_recovers_clean_pspl():
@@ -308,3 +308,13 @@ def test_robust_does_not_read_meta():
     r0 = fit_pspl_robust(lc)
     lc.meta = dict(t0=0.0, u0=2.0, tE=400.0)
     assert fit_pspl_robust(lc) == r0
+
+
+def test_pair_skips_robust_when_predicate_false():
+    from astrai.microlens.fit import fit_pspl_pair
+
+    lc = make_pspl()
+    std, rob = fit_pspl_pair(lc, when=lambda f: False)
+    assert std == fit_pspl(lc) and rob is None
+    std2, rob2 = fit_pspl_pair(lc, when=lambda f: True)
+    assert std2 == std and rob2 == fit_pspl_pair(lc)[1]

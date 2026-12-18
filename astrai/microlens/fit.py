@@ -287,9 +287,15 @@ def fit_pspl_robust(lc: MLLightCurve, start: PSPLFit | None = None,
         return _failed(d.chi2_flat, d.n)
 
 
-def fit_pspl_pair(lc: MLLightCurve, band: str | None = None) -> tuple[PSPLFit, PSPLFit]:
-    """(fit_pspl(lc, band), dayanıklı fit) — ızgara bir kez hesaplanır. Hata fırlatmaz."""
+def fit_pspl_pair(lc: MLLightCurve, band: str | None = None,
+                  when=None) -> tuple[PSPLFit, PSPLFit | None]:
+    """(fit_pspl(lc, band), dayanıklı fit) — ızgara bir kez hesaplanır. Hata fırlatmaz.
+
+    `when(std) -> bool` verilirse ve False dönerse dayanıklı fit yapılmaz, ikinci değer None
+    (ör. runner olay dışı kesitte atlar: features.extract orada onu zaten kullanmaz)."""
     std, starts, d = _fit_pspl_full(lc, band)
+    if when is not None and not when(std):
+        return std, None
     if not d.ok:
         return std, _failed(d.chi2_flat, d.n)
     try:

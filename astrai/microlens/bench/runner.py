@@ -5,7 +5,9 @@ kesit zamanı seçer, fite girmez). Eğitim bölümü yalnız `full`. < 20 nokta
 Gerçek t0'ı olmayan olaylarda (yanlış pozitifler) yalnız `full` hesaplanır.
 Statü ve olasılık burada hesaplanmaz; bkz. evaluate.py. Her olay tek satır JSONL; satır
 `feat_version` taşır (features.FEATURE_VERSION). `fit` alanı standart fittir (statü kuralları onu
-okur); dayanıklı fit yalnız özniteliklere girer.
+okur); dayanıklı fit yalnız özniteliklere girer. `robust` alanı dayanıklı fitin durumunu yazar
+(meta veri, öznitelik değil; geri düşme oranı ölçülebilsin diye): computed (olay dışı kesitte
+atlanır), converged, usable, tE, at_bound, chi2 ve robust_used (sürüm 2 alanları ondan mı).
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ import pandas as pd
 
 from astrai.core.bench import append_jsonl, prune_jsonl
 from astrai.microlens.cadence import truncate
-from astrai.microlens.features import FEATURE_VERSION, extract
+from astrai.microlens.features import FEATURE_VERSION, _usable, extract, is_event, robust_used
 from astrai.microlens.fit import PSPLFit, fit_pspl_pair
 from astrai.microlens.schema import MLLabel, MLLightCurve
 
@@ -42,9 +44,24 @@ def _fit_dict(fit: PSPLFit) -> dict:
 def _cut(lc: MLLightCurve) -> dict | None:
     if len(lc.t) < MIN_CUT_POINTS:
         return None
-    fit, robust = fit_pspl_pair(lc)
+    fit, robust = fit_pspl_pair(lc, when=is_event)   # olay dışı kesitte dayanıklı fit atlanır
     feats = extract(lc, fit, robust=robust)
-    return {"fit": _fit_dict(fit), "feats": {k: float(v) for k, v in feats.items()}}
+    return {"fit": _fit_dict(fit), "feats": {k: float(v) for k, v in feats.items()},
+            "robust": _robust_dict(fit, robust)}
+
+
+def _num(x) -> float | None:
+    """Sonlu değilse None (satır geçerli JSON kalsın)."""
+    return float(x) if x is not None and math.isfinite(float(x)) else None
+
+
+def _robust_dict(fit: PSPLFit, robust: PSPLFit | None) -> dict:
+    if robust is None:
+        return {"computed": False, "converged": False, "usable": False, "tE": None,
+                "at_bound": None, "chi2": None, "robust_used": False}
+    return {"computed": True, "converged": bool(robust.converged), "usable": bool(_usable(robust)),
+            "tE": _num(robust.tE), "at_bound": bool(robust.at_bound), "chi2": _num(robust.chi2),
+            "robust_used": bool(robust_used(fit, robust))}
 
 
 def run_event(lc: MLLightCurve, label: MLLabel, split: str, group: str | None = None) -> dict:

@@ -3,9 +3,9 @@
 Durma kuralının ölçümü DEĞİLDİR: yerel önbellek (sınıf başına 1500 olay) ve yerel hedef tablosu
 (benchmark/microlens_targets.csv, aynı grup karması bölmesi) üzerinde, yalnız tam kesitle.
 
-Sıra: (1) hedef tablosundan test bölümü her şeyden ÖNCE atılır; test olaylarının eğrisi,
-etiketi ya da özniteliği hiçbir adımda okunmaz (önbellek akışında kimliği örneklenmemiş her
-olay ilk satırda atlanır). (2) Sınıf başına tohumlu ≈400 train + ≈300 dev olay seçilir (dev'de
+Sıra: (1) hedef tablosundan test bölümü her şeyden ÖNCE atılır; test olayları hiçbir hesaba
+katılmaz (önbellek akışı tüm olayları çözer, ama kimliği örneklenmemiş her olay ilk satırda
+atlanır; etiketi ya da özniteliği kullanılmaz). (2) Sınıf başına tohumlu ≈400 train + ≈300 dev olay seçilir (dev'de
 o kadar yoksa hepsi). (3) Her olay için standart fit + dayanıklı fit + sürüm 2 öznitelikleri
 (sürüm 1 alanları sürüm 2'nin birebir alt kümesidir; ayrıca ayrı hesaplanıp karşılaştırılır).
 (4) Sınıflandırıcı sürüm 1 ve sürüm 2 train öznitelikleriyle ayrı ayrı eğitilir; dev'de

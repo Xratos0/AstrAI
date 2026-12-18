@@ -125,8 +125,9 @@ Test bölümü skorlanmadı; test satırlarının etiketleri ve öznitelikleri k
 **Bu bir durma kuralı ölçümü değildir.** Yerel, sınırlı bir altkümede sürüm 1 ve sürüm 2
 özniteliklerinin karşılaştırmasıdır; Tur 2'nin dev ölçümü yeni Colab ağır geçişinden
 (`microlens_v2.jsonl`) sonra tam dev bölümünde yapılacak. **Test bölümüne dokunulmadı:** hedef
-tablosundaki test satırları her şeyden önce atıldı; test olaylarının eğrisi, etiketi ya da
-özniteliği hiçbir adımda okunmadı. Eşikler ayarlanmadı (`ANOMALY_PROB = 0.6`,
+tablosundaki test satırları her şeyden önce atıldı; test olayları hiçbir hesaba katılmadı (önbellek
+akışı tüm olayları çözer, ama örneklenmemiş her olay ilk adımda atlanır; test olaylarının etiketi
+ya da özniteliği hiçbir hesapta kullanılmadı). Eşikler ayarlanmadı (`ANOMALY_PROB = 0.6`,
 `ANOMALY_MIN_RUN = 2`, `ANOMALY_MIN_BINNED_RUN = 3` başlangıç değeri).
 
 **Değişiklik (kod):** dayanıklı PSPL yeniden fiti (`fit_pspl_robust`, soft_l1, f_scale 2σ) ve
