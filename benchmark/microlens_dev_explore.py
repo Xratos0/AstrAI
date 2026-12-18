@@ -21,7 +21,7 @@ from sklearn.model_selection import StratifiedKFold, train_test_split
 
 from astrai.microlens import classify
 from astrai.microlens.bench.evaluate import load_rows
-from astrai.microlens.features import FEATURE_NAMES
+from astrai.microlens.features import FEATURE_NAMES_V1 as FEATURE_NAMES  # v1 JSONL (Tur 0/1)
 
 CLASSES = ["planetary_anomaly", "single_lens", "variable_or_artifact"]
 BASE = dict(objective="multi:softprob", n_estimators=400, max_depth=5, learning_rate=0.05,
@@ -94,7 +94,8 @@ def main(argv=None) -> None:
     Dtr, Ddv = _derive(Xtr, Ftr), _derive(Xdv, Fdv)
 
     variants: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    committed = classify.train(Xtr, [classify.MLClass(CLASSES[i]) for i in ytr], seed=0)
+    committed = classify.train(Xtr, [classify.MLClass(CLASSES[i]) for i in ytr], seed=0,
+                               feature_names=FEATURE_NAMES)
     order = [[c.value for c in committed.classes].index(k) for k in CLASSES]  # model sınıf sırası farklı
     variants["kayıtlı model (classify.train)"] = (
         classify._raw(committed, Xdv)[:, order], classify.predict_proba(committed, Xdv)[CLASSES].to_numpy())

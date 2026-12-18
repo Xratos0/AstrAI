@@ -1,9 +1,11 @@
-"""Ağır geçiş: her olay için fit_pspl + extract, dört kesitte. Model yok.
+"""Ağır geçiş: her olay için fit_pspl + dayanıklı fit + extract, dört kesitte. Model yok.
 
 Kesitler: full (tüm eğri), m5 / 0 / p5 (t0_gerçek + {-5, 0, +5} gün; yalnızca değerlendirme için
 kesit zamanı seçer, fite girmez). Eğitim bölümü yalnız `full`. < 20 noktalı kesit None.
 Gerçek t0'ı olmayan olaylarda (yanlış pozitifler) yalnız `full` hesaplanır.
-Statü ve olasılık burada hesaplanmaz; bkz. evaluate.py. Her olay tek satır JSONL.
+Statü ve olasılık burada hesaplanmaz; bkz. evaluate.py. Her olay tek satır JSONL; satır
+`feat_version` taşır (features.FEATURE_VERSION). `fit` alanı standart fittir (statü kuralları onu
+okur); dayanıklı fit yalnız özniteliklere girer.
 """
 from __future__ import annotations
 
@@ -19,8 +21,8 @@ import pandas as pd
 
 from astrai.core.bench import append_jsonl, prune_jsonl
 from astrai.microlens.cadence import truncate
-from astrai.microlens.features import extract
-from astrai.microlens.fit import PSPLFit, fit_pspl
+from astrai.microlens.features import FEATURE_VERSION, extract
+from astrai.microlens.fit import PSPLFit, fit_pspl_pair
 from astrai.microlens.schema import MLLabel, MLLightCurve
 
 MIN_CUT_POINTS = 20
@@ -40,8 +42,8 @@ def _fit_dict(fit: PSPLFit) -> dict:
 def _cut(lc: MLLightCurve) -> dict | None:
     if len(lc.t) < MIN_CUT_POINTS:
         return None
-    fit = fit_pspl(lc)
-    feats = extract(lc, fit)
+    fit, robust = fit_pspl_pair(lc)
+    feats = extract(lc, fit, robust=robust)
     return {"fit": _fit_dict(fit), "feats": {k: float(v) for k, v in feats.items()}}
 
 
@@ -61,7 +63,8 @@ def run_event(lc: MLLightCurve, label: MLLabel, split: str, group: str | None = 
     except Exception as e:  # noqa: BLE001 - tek olay tüm koşuyu düşürmesin
         cuts, error = {}, f"{type(e).__name__}: {e}"
     return {"event_id": label.event_id, "split": split, "truth_cls": label.cls.value, "group": group,
-            "cuts": cuts, "runtime_s": time.perf_counter() - t_start, "error": error}
+            "cuts": cuts, "runtime_s": time.perf_counter() - t_start, "error": error,
+            "feat_version": FEATURE_VERSION}
 
 
 def _work(args) -> dict:
@@ -71,7 +74,7 @@ def _work(args) -> dict:
 def _error_row(eid: str, split: str, err: Exception, truth_cls: str | None = None,
                group: str | None = None) -> dict:
     return {"event_id": eid, "split": split, "truth_cls": truth_cls, "group": group, "cuts": {},
-            "runtime_s": None, "error": f"{type(err).__name__}: {err}"}
+            "runtime_s": None, "error": f"{type(err).__name__}: {err}", "feat_version": FEATURE_VERSION}
 
 
 def run_events(events, meta: dict[str, tuple[str, str]], out: Path, workers: int = 1,

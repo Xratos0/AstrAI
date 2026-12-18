@@ -35,14 +35,18 @@ class MLModel:
     n_per_class: dict[str, int] | None = None
 
 
-def train(X: pd.DataFrame, y: list[MLClass], seed: int = 0, calib_frac: float = 0.2) -> MLModel:
+def train(X: pd.DataFrame, y: list[MLClass], seed: int = 0, calib_frac: float = 0.2,
+          feature_names: list[str] | None = None) -> MLModel:
+    """`feature_names` verilmezse güncel sürümün FEATURE_NAMES listesi (sürüm 1 satırları için
+    features.FEATURE_NAMES_V1 verilir; bkz. bench/evaluate.py)."""
+    names = list(feature_names) if feature_names is not None else list(FEATURE_NAMES)
     if len(X) != len(y):
         raise ValueError("X ve y uzunlukları farklı")
     y = [MLClass(c) for c in y]
     classes = [c for c in MLClass if c in set(y)]
     if len(classes) < 2:
         raise ValueError("Eğitim için en az iki sınıf gerekli")
-    X = X[FEATURE_NAMES].reset_index(drop=True)
+    X = X[names].reset_index(drop=True)
     yi = np.array([classes.index(c) for c in y])
 
     counts = np.bincount(yi)
@@ -66,7 +70,7 @@ def train(X: pd.DataFrame, y: list[MLClass], seed: int = 0, calib_frac: float = 
         iso = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
         iso.fit(p[:, j], (yi[ca] == j).astype(float))
         calibrators[c] = iso
-    return MLModel(booster, calibrators, classes, list(FEATURE_NAMES),
+    return MLModel(booster, calibrators, classes, names,
                    n_train=len(yi), n_per_class={c.value: int(counts[j]) for j, c in enumerate(classes)})
 
 

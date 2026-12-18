@@ -48,8 +48,12 @@ def test_build_targets_missing_group_raises():
 def test_run_event_synthetic():
     lc = make_pspl(t0=36.0, u0=0.1, tE=20.0, cadence_min=60.0, event_id="syn")
     row = runner.run_event(lc, _label("syn", MLClass.SINGLE_LENS), "dev", group="g")
-    assert set(row) == {"event_id", "split", "truth_cls", "group", "cuts", "runtime_s", "error"}
+    assert set(row) == {"event_id", "split", "truth_cls", "group", "cuts", "runtime_s", "error",
+                        "feat_version"}
+    assert row["feat_version"] == 2
     assert row["error"] is None and row["truth_cls"] == "single_lens" and row["group"] == "g"
+    from astrai.microlens.features import FEATURE_NAMES
+    assert list(row["cuts"]["full"]["feats"]) == FEATURE_NAMES
     assert set(row["cuts"]) == set(CUT_KEYS)
     for k in CUT_KEYS:
         assert row["cuts"][k] is not None, k
@@ -349,3 +353,85 @@ def test_too_few_groups_falls_back_to_event_bootstrap():
     assert s1["ci_method"] == "event" and s1["n_groups"] == 1
     lo, hi = s1["ci"]["anomaly_recall"]
     assert hi > lo                                              # sıfır genişlikli aralık yok
+
+
+# --- Tur 2: öznitelik sürümü ------------------------------------------------------------------
+
+def _v_rows(version, n_train=30, n_dev=8):
+    """Sürüm 1: feats yalnız V1 alanları, feat_version yok. Sürüm 2: tüm alanlar + feat_version."""
+    from astrai.microlens.features import FEATURE_NAMES_BY_VERSION
+    names = FEATURE_NAMES_BY_VERSION[version]
+    rng = np.random.default_rng(version)
+    rows = []
+    for cls, base in (("single_lens", 1.0), ("planetary_anomaly", 5.0), ("variable_or_artifact", 25.0)):
+        for split, n in (("train", n_train), ("dev", n_dev)):
+            for i in range(n):
+                feats = {k: v for k, v in _cut_rec(base + rng.normal(0, 0.3))["feats"].items() if k in names}
+                cut = {"fit": _fit_dict(), "feats": feats}
+                row = {"event_id": f"{cls}-{split}-{i}-v{version}", "split": split, "truth_cls": cls,
+                       "group": f"g-{cls}-{split}-{i}", "cuts": {"full": cut, "m5": cut, "0": cut, "p5": cut},
+                       "runtime_s": 1.0, "error": None}
+                if version != 1:
+                    row["feat_version"] = version
+                rows.append(row)
+    return rows
+
+
+def test_feature_version_detection():
+    assert evaluate.feature_version(_v_rows(1)) == 1          # alan yok → sürüm 1
+    assert evaluate.feature_version(_v_rows(2)) == 2
+    assert evaluate.feature_version([]) == 1
+    with pytest.raises(ValueError, match="sürüm"):
+        evaluate.feature_version(_v_rows(1) + _v_rows(2))      # karışık: reddedilir
+    with pytest.raises(ValueError, match="sürüm"):
+        evaluate.feature_version([{"event_id": "x", "feat_version": 7, "cuts": {"full": {"feats": {}}}}])
+    # özniteliksiz (hatalı) satırın sürümü sayılmaz
+    err = {"event_id": "e", "split": "dev", "cuts": {}, "error": "boom"}
+    assert evaluate.feature_version(_v_rows(2) + [err]) == 2
+
+
+def test_evaluate_refuses_mixed_versions(tmp_path):
+    path = tmp_path / "mixed.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in _v_rows(1) + _v_rows(2)) + "\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as e:
+        evaluate.main(["--rows", str(path), "--split", "dev"])
+    assert "sürüm" in str(e.value.code)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_evaluate_selects_matching_feature_list(tmp_path, capsys, version):
+    from astrai.microlens.features import FEATURE_NAMES_BY_VERSION
+    path = tmp_path / f"v{version}.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in _v_rows(version)) + "\n", encoding="utf-8")
+    model_out = tmp_path / "m.joblib"
+    evaluate.main(["--rows", str(path), "--split", "dev", "--model-out", str(model_out)])
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["n"] == 24 and printed["n_errors"] == 0
+    meta = json.loads((tmp_path / "microlens_meta.json").read_text(encoding="utf-8"))
+    assert meta["feature_names"] == FEATURE_NAMES_BY_VERSION[version]
+
+
+def test_train_model_and_classify_accept_feature_names():
+    from astrai.microlens import classify
+    from astrai.microlens.features import FEATURE_NAMES_V1
+    model = evaluate.train_model(_v_rows(1))                   # V1 satırlarında v2 alanı yok
+    assert model.feature_names == FEATURE_NAMES_V1
+    X = pd.DataFrame([r["cuts"]["full"]["feats"] for r in _v_rows(1) if r["split"] == "train"])
+    y = [MLClass(r["truth_cls"]) for r in _v_rows(1) if r["split"] == "train"]
+    m = classify.train(X, y, seed=0, feature_names=FEATURE_NAMES_V1)
+    assert m.feature_names == FEATURE_NAMES_V1
+    assert list(classify.predict_proba(m, X).columns) == [c.value for c in MLClass]
+
+
+def test_build_frame_binned_gate_only_for_v2_rows(monkeypatch):
+    monkeypatch.setattr(evaluate, "predict_proba", lambda m, X: pd.DataFrame(
+        [[0.05, 0.9, 0.0, 0.05]] * len(X), columns=[c.value for c in MLClass], index=X.index))
+    v2 = {"event_id": "e2", "split": "dev", "truth_cls": "planetary_anomaly", "group": "g", "feat_version": 2,
+          "cuts": {"full": _cut_rec(1.0, max_resid_run=1.0, binned_run_1h=4.0)}, "runtime_s": 1.0, "error": None}
+    df = evaluate.build_frame([v2], model=object())
+    assert df.iloc[0].status_full == "ANOMALİ ADAYI"
+    feats_v1 = {k: v for k, v in v2["cuts"]["full"]["feats"].items() if k != "binned_run_1h"}
+    v1 = {**v2, "event_id": "e1", "cuts": {"full": {"fit": _fit_dict(), "feats": feats_v1}}}
+    del v1["feat_version"]
+    df1 = evaluate.build_frame([v1], model=object())
+    assert df1.iloc[0].status_full == "TEK MERCEK"

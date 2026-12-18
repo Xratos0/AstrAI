@@ -17,6 +17,10 @@ VARIABLE_PROB = 0.5
 # benchmark/microlens_dev_log.md, "Tur 1"). run = 1 (tek aykırı nokta / kozmik ışın) anomali olmaz.
 ANOMALY_PROB = 0.6
 ANOMALY_MIN_RUN = 2
+# Tur 2: kural 4'ün ikinci kapı dalı — 1 saatlik kutularda ardışık |z| > 3 dizisi (özniteliğin
+# tanımı features._v2_features). Başlangıç değeri; yalnız yeni ağır geçişten sonra dev'de
+# ayarlanır. Öznitelik yoksa (sürüm 1 satırları) ya da sonlu değilse dal kapalıdır.
+ANOMALY_MIN_BINNED_RUN = 3
 SHORT_TE_DAYS = 2.0
 MIN_PEAK_COVERAGE = 0.3
 MIN_EVENT_POINTS = 5
@@ -80,10 +84,21 @@ def microlens_checks(fit: PSPLFit, feats: dict, probs: dict[MLClass, float]) -> 
     p_anom = p[MLClass.PLANETARY_ANOMALY] + p[MLClass.BINARY_STAR]
     run = feats.get("max_resid_run", 0)
     run_ok = _finite(run) and run >= ANOMALY_MIN_RUN
-    anom_fail = p_anom >= ANOMALY_PROB and run_ok
-    if anom_fail:
+    binned = feats.get("binned_run_1h")
+    has_binned = _finite(binned)
+    binned_ok = has_binned and binned >= ANOMALY_MIN_BINNED_RUN
+    anom_fail = p_anom >= ANOMALY_PROB and (run_ok or binned_ok)
+    if anom_fail and run_ok:
         anom_reason = (f"Anomali olasılığı {p_anom:.2f} ≥ {ANOMALY_PROB:g} ve ardışık artık "
                        f"{run:g} ≥ {ANOMALY_MIN_RUN}: anomali adayı.")
+    elif anom_fail:
+        anom_reason = (f"Anomali olasılığı {p_anom:.2f} ≥ {ANOMALY_PROB:g} ve 1 saatlik kutularda "
+                       f"ardışık sapma dizisi {binned:g} ≥ {ANOMALY_MIN_BINNED_RUN} (ardışık artık "
+                       f"{run:g}): anomali adayı.")
+    elif p_anom >= ANOMALY_PROB and has_binned:
+        anom_reason = (f"Anomali olasılığı {p_anom:.2f} ≥ {ANOMALY_PROB:g} ama ardışık artık "
+                       f"{run:g} < {ANOMALY_MIN_RUN} ve 1 saatlik kutularda ardışık sapma dizisi "
+                       f"{binned:g} < {ANOMALY_MIN_BINNED_RUN}: anomali koşulu sağlanmadı.")
     elif p_anom >= ANOMALY_PROB:
         anom_reason = (f"Anomali olasılığı {p_anom:.2f} ≥ {ANOMALY_PROB:g} ama ardışık artık "
                        f"{run:g} < {ANOMALY_MIN_RUN}: anomali koşulu sağlanmadı.")

@@ -4,6 +4,10 @@ Model yalnız `train` bölümünün tam-kesit özniteliklerinden eğitilir (etik
 `--split test` ve `--split ext2018` yalnızca `--final` ile çalışır ve her çalıştırma
 benchmark/microlens_dev_log.md'ye bir satır ekler.
 
+Öznitelik sürümü: satırın `feat_version` alanı (yoksa 1). Bir koşudaki satırlar tek sürümde
+olmalı (karışık sürüm reddedilir); öznitelik listesi sürüme göre seçilir
+(features.FEATURE_NAMES_BY_VERSION). Eski v1 JSONL'leri böylece aynen yeniden skorlanır.
+
     python -m astrai.microlens.bench.evaluate --rows a.jsonl b.jsonl --split dev
 """
 from __future__ import annotations
@@ -20,7 +24,7 @@ import pandas as pd
 from astrai.microlens import classify
 from astrai.microlens.bench.metrics import score
 from astrai.microlens.classify import predict_proba, train
-from astrai.microlens.features import FEATURE_NAMES
+from astrai.microlens.features import FEATURE_NAMES_BY_VERSION
 from astrai.microlens.fit import PSPLFit
 from astrai.microlens.schema import MLClass
 from astrai.microlens.vetting import decide_microlens
@@ -48,18 +52,36 @@ def load_rows(paths) -> list[dict]:
     return list(by_id.values())
 
 
-def _features(rows_cuts: list[dict]) -> pd.DataFrame:
-    return pd.DataFrame([c["feats"] for c in rows_cuts])[FEATURE_NAMES]
+def feature_version(rows: list[dict]) -> int:
+    """Satırların öznitelik sürümü (`feat_version`, yoksa 1). Yalnız özniteliği olan satırlar
+    sayılır (hatalı / kesitsiz satırların özniteliği yok). Karışık ya da bilinmeyen sürüm
+    ValueError. Öznitelikli satır yoksa 1."""
+    versions = {int(r.get("feat_version", 1)) for r in rows
+                if any(c and "feats" in c for c in (r.get("cuts") or {}).values())}
+    if len(versions) > 1:
+        raise ValueError(f"Karışık öznitelik sürümleri {sorted(versions)}: bir koşudaki satırlar "
+                         "tek sürümden olmalı (eski ve yeni ağır geçiş JSONL'leri birlikte verilemez).")
+    v = versions.pop() if versions else 1
+    if v not in FEATURE_NAMES_BY_VERSION:
+        raise ValueError(f"Bilinmeyen öznitelik sürümü {v}; bilinen sürümler "
+                         f"{sorted(FEATURE_NAMES_BY_VERSION)}.")
+    return v
+
+
+def _features(rows_cuts: list[dict], names: list[str]) -> pd.DataFrame:
+    return pd.DataFrame([c["feats"] for c in rows_cuts])[names]
 
 
 def train_model(rows: list[dict], seed: int = 0):
-    """Yalnız split == "train", hatasız ve tam kesiti dolu satırlardan."""
+    """Yalnız split == "train", hatasız ve tam kesiti dolu satırlardan; öznitelik listesi
+    satırların sürümünden."""
     tr = [r for r in rows if r.get("split") == "train" and r.get("error") is None
           and (r.get("cuts") or {}).get("full")]
     if not tr:
         raise ValueError("Eğitim için train bölümünden tam kesitli satır yok")
-    X = _features([r["cuts"]["full"] for r in tr])
-    return train(X, [MLClass(r["truth_cls"]) for r in tr], seed=seed)
+    names = FEATURE_NAMES_BY_VERSION[feature_version(tr)]
+    X = _features([r["cuts"]["full"] for r in tr], names)
+    return train(X, [MLClass(r["truth_cls"]) for r in tr], seed=seed, feature_names=names)
 
 
 def decide_cut(cut: dict, probs: dict) -> dict:
@@ -68,13 +90,15 @@ def decide_cut(cut: dict, probs: dict) -> dict:
 
 
 def build_frame(rows: list[dict], model) -> pd.DataFrame:
-    """Plan kolonlu tablo. Statüler `status_tr`; boş kesit ve hatalı satır için None."""
+    """Plan kolonlu tablo. Statüler `status_tr`; boş kesit ve hatalı satır için None.
+    Öznitelik listesi satırların sürümünden (karışık sürüm ValueError)."""
+    names = FEATURE_NAMES_BY_VERSION[feature_version(rows)]
     probs: dict[tuple[int, str], dict] = {}
     for name in CUT_NAMES:
         idx = [i for i, r in enumerate(rows)
                if r.get("error") is None and (r.get("cuts") or {}).get(name)]
         if idx:
-            P = predict_proba(model, _features([rows[i]["cuts"][name] for i in idx]))
+            P = predict_proba(model, _features([rows[i]["cuts"][name] for i in idx], names))
             for i, (_, pr) in zip(idx, P.iterrows()):
                 probs[(i, name)] = {MLClass(c): float(pr[c]) for c in P.columns}
     out = []
@@ -129,6 +153,10 @@ def main(argv=None) -> None:
     if a.final:   # bakış, skor çökse bile iz bıraksın diye satırlar okunmadan önce yazılır
         append_dev_log(DEV_LOG, a.split)
     rows = load_rows(a.rows)
+    try:   # yalnız kullanılan satırların sürüm alanı okunur (eğitim + skorlanan bölüm)
+        feature_version([r for r in rows if r.get("split") in ("train", a.split)])
+    except ValueError as e:
+        sys.exit(str(e))
     model = train_model(rows, seed=a.seed)
     if a.model_out:
         classify.save(model, a.model_out)
