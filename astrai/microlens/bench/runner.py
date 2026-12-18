@@ -68,8 +68,9 @@ def _work(args) -> dict:
     return run_event(*args)
 
 
-def _error_row(eid: str, split: str, err: Exception) -> dict:
-    return {"event_id": eid, "split": split, "truth_cls": None, "group": None, "cuts": {},
+def _error_row(eid: str, split: str, err: Exception, truth_cls: str | None = None,
+               group: str | None = None) -> dict:
+    return {"event_id": eid, "split": split, "truth_cls": truth_cls, "group": group, "cuts": {},
             "runtime_s": None, "error": f"{type(err).__name__}: {err}"}
 
 
@@ -89,11 +90,12 @@ def run_events(events, meta: dict[str, tuple[str, str]], out: Path, workers: int
     def flush(n_keep: int) -> None:
         nonlocal written
         while len(pending) > n_keep:
-            eid, res = pending.popleft()
+            eid, res, truth_cls = pending.popleft()
             try:
                 row = res.get() if pool else res
             except Exception as e:  # noqa: BLE001 - işçi çöktü
-                row = _error_row(eid, meta[eid][0], e)
+                row = _error_row(
+                    eid, meta[eid][0], e, truth_cls=truth_cls, group=meta[eid][1])
             append_jsonl(out, row)
             written += 1
 
@@ -106,9 +108,10 @@ def run_events(events, meta: dict[str, tuple[str, str]], out: Path, workers: int
             todo.discard(label.event_id)
             split, group = meta[label.event_id]
             if pool:
-                pending.append((label.event_id, pool.apply_async(_work, ((lc, label, split, group),))))
+                pending.append((label.event_id, pool.apply_async(_work, ((lc, label, split, group),)),
+                                label.cls.value))
             else:
-                pending.append((label.event_id, run_event(lc, label, split, group)))
+                pending.append((label.event_id, run_event(lc, label, split, group), label.cls.value))
             flush(2 * workers if pool else 0)
         flush(0)
     finally:

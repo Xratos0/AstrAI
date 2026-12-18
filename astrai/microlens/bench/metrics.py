@@ -21,11 +21,32 @@ def _is(series: pd.Series, status: MLStatus) -> np.ndarray:
     return (series == status.tr).to_numpy(dtype=bool)
 
 
+def _group_bootstrap(flags: dict, groups: np.ndarray, n_boot: int, seed: int, level: float = 0.95) -> dict:
+    """Küme bootstrap: aynı gruptaki olaylar birlikte çekilir (olay bağımsızlığı varsayılmaz)."""
+    _, inv = np.unique(groups, return_inverse=True)
+    n_g = int(inv.max()) + 1
+    sums = {k: (np.bincount(inv, weights=num, minlength=n_g), np.bincount(inv, weights=den, minlength=n_g))
+            for k, (num, den) in flags.items()}
+    rng = np.random.default_rng(seed)
+    samples = {k: [] for k in flags}
+    for _ in range(n_boot):
+        idx = rng.integers(0, n_g, n_g)
+        for k, (num, den) in sums.items():
+            d = den[idx].sum()
+            if d != 0:
+                samples[k].append(float(num[idx].sum() / d))
+    a = (1.0 - level) / 2.0 * 100.0
+    return {k: (tuple(float(x) for x in np.percentile(v, [a, 100.0 - a])) if v else None)
+            for k, v in samples.items()}
+
+
 def score(rows: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
     """Oranlar (geçerli satırlar üzerinde) + %95 bootstrap aralıkları (`ci`), karışıklık matrisi,
     ECE, medyan çalışma süresi, n / n_errors / n_empty.
 
-    Geçerli: `error` boş ve `status_full` dolu. Payda 0 ise oran ve aralık None."""
+    Geçerli: `error` boş ve `status_full` dolu. Payda 0 ise oran ve aralık None.
+    `group` kolonu varsa (ve geçerli satırlarda dolu) aralıklar grupları yeniden örnekleyerek
+    hesaplanır (`ci_method` = "group", `n_groups`); yoksa olay bootstrap'i ("event")."""
     err = rows["error"].notna().to_numpy(dtype=bool)
     empty = (~err) & rows["status_full"].isna().to_numpy(dtype=bool)
     v = rows[~err & ~empty].reset_index(drop=True)
@@ -45,7 +66,16 @@ def score(rows: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
     out: dict = {"n": int(len(rows)), "n_errors": int(err.sum()), "n_empty": int(empty.sum())}
     for k, (num, den) in flags.items():
         out[k] = float(num.sum() / den.sum()) if den.sum() else None
-    out["ci"] = bootstrap_rates(flags, n_boot=n_boot, seed=seed) if len(v) else {k: None for k in flags}
+    by_group = "group" in v.columns and len(v) > 0 and bool(v["group"].notna().all())
+    out["ci_method"] = "group" if by_group else "event"
+    out["n_groups"] = int(v["group"].nunique()) if by_group else None
+    if not len(v):
+        out["ci"] = {k: None for k in flags}
+    elif by_group:
+        out["ci"] = _group_bootstrap({k: (n.astype(float), d.astype(float)) for k, (n, d) in flags.items()},
+                                     v["group"].to_numpy(), n_boot, seed)
+    else:
+        out["ci"] = bootstrap_rates(flags, n_boot=n_boot, seed=seed)
     out["confusion"] = {t: {s: int(c) for s, c in g["status_full"].value_counts().items()}
                         for t, g in v.groupby("truth_cls")}
     if len(v):

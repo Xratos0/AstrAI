@@ -30,7 +30,7 @@ FINAL_ONLY = ("test", "ext2018")
 DEV_LOG = Path(__file__).resolve().parents[3] / "benchmark" / "microlens_dev_log.md"
 LOG_HEADER = ("# Mikromercek kör benchmark günlüğü\n\n"
               "Test ve 2018 dış testi yalnızca `--final` ile koşar; her koşu aşağıya bir satır ekler.\n\n")
-COLUMNS = ["event_id", "split", "truth_cls", "status_full", "status_m5", "status_0", "status_p5",
+COLUMNS = ["event_id", "split", "truth_cls", "group", "status_full", "status_m5", "status_0", "status_p5",
            "probs_full", "t0_fit", "tE_fit", "delta_chi2", "runtime_s", "error"]
 
 
@@ -80,6 +80,7 @@ def build_frame(rows: list[dict], model) -> pd.DataFrame:
     out = []
     for i, r in enumerate(rows):
         rec = {"event_id": r["event_id"], "split": r.get("split"), "truth_cls": r.get("truth_cls"),
+               "group": r.get("group"),
                "runtime_s": r.get("runtime_s"), "error": r.get("error"), "probs_full": None,
                "t0_fit": None, "tE_fit": None, "delta_chi2": None}
         for name in CUT_NAMES:
@@ -119,11 +120,14 @@ def main(argv=None) -> None:
     ap.add_argument("--rows", type=Path, nargs="+", required=True)
     ap.add_argument("--split", choices=["train", "dev", "test", "ext2018"], required=True)
     ap.add_argument("--final", action="store_true", help="test / ext2018 için zorunlu")
-    ap.add_argument("--model-out", type=Path, default=None)
+    ap.add_argument("--model-out", type=Path, default=None,
+                    help="modeli joblib dosyası olarak yazar; yanına microlens_meta.json de yazılır")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args(argv)
     if a.split in FINAL_ONLY and not a.final:
         sys.exit(f"--split {a.split} yalnızca --final ile çalışır (son ölçüm; her koşu günlüğe yazılır).")
+    if a.final:   # bakış, skor çökse bile iz bıraksın diye satırlar okunmadan önce yazılır
+        append_dev_log(DEV_LOG, a.split)
     rows = load_rows(a.rows)
     model = train_model(rows, seed=a.seed)
     if a.model_out:
@@ -133,8 +137,6 @@ def main(argv=None) -> None:
     text = json.dumps(result, ensure_ascii=False, indent=2)
     print(text)
     (a.rows[0].parent / f"{a.rows[0].stem}_{a.split}_score.json").write_text(text, encoding="utf-8")
-    if a.final:
-        append_dev_log(DEV_LOG, a.split)
 
 
 if __name__ == "__main__":

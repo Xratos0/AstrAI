@@ -83,7 +83,7 @@ def test_frame_plumbing(monkeypatch):
     mono = pd.DataFrame([[0.0, 1.0, 0.0, 0.0]] * 2, columns=[c.value for c in MLClass])
     monkeypatch.setattr(evaluate, "predict_proba", lambda model, X: mono.iloc[: len(X)].set_axis(X.index))
     df = evaluate.build_frame(rows, model=object())
-    assert list(df.columns) == ["event_id", "split", "truth_cls", "status_full", "status_m5", "status_0",
+    assert list(df.columns) == ["event_id", "split", "truth_cls", "group", "status_full", "status_m5", "status_0",
                                 "status_p5", "probs_full", "t0_fit", "tE_fit", "delta_chi2",
                                 "runtime_s", "error"]
     ok = df[df.event_id == "syn"].iloc[0]
@@ -249,3 +249,92 @@ def test_evaluate_main_end_to_end(tmp_path, monkeypatch, capsys):
     assert printed["variable_catch"] >= 0.5                       # sınıflar ayrılabilir: model gerçekten eğitildi
     lines = log.read_text(encoding="utf-8").splitlines()
     assert sum("split=dev" in x for x in lines) == 1
+
+
+# --- C9b: test bakışından önce kayıt, grup bootstrap, çöken işçi satırı -------------------------
+
+def _clustered_rows(n_groups=20, per_group=10, with_group=True):
+    """Her grup içi tamamen homojen: yarısı hep ANOMALİ, yarısı hep TEK MERCEK (hepsi planetary)."""
+    from astrai.microlens.vetting import MLStatus
+    p = {c.value: 0.0 for c in MLClass}
+    p["planetary_anomaly"] = 1.0
+    rows = []
+    for g in range(n_groups):
+        st = (MLStatus.ANOMALY if g % 2 == 0 else MLStatus.SINGLE_LENS).tr
+        for i in range(per_group):
+            rec = dict(event_id=f"g{g}-{i}", split="dev", truth_cls="planetary_anomaly", status_full=st,
+                       status_m5=None, status_0=st, status_p5=None, probs_full=p, t0_fit=1.0, tE_fit=2.0,
+                       delta_chi2=100.0, runtime_s=1.0, error=None)
+            if with_group:
+                rec["group"] = f"grp-{g}"
+            rows.append(rec)
+    return pd.DataFrame(rows)
+
+
+def test_group_bootstrap_is_wider_than_event_bootstrap():
+    g = metrics.score(_clustered_rows())
+    e = metrics.score(_clustered_rows(with_group=False))
+    assert g["ci_method"] == "group" and g["n_groups"] == 20
+    assert e["ci_method"] == "event" and e["n_groups"] is None
+    assert g["anomaly_recall"] == e["anomaly_recall"] == pytest.approx(0.5)      # nokta oranı değişmez
+    gl, gh = g["ci"]["anomaly_recall"]
+    el, eh = e["ci"]["anomaly_recall"]
+    assert (gh - gl) > 1.5 * (eh - el)
+
+
+def test_group_bootstrap_resamples_whole_groups():
+    s = metrics.score(_clustered_rows(n_groups=2, per_group=5), n_boot=200)
+    lo, hi = s["ci"]["anomaly_recall"]
+    assert lo in (0.0, 0.5, 1.0) and hi in (0.0, 0.5, 1.0)     # tüm grup birlikte gelir; ara değer yok
+
+
+def test_build_frame_carries_group(monkeypatch):
+    monkeypatch.setattr(evaluate, "predict_proba", lambda m, X: pd.DataFrame(
+        [[0.0, 1.0, 0.0, 0.0]] * len(X), columns=[c.value for c in MLClass], index=X.index))
+    rows = [{"event_id": "e0", "split": "dev", "truth_cls": "single_lens", "group": "ml-7",
+             "cuts": {"full": _cut_rec(1.0)}, "runtime_s": 1.0, "error": None},
+            {"event_id": "e1", "split": "dev", "truth_cls": "single_lens", "group": "ml-8",
+             "cuts": {}, "runtime_s": None, "error": "boom"}]
+    df = evaluate.build_frame(rows, model=object())
+    assert df["group"].tolist() == ["ml-7", "ml-8"]
+
+
+def test_final_logs_before_scoring_even_if_scoring_raises(tmp_path, monkeypatch):
+    path = tmp_path / "heavy.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in _heavy_rows()) + "\n", encoding="utf-8")
+    log = tmp_path / "dev_log.md"
+    monkeypatch.setattr(evaluate, "DEV_LOG", log)
+
+    def boom(*a, **k):
+        raise RuntimeError("skor çöktü")
+
+    monkeypatch.setattr(evaluate, "score", boom)
+    with pytest.raises(RuntimeError):
+        evaluate.main(["--rows", str(path), "--split", "dev", "--final"])
+    assert sum("split=dev" in x for x in log.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_error_row_keeps_truth_and_group():
+    row = runner._error_row("e1", "dev", ValueError("x"), truth_cls="planetary_anomaly", group="ml-3")
+    assert row["truth_cls"] == "planetary_anomaly" and row["group"] == "ml-3" and row["split"] == "dev"
+    assert row["cuts"] == {} and row["error"].startswith("ValueError")
+
+
+def test_crashed_worker_row_keeps_truth_and_group(tmp_path, monkeypatch):
+    class _Res:
+        def get(self):
+            raise RuntimeError("işçi öldü")
+
+    class _Pool:
+        def __init__(self, n): pass
+        def apply_async(self, fn, args): return _Res()
+        def close(self): pass
+        def join(self): pass
+
+    monkeypatch.setattr(runner.mp, "Pool", _Pool)
+    out = tmp_path / "rows.jsonl"
+    ev = [(make_flat(cadence_min=600.0, event_id="e1"), _label("e1", MLClass.PLANETARY_ANOMALY))]
+    runner.run_events(iter(ev), {"e1": ("dev", "ml-9")}, out, workers=2)
+    row = json.loads(out.read_text(encoding="utf-8"))
+    assert row["truth_cls"] == "planetary_anomaly" and row["group"] == "ml-9" and row["split"] == "dev"
+    assert row["error"].startswith("RuntimeError")
