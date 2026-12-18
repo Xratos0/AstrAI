@@ -6,7 +6,7 @@ import pytest
 from astrai.core.verdict import CheckResult
 from astrai.microlens.fit import PSPLFit
 from astrai.microlens.schema import MLClass
-from astrai.microlens.vetting import (ANOMALY_MIN_RUN, EVENT_DCHI2, MLStatus,
+from astrai.microlens.vetting import (ANOMALY_MIN_RUN, ANOMALY_PROB, EVENT_DCHI2, MLStatus,
                                       decide_microlens, microlens_checks)
 
 FORBIDDEN = ("gezegen bulundu", "onay", "confirmed")
@@ -113,6 +113,32 @@ def test_high_prob_short_run_not_anomaly():
     p = mkprobs(single=0.1, planet=0.9)
     assert status(feats=mkfeats(max_resid_run=ANOMALY_MIN_RUN - 1), probs=p) is MLStatus.SINGLE_LENS
     assert status(fit=mkfit(tE=0.5), feats=mkfeats(max_resid_run=1), probs=p) is MLStatus.SHORT_EVENT
+
+
+def test_tuned_anomaly_thresholds():
+    assert (ANOMALY_MIN_RUN, ANOMALY_PROB) == (2, 0.6)
+
+
+def test_run_two_with_high_prob_is_anomaly():
+    s = status(feats=mkfeats(max_resid_run=2), probs=mkprobs(single=0.1, planet=0.9))
+    assert s is MLStatus.ANOMALY
+
+
+def test_run_one_never_anomaly_even_with_high_prob():
+    # Tek aykırı nokta (kozmik ışın) max_resid_run = 1 üretir: olasılık ne olursa olsun anomali yok.
+    out = decide_microlens(mkfit(), mkfeats(max_resid_run=1), mkprobs(single=0.01, planet=0.99))
+    assert out["status"] is MLStatus.SINGLE_LENS
+    assert any("ardışık artık 1 < 2" in r for r in out["reasons"])
+
+
+def test_prob_below_threshold_not_anomaly():
+    s = status(feats=mkfeats(max_resid_run=10), probs=mkprobs(single=0.45, planet=0.55))
+    assert s is MLStatus.SINGLE_LENS
+
+
+def test_low_coverage_beats_anomaly_at_run_two():
+    s = status(feats=mkfeats(peak_coverage=0.2, max_resid_run=2), probs=mkprobs(single=0.05, planet=0.95))
+    assert s is MLStatus.ARTIFACT_SUSPECT
 
 
 def test_probs_without_binary_key():
