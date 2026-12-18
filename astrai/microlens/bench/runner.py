@@ -151,7 +151,7 @@ def main(argv=None) -> None:
         events = iter_events(a.n_per_class, a.n_fp, a.seed, a.cache_dir)
     t_wall = time.perf_counter()
     n = run_events(events, meta, a.out, workers=a.workers, limit=a.limit)
-    print(f"{n} olay yazıldı, {time.perf_counter() - t_wall:.1f} s -> {a.out}")
+    print(f"{n} olay yazildi, {time.perf_counter() - t_wall:.1f} s -> {a.out}")
 
 
 if __name__ == "__main__":
