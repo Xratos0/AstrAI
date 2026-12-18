@@ -64,3 +64,23 @@ Karışıklık (gerçek → statü):
 - variable_or_artifact (967): DEĞİŞEN YILDIZ 903, OLAY YOK 63, ARTEFAKT ŞÜPHESİ 1
 
 Durma kuralı: karşılanmadı (anomaly_recall 0.451 < 0.80).
+
+## Tur 1 sonrası durma kararı (tur 2–5 yapılmadı)
+
+Kalan ucuz değişikliklerin hiçbiri anomaly_recall ≥ 0,80'e yaklaşamaz; iki bağımsız tavan var:
+
+1. **Sınıflandırıcı ayrımı.** Dev tam kesitte gezegensel–tek mercek ROC'u: AUC 0,904–0,907,
+   %5 yanlış pozitifte doğru pozitif ≈ 0,58 (ham skor), %3'te ≈ 0,53. Bu, ağaç sayısı/derinlik
+   değişikliklerinde (800×4, 300×6) ve saklı fit/özniteliklerden türetilen ek alanlarda
+   (`at_bound`, tE alt/üst sınır bayrakları, run/olay noktası oranı, pencere χ²/χ²_dof) aynı kaldı.
+   Çapraz kat (5 kat OOF) izotonik kalibrasyon run ≥ 2 eğrisinde p ≥ 0,6'da 0,472 / 0,042 verdi
+   (mevcut 0,451 / 0,029; p ≥ 0,5'te 0,480 / 0,047): fark GA içinde, uygulanmadı.
+2. **Ardışık artık kapısı.** Dev gezegensel olayların 418/976'sı (%43) `max_resid_run = 1`.
+   Tek aykırı nokta (kozmik ışın) kuralı run = 1'de anomaliyi yasaklıyor; run ≥ 2 kapısıyla
+   recall olasılık eşiğinden önce ≈ 0,57'de tavan yapıyor. Kapsama < 0,3 olan 76 gezegen de
+   Review Focus #1 gereği anomali olamaz.
+
+Kök neden fit tarafında: PSPL fiti kısa sıçramalara kilitleniyor (dev'de gezegenlerin %19'u,
+tek merceklerin %27'si tE sınırında); gezegen sapması artıkta görünmüyor. Bu ancak yeni bir
+ağır geçişle (ör. sapma bölgesi maskelenmiş ikinci fit ya da yeni artık öznitelikleri) çözülür.
+Test bölümüne bakılmadı.
