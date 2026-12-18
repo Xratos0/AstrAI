@@ -80,7 +80,8 @@ Kalan ucuz değişikliklerin hiçbiri anomaly_recall ≥ 0,80'e yaklaşamaz; iki
    recall olasılık eşiğinden önce ≈ 0,57'de tavan yapıyor. Kapsama < 0,3 olan 76 gezegen de
    Review Focus #1 gereği anomali olamaz.
 
-Kök neden fit tarafında: PSPL fiti kısa sıçramalara kilitleniyor (dev'de gezegenlerin %19'u,
-tek merceklerin %27'si tE sınırında); gezegen sapması artıkta görünmüyor. Bu ancak yeni bir
+Kök neden fit tarafında: PSPL fiti kısa sıçramalara kilitleniyor (dev'de `at_bound` — u0 ya da
+tE sınırda — gezegenlerin %19'u, tek merceklerin %27'si; yalnız tE sınırda %12 / %12, çoğu
+tE = 0,05 gün alt sınırı); gezegen sapması artıkta görünmüyor. Bu ancak yeni bir
 ağır geçişle (ör. sapma bölgesi maskelenmiş ikinci fit ya da yeni artık öznitelikleri) çözülür.
 Test bölümüne bakılmadı.
