@@ -69,16 +69,37 @@ Durma kuralı: karşılanmadı (anomaly_recall 0.451 < 0.80).
 
 Kalan ucuz değişikliklerin hiçbiri anomaly_recall ≥ 0,80'e yaklaşamaz; iki bağımsız tavan var:
 
-1. **Sınıflandırıcı ayrımı.** Dev tam kesitte gezegensel–tek mercek ROC'u: AUC 0,904–0,907,
-   %5 yanlış pozitifte doğru pozitif ≈ 0,58 (ham skor), %3'te ≈ 0,53. Bu, ağaç sayısı/derinlik
-   değişikliklerinde (800×4, 300×6) ve saklı fit/özniteliklerden türetilen ek alanlarda
-   (`at_bound`, tE alt/üst sınır bayrakları, run/olay noktası oranı, pencere χ²/χ²_dof) aynı kaldı.
-   Çapraz kat (5 kat OOF) izotonik kalibrasyon run ≥ 2 eğrisinde p ≥ 0,6'da 0,472 / 0,042 verdi
-   (mevcut 0,451 / 0,029; p ≥ 0,5'te 0,480 / 0,047): fark GA içinde, uygulanmadı.
+1. **Sınıflandırıcı ayrımı.** Dev tam kesitte gezegensel–tek mercek ROC'u (aşağıdaki tablo;
+   TPR@x = yanlış pozitif oranı ≤ x iken en yüksek doğru pozitif oranı, tüm tek mercekler
+   üzerinden, kural kapıları uygulanmadan). Kayıtlı model: AUC 0,904; kalibre olasılıkla TPR@5%
+   0,514 (izotonik basamaklar: gezegensel + tek mercekte 61 farklı değer), ham booster skoruyla
+   0,575. Denenen varyantların hiçbiri 0,59'u geçmiyor (ağaç sayısı/derinlik 800×4, 300×6;
+   saklı fit/özniteliklerden türetilen 5 alan: `at_bound`, tE alt/üst sınır bayrakları,
+   run/olay noktası oranı, pencere χ²/χ²_dof; 5 kat çapraz kat OOF izotonik). Kalibre TPR@5%'te
+   en iyi varyant kayıtlı modelden en çok 0,07 yüksek; kural kapılarından önce bile 0,80'in çok
+   altında kaldığı için hiçbiri uygulanmadı.
 2. **Ardışık artık kapısı.** Dev gezegensel olayların 418/976'sı (%43) `max_resid_run = 1`.
    Tek aykırı nokta (kozmik ışın) kuralı run = 1'de anomaliyi yasaklıyor; run ≥ 2 kapısıyla
-   recall olasılık eşiğinden önce ≈ 0,57'de tavan yapıyor. Kapsama < 0,3 olan 76 gezegen de
-   Review Focus #1 gereği anomali olamaz.
+   recall olasılık eşiğinden önce 556/976 ≈ 0,57'de tavan yapıyor. Zirve kapsaması < 0,3 olan
+   78 gezegen (2'si zaten olay kapısında OLAY YOK; olay kapısını geçen 76) de Review Focus #1
+   gereği anomali olamaz.
+
+Yeniden üretim (yalnız train → dev, test okunmaz; ~30 s):
+`python -X utf8 -m benchmark.microlens_dev_explore --rows benchmark/microlens_results/microlens_all.jsonl`
+
+| varyant | AUC ham | TPR@3% ham | TPR@5% ham | AUC kalibre | TPR@3% kalibre | TPR@5% kalibre | farklı kalibre değer |
+|---|---|---|---|---|---|---|---|
+| kayıtlı model (classify.train) | 0.906 | 0.537 | 0.575 | 0.904 | 0.514 | 0.514 | 61 |
+| 400×5 (taban) | 0.906 | 0.536 | 0.589 | 0.905 | 0.526 | 0.572 | 85 |
+| 800×4 | 0.904 | 0.532 | 0.577 | 0.904 | 0.532 | 0.556 | 103 |
+| 300×6 | 0.908 | 0.533 | 0.585 | 0.908 | 0.531 | 0.580 | 114 |
+| +5 türetilmiş alan | 0.906 | 0.531 | 0.574 | 0.904 | 0.533 | 0.546 | 94 |
+| 400×5, 5 kat OOF izotonik | 0.907 | 0.531 | 0.583 | 0.906 | 0.493 | 0.550 | 133 |
+
+"400×5 (taban)" kayıtlı modelle aynı ayarları kullanır ama iş parçacığı sayısı (4 / 1) ve
+kalibrasyon ayrımının etiket kodlaması farklı olduğu için birebir aynı model değildir; fark
+ağaç ve kalibrasyon ayrımının rastlantısallığı ölçüsündedir. Kök neden paragrafındaki
+`at_bound` / tE sınırı oranlarını da betik yazdırır.
 
 Kök neden fit tarafında: PSPL fiti kısa sıçramalara kilitleniyor (dev'de `at_bound` — u0 ya da
 tE sınırda — gezegenlerin %19'u, tek merceklerin %27'si; yalnız tE sınırda %12 / %12, çoğu

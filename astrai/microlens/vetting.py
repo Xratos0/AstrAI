@@ -13,9 +13,8 @@ from astrai.microlens.schema import MLClass
 # Başlangıç eşikleri: yalnızca dev'de ayarlanır.
 EVENT_DCHI2 = 50.0
 VARIABLE_PROB = 0.5
-# Tur 1 (dev): ardışık artık kapısı 3 → 2 (dev'de gezegensel olayların %57'si run ≥ 2, %41'i
-# run ≥ 3; tek merceklerin %18'i run ≥ 2). Olasılık eşiği 0,5 → 0,6 ile tek mercek yanlış
-# anomalisi sınır altında tutulur. run = 1 (tek aykırı nokta / kozmik ışın) anomali olmaz.
+# ANOMALY_PROB / ANOMALY_MIN_RUN dev'de ayarlandı (gerekçe ve ölçümler:
+# benchmark/microlens_dev_log.md, "Tur 1"). run = 1 (tek aykırı nokta / kozmik ışın) anomali olmaz.
 ANOMALY_PROB = 0.6
 ANOMALY_MIN_RUN = 2
 SHORT_TE_DAYS = 2.0
