@@ -14,8 +14,8 @@ from astrai.microlens.schema import MLClass
 EVENT_DCHI2 = 50.0
 VARIABLE_PROB = 0.5
 # ANOMALY_PROB / ANOMALY_MIN_RUN dev'de ayarlandı (gerekçe ve ölçümler:
-# benchmark/microlens_dev_log.md, "Tur 1"). run = 1 (tek aykırı nokta / kozmik ışın) anomali olmaz.
-ANOMALY_PROB = 0.6
+# benchmark/microlens_dev_log.md, "Tur 1" ve "Tur 3"). run = 1 (tek aykırı nokta / kozmik ışın) anomali olmaz.
+ANOMALY_PROB = 0.68
 ANOMALY_MIN_RUN = 2
 # Tur 2: kural 4'ün ikinci kapı dalı — 1 saatlik kutularda ardışık |z| > 3 dizisi (özniteliğin
 # tanımı features._v2_features). Başlangıç değeri; yalnız yeni ağır geçişten sonra dev'de

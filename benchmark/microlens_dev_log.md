@@ -210,3 +210,52 @@ ADAYI, 250 TEK MERCEK, 31 OLAY YOK.
 Okuma: Tur 1'e (0.451 / 0.029) göre anomaly_recall yükseldi ama tek mercek yanlış anomali oranı da
 yükseldi (0.045, aralığın üst sınırı 0.058 > 0.05). Durma kuralı (anomaly_recall ≥ 0.80)
 sağlanmadı. Test bölümüne bakılmadı.
+
+## Tur 3 — anomali olasılık eşiği (ANOMALY_PROB 0,6 → 0,68)
+
+**Değişiklik:** `vetting.ANOMALY_PROB` 0,6 → 0,68. `ANOMALY_MIN_RUN = 2` ve
+`ANOMALY_MIN_BINNED_RUN = 3` aynı kaldı. Yalnız dev kullanıldı (test bölümüne bakılmadı); eğitim
+Tur 2 ile aynı (train, tohum 0).
+
+**Gerekçe:** Tur 2'de tek mercek yanlış anomali oranının %95 aralığının üst sınırı 0,058 idi
+(hedef < 0,05). Eşik tablosu (`python -X utf8 -m benchmark.microlens_dev_explore --rows <train+dev v2
+satırları> --tur3-table`; MIN_RUN 2, dev, grup bootstrap %95 aralığı):
+
+| ANOMALY_PROB | MIN_BINNED_RUN | anomaly_recall [%95 GA] | single_false_anomaly [%95 GA] |
+|---|---|---|---|
+| 0.6 | 2 | 0.507 [0.479, 0.535] | 0.047 [0.035, 0.061] |
+| 0.6 | 3 | 0.500 [0.471, 0.527] | 0.045 [0.032, 0.058] |
+| 0.64 | 2 | 0.492 [0.463, 0.520] | 0.044 [0.032, 0.057] |
+| 0.64 | 3 | 0.486 [0.457, 0.513] | 0.042 [0.030, 0.054] |
+| 0.66 | 2 | 0.491 [0.462, 0.519] | 0.044 [0.032, 0.057] |
+| 0.66 | 3 | 0.485 [0.455, 0.513] | 0.042 [0.030, 0.054] |
+| 0.68 | 2 | 0.466 [0.438, 0.493] | 0.027 [0.017, 0.037] |
+| 0.68 | 3 | 0.461 [0.432, 0.489] | 0.027 [0.017, 0.037] |
+| 0.7 | 2 | 0.431 [0.402, 0.461] | 0.009 [0.004, 0.016] |
+| 0.7 | 3 | 0.427 [0.398, 0.456] | 0.009 [0.004, 0.016] |
+
+Kural: yanlış anomali aralığının üst sınırını 0,05'in altında tutan en büyük anomaly_recall.
+0,60 ve 0,64–0,66 satırlarında üst sınır 0,054–0,058 (kural dışı); 0,68'de 0,037 (uygun); 0,70'te
+üst sınır 0,016 ama anomaly_recall 0,427'ye düşer. Seçim: 0,68. MIN_BINNED_RUN = 3 korundu:
+2'ye indirmek 0,68'de recall'a ≈ +0,005 katar, yanlış anomaliyi değiştirmez; fark aralıklar içinde.
+
+**Tur 3 dev ölçümü (n = 2997, 1560 grup, %95 grup bootstrap):**
+
+| ölçüt | değer | %95 aralık |
+|---|---|---|
+| anomaly_recall | 0.461 | [0.432, 0.489] |
+| single_false_anomaly | 0.0266 | [0.017, 0.037] |
+| variable_catch | 0.934 | [0.917, 0.949] |
+| early_anomaly_rate | 0.057 | [0.046, 0.070] |
+| ECE | 0.013 | — |
+
+Karışıklık özeti: gezegensel 450 ANOMALİ ADAYI, 351 KISA OLAY ADAYI, 124 ARTEFAKT ŞÜPHESİ,
+49 TEK MERCEK, 2 OLAY YOK; tek mercek 28 yanlış ANOMALİ ADAYI, 460 ARTEFAKT ŞÜPHESİ, 284 KISA OLAY
+ADAYI, 251 TEK MERCEK, 31 OLAY YOK; değişen 903 DEĞİŞEN YILDIZ.
+
+**Dürüst okuma:** eşleşen yanlış alarm düzeyinde sürüm 2 öznitelikleri sürüm 1'e göre yalnızca
+≈ 1–2 puan anomaly_recall kazandırıyor (Tur 1: 0.451 / 0.029; Tur 3: 0.461 / 0.027). Bu fark
+aralıkların (±0,03) içinde; belirgin bir iyileşme olarak okunmamalı.
+
+**Durma kuralı:** anomaly_recall ≥ 0,80 ve yanlış anomali < 0,05 koşulu sağlanmadı
+(anomaly_recall 0,461, 0,80'in çok altında).

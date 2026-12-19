@@ -100,12 +100,12 @@ def test_t0_outside_span_artifact():
 
 
 def test_anomaly_planet():
-    s = status(feats=mkfeats(max_resid_run=ANOMALY_MIN_RUN), probs=mkprobs(single=0.2, planet=0.6))
+    s = status(feats=mkfeats(max_resid_run=ANOMALY_MIN_RUN), probs=mkprobs(single=0.2, planet=0.7))
     assert s is MLStatus.ANOMALY
 
 
 def test_anomaly_sums_planet_and_binary():
-    s = status(feats=mkfeats(max_resid_run=5), probs=mkprobs(single=0.2, planet=0.3, binary=0.3))
+    s = status(feats=mkfeats(max_resid_run=5), probs=mkprobs(single=0.2, planet=0.35, binary=0.35))
     assert s is MLStatus.ANOMALY
 
 
@@ -116,7 +116,7 @@ def test_high_prob_short_run_not_anomaly():
 
 
 def test_tuned_anomaly_thresholds():
-    assert (ANOMALY_MIN_RUN, ANOMALY_PROB) == (2, 0.6)
+    assert (ANOMALY_MIN_RUN, ANOMALY_PROB) == (2, 0.68)
 
 
 def test_run_two_with_high_prob_is_anomaly():
@@ -142,7 +142,7 @@ def test_low_coverage_beats_anomaly_at_run_two():
 
 
 def test_probs_without_binary_key():
-    out = decide_microlens(mkfit(), mkfeats(max_resid_run=5), mkprobs(planet=0.6))
+    out = decide_microlens(mkfit(), mkfeats(max_resid_run=5), mkprobs(planet=0.7))
     assert set(out["probs"]) == {c.value for c in MLClass}
     assert out["probs"][MLClass.BINARY_STAR.value] == 0.0
     assert out["status"] is MLStatus.ANOMALY
