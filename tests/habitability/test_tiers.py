@@ -180,6 +180,16 @@ def test_msini_with_measured_radius_states_lower_estimate():
     assert any("TSM" in r and "üst tahmin" in r for r in a.reasons)
 
 
+def test_non_transiting_mass_only_is_minimum_mass_even_if_labelled_mass():
+    # GJ 1061 d biçimi: tran_flag = 0, kütle "Mass" etiketli, yarıçap hesaplanmış (düşer)
+    a = assess(_proxima_like(pl_bmassprov="Mass"), None)
+    assert "msini_only" in a.flags
+    assert P.MSINI_REASON in a.reasons
+    # geçiş yapan gezegende "Mass" etiketi gerçek kütle sayılır
+    b = assess(_row(pl_bmasse=2.0, pl_bmassprov="Mass", pl_insol=1.0, st_teff=5772.0), None)
+    assert "msini_only" not in b.flags
+
+
 def test_msin_i_over_sin_i_is_not_msini():
     row = _row(pl_bmasse=2.0, pl_bmassprov="Msin(i)/sin(i)", pl_insol=1.0, st_teff=5772.0)
     a = assess(row, None)

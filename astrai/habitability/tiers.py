@@ -173,7 +173,10 @@ def assess(row: pd.Series, jwst: dict | None, n: int = N_SAMPLES, seed: int = 0)
         p_opt = P.p_in_hz(S, s["teff"], "optimistic")
         if P.hz_extrapolated(s["teff"]):
             flags.add("hz_extrapolated")
-    mass_is_msini = s["mass"] is not None and _is_msini(row.get("pl_bmassprov"))
+    # Geçiş yapmayan gezegende eğim bilinmez: yalnızca kütle kullanılıyorsa bu kütle, etiketinden
+    # bağımsız olarak fiziksel bir alt sınırdır (M·sin(i) gibi işlenir).
+    mass_is_msini = s["mass"] is not None and (
+        _is_msini(row.get("pl_bmassprov")) or (not transiting and s["rade"] is None))
     p_rocky, rocky_flags = P.p_rocky(s["rade"], s["mass"], mass_is_msini)
     flags |= rocky_flags
     p_sub = P.p_subneptune_zone(s["rade"])
