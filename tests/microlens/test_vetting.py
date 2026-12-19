@@ -84,7 +84,7 @@ def test_gap_over_peak_never_anomaly():
     out = decide_microlens(mkfit(), mkfeats(peak_coverage=0.1, max_resid_run=10),
                            mkprobs(single=0.05, planet=0.9))
     assert out["status"] is MLStatus.ARTIFACT_SUSPECT
-    assert any("kapsama" in r.lower() for r in out["reasons"])
+    assert any("Zirve kapsaması 0.10 < 0.3" in r for r in out["reasons"])
 
 
 def test_single_cosmic_ray_never_anomaly():
@@ -196,7 +196,11 @@ CASES = [
 def test_never_says_confirmed(kw):
     out = decide_microlens(kw.get("fit") or mkfit(), kw.get("feats") or mkfeats(),
                            kw.get("probs") or mkprobs())
-    texts = [out["status_tr"], *out["reasons"]]
+    # Check.to_dict reason_tr taşımaz; gerekçe metinlerinin kaynağı Check nesneleri, hepsi taranır.
+    checks = microlens_checks(kw.get("fit") or mkfit(), kw.get("feats") or mkfeats(),
+                              kw.get("probs") or mkprobs())
+    texts = [out["status_tr"], *out["reasons"], *(c.reason_tr for c in checks)]
+    assert len(checks) == 7 and all(c.reason_tr for c in checks)
     for t in texts:
         assert not any(w in t.lower() for w in FORBIDDEN), t
 
@@ -308,3 +312,17 @@ def test_planet_prob_between_old_and_new_threshold_not_anomaly():
     # 0,6 ≤ p < 0,68 bandı: Tur 3 öncesi ANOMALY olurdu, artık olmamalı.
     s = status(feats=mkfeats(max_resid_run=2), probs=mkprobs(single=0.35, planet=0.65))
     assert s is not MLStatus.ANOMALY
+
+
+@pytest.mark.parametrize("run,binned", [(None, None), (None, 5.0), (math.nan, None), (3, None)])
+def test_anomaly_reason_handles_missing_run(run, binned):
+    """`max_resid_run` / `binned_run_1h` None ya da NaN: gerekçe metni hata vermeden yazılır."""
+    feats = mkfeats(max_resid_run=run)
+    if binned is not None:
+        feats["binned_run_1h"] = binned
+    reason = next(c.reason_tr for c in microlens_checks(mkfit(), feats, mkprobs(single=0.05, planet=0.95))
+                  if c.code == "anomaly")
+    if run is None or (isinstance(run, float) and math.isnan(run)):
+        assert "ardışık artık hesaplanamadı" in reason
+    else:
+        assert "ardışık artık 3 ≥ 2" in reason

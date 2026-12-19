@@ -58,7 +58,7 @@ def train(X: pd.DataFrame, y: list[MLClass], seed: int = 0, calib_frac: float = 
         objective="multi:softprob", n_estimators=400, max_depth=5, learning_rate=0.05,
         subsample=0.8, colsample_bytree=0.8, random_state=seed, n_jobs=1, verbosity=0,
     )
-    # Eğitim bölümünde eksik sınıf kalırsa etiketler 0..k-1 olmaz; yeniden kodla.
+    # Eğitim bölümünde eksik sınıf kalırsa etiketler 0..k-1 olmaz (xgboost reddeder); ValueError.
     present = np.unique(yi[tr])
     if len(present) != len(classes):
         raise ValueError("Eğitim bölümünde bazı sınıflar yok; daha fazla örnek gerekli")

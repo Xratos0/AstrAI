@@ -63,7 +63,10 @@ def test_planetary_has_resid_run():
 
 
 def test_single_outlier_not_run():
-    assert _feat(add_outlier(make_pspl(), 1000))["max_resid_run"] <= 2
+    from astrai.microlens.vetting import ANOMALY_MIN_BINNED_RUN, ANOMALY_MIN_RUN
+    d = _feat(add_outlier(make_pspl(), 1000))
+    assert d["max_resid_run"] < ANOMALY_MIN_RUN            # tek aykırı nokta run kapısını geçemez
+    assert d["binned_run_1h"] < ANOMALY_MIN_BINNED_RUN     # ne de binned kapıyı
 
 
 def test_flat_no_nan():

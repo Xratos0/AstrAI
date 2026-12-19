@@ -87,21 +87,24 @@ def microlens_checks(fit: PSPLFit, feats: dict, probs: dict[MLClass, float]) -> 
     binned = feats.get("binned_run_1h")
     has_binned = _finite(binned)
     binned_ok = has_binned and binned >= ANOMALY_MIN_BINNED_RUN
+    # Gerekçe metinleri için: None / sonlu olmayan değer biçimlendirmede hata vermesin.
+    run_txt = f"{float(run):g}" if _finite(run) else "hesaplanamadı"
+    binned_txt = f"{float(binned):g}" if has_binned else "hesaplanamadı"
     anom_fail = p_anom >= ANOMALY_PROB and (run_ok or binned_ok)
     if anom_fail and run_ok:
         anom_reason = (f"Anomali olasılığı {p_anom:.2f} ≥ {ANOMALY_PROB:g} ve ardışık artık "
-                       f"{run:g} ≥ {ANOMALY_MIN_RUN}: anomali adayı.")
+                       f"{run_txt} ≥ {ANOMALY_MIN_RUN}: anomali adayı.")
     elif anom_fail:
         anom_reason = (f"Anomali olasılığı {p_anom:.2f} ≥ {ANOMALY_PROB:g} ve 1 saatlik kutularda "
-                       f"ardışık sapma dizisi {binned:g} ≥ {ANOMALY_MIN_BINNED_RUN} (ardışık artık "
-                       f"{run:g}): anomali adayı.")
+                       f"ardışık sapma dizisi {binned_txt} ≥ {ANOMALY_MIN_BINNED_RUN} (ardışık artık "
+                       f"{run_txt}): anomali adayı.")
     elif p_anom >= ANOMALY_PROB and has_binned:
         anom_reason = (f"Anomali olasılığı {p_anom:.2f} ≥ {ANOMALY_PROB:g} ama ardışık artık "
-                       f"{run:g} < {ANOMALY_MIN_RUN} ve 1 saatlik kutularda ardışık sapma dizisi "
-                       f"{binned:g} < {ANOMALY_MIN_BINNED_RUN}: anomali koşulu sağlanmadı.")
+                       f"{run_txt} < {ANOMALY_MIN_RUN} ve 1 saatlik kutularda ardışık sapma dizisi "
+                       f"{binned_txt} < {ANOMALY_MIN_BINNED_RUN}: anomali koşulu sağlanmadı.")
     elif p_anom >= ANOMALY_PROB:
         anom_reason = (f"Anomali olasılığı {p_anom:.2f} ≥ {ANOMALY_PROB:g} ama ardışık artık "
-                       f"{run:g} < {ANOMALY_MIN_RUN}: anomali koşulu sağlanmadı.")
+                       f"{run_txt} < {ANOMALY_MIN_RUN}: anomali koşulu sağlanmadı.")
     else:
         anom_reason = f"Anomali olasılığı {p_anom:.2f} < {ANOMALY_PROB:g}: anomali koşulu sağlanmadı."
 
