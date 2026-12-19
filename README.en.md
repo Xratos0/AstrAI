@@ -257,6 +257,45 @@ python -m astrai.microlens.bench.evaluate --rows benchmark/microlens_results/mic
 python -m astrai.microlens.cli --parquet <file.parquet> --event <event_id> [--json]
 ```
 
+
+## 🔭 Atmospheric characterisation priority (experimental)
+
+The `astrai/habitability/` module ranks known planets from the NASA Exoplanet Archive `pscomppars` table for JWST atmosphere follow-up. Each planet receives a tier (T0–T4) and flags.
+
+**Method.** Catalogue uncertainties are propagated through 4000 Monte Carlo draws using split-normal distributions (default `seed = 0`; same input and seed give identical output). Stellar-flux zone (HZ) boundaries follow Kopparapu et al. 2014, the mass-radius composition split follows Zeng et al. 2016, and the transmission/emission spectroscopy metrics (TSM, ESM) follow Kempton et al. 2018. Missing inputs are never filled with placeholder values; the affected probability stays `ölçülmedi` (not measured).
+
+**Values filled in by the archive.** `pscomppars` completes missing parameters itself. These are not treated as measurements and are handled like missing inputs:
+
+- A calculated radius (`pl_rade_reflink` = "Calculated Value") or a limit radius (`pl_radelim ≠ 0`) is not used: `rade_calculated`, `rade_limit`.
+- A limit mass (`pl_bmasselim = 1` or `−1`) and a mass from the mass-radius relation (`pl_bmassprov` = "M-R relationship") are not used for P(rocky) or TSM: `mass_upper_limit`, `mass_lower_limit`, `mass_from_mr`. Without a mass, TSM is not computed (`tsm_no_mass`).
+- For non-transiting planets (`tran_flag ≠ 1`), TSM and ESM are not computed and `jwst_observable` is never set: `non_transiting`.
+- If the mass is M·sin(i) (a lower bound): without a radius, P(rocky) comes from the mass threshold and is an upper estimate (`msini_only`); with a radius, the Zeng limit is also a lower bound, so P(rocky) is a lower estimate (`mass_msini`); TSM is an upper estimate.
+
+**Inputs without uncertainties.** When an input that feeds the tier has no error bar (or only one side), the flag `no_uncertainty:<column>` is added (e.g. `no_uncertainty:pl_rade`). The flag is written only for inputs actually used for that planet: `pl_rade`, `pl_bmasse`, the columns of the flux path taken (`pl_insol`, or `pl_orbsmax` with `st_lum` / `st_rad` and `st_teff`), and `st_teff` for the HZ. Inputs used only for TSM/ESM (`st_rad`, `pl_orbsmax` for Teq) are not flagged; TSM and ESM are computed from medians anyway. A probability of 0.00 or 1.00 computed from point values is the output of a step function, not a certainty.
+
+| Tier | Meaning |
+| :--- | :--- |
+| `T0` | Excluded: ruled out with high confidence by radius or flux |
+| `T1` | Insufficient data or uncertain |
+| `T2` | Optimistic-HZ candidate, composition uncertain |
+| `T3` | Conservative-HZ probability ≥ 0.5 and rocky probability ≥ 0.7 |
+| `T4` | A JWST atmosphere result with a verified source exists |
+
+**What it does not do.** Tiers indicate observation priority only. They say nothing about surface conditions, whether an atmosphere exists, or any biological outcome. For planets with only an M·sin(i) mass and no measured radius, the rocky probability is an upper estimate.
+
+**Reproduce.**
+
+```bash
+python -m astrai.habitability.run            # uses the cached catalogue
+python -m astrai.habitability.run --refresh  # re-fetches the catalogue from the archive
+```
+
+Outputs go to `data/habitability/`: `tiers.parquet` and `tiers_summary.md`. `--out` changes only the output folder; the catalogue cache is set with `--cache` (default `data/habitability/pscomppars.csv`). A cache written before the new columns were added is refused; the error message says to re-fetch with `--refresh`.
+
+**JWST file.** `data/jwst_atmosphere_results.yaml` is curated by hand. Two seed citations (TRAPPIST-1 b and c) are currently unverified (`verified: false`); those records are listed separately and do not set a tier. `verified: true` means the arXiv abstract page matched the record's ID and planet; the numeric constraints were not checked against the full texts. `checked` is the date the citation was checked.
+
+---
+
 ## 🧪 Tests
 
 ```bash

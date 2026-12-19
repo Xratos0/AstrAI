@@ -297,6 +297,45 @@ python -m astrai.microlens.bench.evaluate --rows benchmark/microlens_results/mic
 python -m astrai.microlens.cli --parquet <dosya.parquet> --event <olay_id> [--json]
 ```
 
+
+## 🔭 Atmosfer karakterizasyonu önceliği (deneysel)
+
+`astrai/habitability/` modülü, NASA Exoplanet Archive `pscomppars` tablosundaki bilinen gezegenleri JWST atmosfer gözlemi için önceliklendirir. Her gezegene T0–T4 seviyesi ve etiketler verir.
+
+**Yöntem.** Katalog belirsizlikleri bölünmüş normal dağılımlarla 4000 Monte Carlo örneğine yayılır (varsayılan `seed = 0`; aynı girdi ve tohum aynı çıktıyı verir). HZ (yıldız akısı bölgesi) sınırları Kopparapu vd. 2014'ten, kütle-yarıçap bileşim ayrımı Zeng vd. 2016'dan, geçiş ve yayılım tayfı ölçüleri (TSM, ESM) Kempton vd. 2018'den alınır. Eksik girdi için dolgu değeri kullanılmaz; ilgili olasılık `ölçülmedi` kalır.
+
+**Arşivin doldurduğu değerler.** `pscomppars` eksik parametreleri kendisi tamamlar. Bunlar ölçüm sayılmaz ve eksik girdi gibi işlenir:
+
+- Hesaplanmış yarıçap (`pl_rade_reflink` = "Calculated Value") ya da sınır değerli yarıçap (`pl_radelim ≠ 0`) kullanılmaz: `rade_calculated`, `rade_limit`.
+- Sınır değerli kütle (`pl_bmasselim = 1` ya da `−1`) ve kütle-yarıçap ilişkisinden gelen kütle (`pl_bmassprov` = "M-R relationship") P(kayalık) ve TSM'de kullanılmaz: `mass_upper_limit`, `mass_lower_limit`, `mass_from_mr`. Kütle yoksa TSM hesaplanmaz (`tsm_no_mass`).
+- Geçiş yapmayan gezegenlerde (`tran_flag ≠ 1`) TSM ve ESM hesaplanmaz ve `jwst_observable` verilmez: `non_transiting`.
+- Kütle M·sin(i) ise (alt sınır): yarıçap yoksa P(kayalık) kütle eşiğinden hesaplanır ve bir üst tahmindir (`msini_only`); yarıçap varsa Zeng sınırı da alt sınır olur ve P(kayalık) bir alt tahmindir (`mass_msini`); TSM bir üst tahmindir.
+
+**Hata payı olmayan girdiler.** Seviyeyi besleyen bir girdinin hata payı yoksa (ya da tek tarafı yoksa) `no_uncertainty:<sütun>` etiketi eklenir (ör. `no_uncertainty:pl_rade`). Etiket yalnızca o gezegende gerçekten kullanılan girdiler için yazılır: `pl_rade`, `pl_bmasse`, akı yolunun sütunları (`pl_insol`, ya da `pl_orbsmax` ile `st_lum` / `st_rad` ve `st_teff`) ve HZ için `st_teff`. Yalnızca TSM/ESM'e giren girdiler (Teq için `st_rad`, `pl_orbsmax`) etiketlenmez; TSM ve ESM zaten medyan değerlerle hesaplanır. Nokta değerlerden hesaplanan 0,00 ya da 1,00 olasılık bir basamak fonksiyonunun sonucudur, kesinlik anlamına gelmez.
+
+| Seviye | Anlam |
+| :--- | :--- |
+| `T0` | Elenmiş: yarıçap ya da akı bakımından yüksek güvenle aday dışı |
+| `T1` | Yetersiz veri ya da belirsiz |
+| `T2` | İyimser HZ adayı, bileşim belirsiz |
+| `T3` | Muhafazakâr HZ olasılığı ≥ 0,5 ve kayalık olasılığı ≥ 0,7 |
+| `T4` | Kaynağı doğrulanmış bir JWST atmosfer sonucu mevcut |
+
+**Ne yapmaz.** Seviyeler yalnızca gözlem önceliğini gösterir. Yüzey koşulu, atmosferin varlığı ya da biyolojik bir sonuç ifade etmez. Kütlesi yalnızca M·sin(i) olan ve yarıçapı ölçülmemiş gezegenlerde kayalık olasılığı bir üst tahmindir.
+
+**Yeniden üretim.**
+
+```bash
+python -m astrai.habitability.run            # önbellekteki katalogla
+python -m astrai.habitability.run --refresh  # kataloğu arşivden yeniden çeker
+```
+
+Çıktılar `data/habitability/` altına yazılır: `tiers.parquet` ve `tiers_summary.md`. `--out` yalnızca çıktı klasörünü değiştirir; katalog önbelleği `--cache` ile verilir (varsayılan `data/habitability/pscomppars.csv`). Yeni sütunlar eklenmeden önce yazılmış bir önbellek okunmaz; hata mesajı `--refresh` ile yeniden çekmeyi söyler.
+
+**JWST dosyası.** `data/jwst_atmosphere_results.yaml` elle derlenir. İki başlangıç kaydının (TRAPPIST-1 b ve c) atıfı henüz doğrulanmadı (`verified: false`); bu kayıtlar ayrıca listelenir ve seviye belirlemez. `verified: true`, arXiv özet sayfasında kimliğin ve gezegenin kayıtla eşleştiği anlamına gelir; sayısal kısıtlar tam metinle karşılaştırılmadı. `checked`, atıfın kontrol edildiği tarihtir.
+
+---
+
 ## 🧪 Testler
 
 ```bash

@@ -20,3 +20,5 @@ fastapi
 uvicorn
 httpx
 pytest
+PyYAML==6.0.3
+pyarrow==26.0.1
