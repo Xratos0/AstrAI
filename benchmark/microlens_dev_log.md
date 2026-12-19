@@ -2,6 +2,9 @@
 
 Test ve 2018 dış testi yalnızca `--final` ile koşar; her koşu aşağıya bir satır ekler.
 
+Durma kuralı (plan, değişmez): dev'de `anomaly_recall ≥ 0,80`, `single_false_anomaly ≤ 0,05` ve
+`variable_catch ≥ 0,90` birlikte; ya da 5 iyileştirme turu.
+
 ## Tur 0 — başlangıç (dev)
 
 Ağır geçiş: Colab, 15.000 olay (`benchmark/microlens_results/microlens_all.jsonl`, sürüm
@@ -123,8 +126,8 @@ Test bölümü skorlanmadı; test satırlarının etiketleri ve öznitelikleri k
 ## Tur 2 — yerel ön deneme (go/no-go)
 
 **Bu bir durma kuralı ölçümü değildir.** Yerel, sınırlı bir altkümede sürüm 1 ve sürüm 2
-özniteliklerinin karşılaştırmasıdır; Tur 2'nin dev ölçümü yeni Colab ağır geçişinden
-(`microlens_v2.jsonl`) sonra tam dev bölümünde yapılacak. **Test bölümüne dokunulmadı:** hedef
+özniteliklerinin karşılaştırmasıdır; Tur 2'nin dev ölçümü yeni ağır geçişten
+(`microlens_v2.jsonl`; yerel makinede koşuldu, bkz. sonraki bölüm) sonra tam dev bölümünde yapıldı. **Test bölümüne dokunulmadı:** hedef
 tablosundaki test satırları her şeyden önce atıldı; test olayları hiçbir hesaba katılmadı (önbellek
 akışı tüm olayları çözer, ama örneklenmemiş her olay ilk adımda atlanır; test olaylarının etiketi
 ya da özniteliği hiçbir hesapta kullanılmadı). Eşikler ayarlanmadı (`ANOMALY_PROB = 0.6`,
@@ -177,7 +180,7 @@ Dört kesitli dev olaylarında (tek süreç, 12 olay) oran ≈ 2,5.
 Okuma: sürüm 2 kalibre TPR@5%'i yerel altkümede 0,477 → 0,569 (+0,09), binned dal anomaly_recall'u
 0,481 → 0,508 yaptı, tek mercek yanlış anomali değişmedi. Örneklem küçük (260 / 279), aralık
 verilmedi; bu yön göstergesidir. Tavan hâlâ 0,80'in çok altında (kapı tavanı %60). Karar yeni
-Colab ağır geçişi ve tam dev ölçümüne bırakıldı; test bölümüne bakılmadı.
+ağır geçişe (yerelde koşuldu) ve tam dev ölçümüne bırakıldı; test bölümüne bakılmadı.
 
 ## Tur 2 — öznitelik sürümü 2 (dayanıklı fit, pencereli artıklar, binned kapı), yeni ağır geçiş
 
@@ -186,14 +189,42 @@ Colab ağır geçişi ve tam dev ölçümüne bırakıldı; test bölümüne bak
 `d989d48`, `d4f5bef`; ayrıntı ve go/no-go kararı yukarıdaki "Tur 2 — yerel ön deneme" bölümünde.
 Eşikler değişmedi: `ANOMALY_PROB = 0.6`, `ANOMALY_MIN_RUN = 2`, `ANOMALY_MIN_BINNED_RUN = 3`.
 
-**Ağır geçiş:** yerel makinede, Colab koşusuyla aynı 15.000 olay kimliği ve aynı bölmelerle
-(train + dev) çalıştırıldı; 0 hata, dayanıklı yeniden fit olay kesitlerinin %100'ünde kullanıldı.
-Test bölümünün öznitelikleri ayrıca hesaplanıyor; test satırları ne eğitimde, ne eşik seçiminde,
+**Ağır geçiş:** yerel makinede (Colab yalnız sürüm 1 geçişini, `microlens_all.jsonl`, koştu),
+Colab koşusuyla aynı 15.000 olay kimliği ve aynı bölmelerle çalıştırıldı; 0 hata, dayanıklı
+yeniden fit olay kesitlerinin %100'ünde kullanıldı. Test satırları ne eğitimde, ne eşik seçiminde,
 ne de skorlamada kullanıldı. Ölçüm 11.915 satırlık train + dev kopyası üzerinde yapıldı.
+
+Komutlar (2026-12-19, yerel saat; 6 işçi, BLAS iş parçacığı 1: `OMP_NUM_THREADS=1
+OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1`; `<önbellek>` depo dışında geçici bir dizin, sınıf
+başına 5000 ML + 5000 yanlış pozitif, ≈ 5,9 GB, RGES-PIT revizyonları `rgespit.REVISION` /
+`REVISION_FP`):
+
+```
+python -m astrai.microlens.bench.runner --targets benchmark/microlens_targets_v2.csv --split dev   --out benchmark/microlens_results/microlens_v2.jsonl --workers 6 --n-per-class 5000 --n-fp 5000 --cache-dir <önbellek>
+python -m astrai.microlens.bench.runner --targets benchmark/microlens_targets_v2.csv --split train --out benchmark/microlens_results/microlens_v2.jsonl --workers 6 --n-per-class 5000 --n-fp 5000 --cache-dir <önbellek>
+python -m astrai.microlens.bench.runner --targets benchmark/microlens_targets_v2.csv --split test  --out benchmark/microlens_results/microlens_v2.jsonl --workers 6 --n-per-class 5000 --n-fp 5000 --cache-dir <önbellek>
+```
+
+| bölüm | başlangıç | bitiş | satır | süre |
+|---|---|---|---|---|
+| dev | 01:53:25 | 02:59:41 | 2997 | 3972 s |
+| train | 02:59:41 | 05:09:30 | 8918 | 7786 s |
+| test (yalnız öznitelik; skorlanmadı) | 05:11:28 | 06:41:08 | 3085 | 5377 s |
+
+Koşular kod `d4f5bef` ile başladı; geçiş süresince ağır geçiş modüllerine (fit, features, runner,
+cadence, schema, rgespit) dokunulmadı. Koşuda hedef tablosu geçici dizindeki bir dosyadan okundu;
+izlenen `benchmark/microlens_targets_v2.csv` onun bayt bayt kopyasıdır (sha256
+`0983c6cf203262c14f6b8f9f93cf8433b3bf324fc2e5c93d702c44ca455159d7`, train 8918 / dev 2997 /
+test 3085). Aynı önbellekten
+`python -m astrai.microlens.bench.select --n-per-class 5000 --n-fp 5000 --cache-dir <önbellek> --out <dosya>`
+aynı sha256'lı tabloyu üretir (2026-12-19'da karşılaştırıldı). Satır dosyası `da31272`'de
+izlenir. Kurulu sürümler `requirements-microlens.txt`'de sabit (xgboost 3.4.1, scikit-learn 1.9.1;
+model evaluate sırasında yeniden eğitilir).
 
 Komut: `python -X utf8 -m astrai.microlens.bench.evaluate --rows <train+dev satırları> --split dev`
 (`<train+dev satırları>`: `microlens_v2.jsonl` içinde test bölümü koşusundan önce yazılmış ilk
-11.915 satır = tüm train + dev satırları; ya da dosyadan `split` ∈ {train, dev} süzülerek elde edilir.)
+11.915 satır = tüm train + dev satırları; ya da dosyadan `split` ∈ {train, dev} süzülerek elde edilir.
+`--split dev` tam dosyada da yalnız train satırlarıyla eğitir ve yalnız dev satırlarını skorlar.)
 
 **Dev ölçümü (n = 2997, 1560 grup, %95 grup bootstrap aralığı):**
 
@@ -210,8 +241,8 @@ Karışıklık özeti (gezegensel): 488 ANOMALİ ADAYI, 315 KISA OLAY ADAYI, 124
 ADAYI, 250 TEK MERCEK, 31 OLAY YOK.
 
 Okuma: Tur 1'e (0.451 / 0.029) göre anomaly_recall yükseldi ama tek mercek yanlış anomali oranı da
-yükseldi (0.045, aralığın üst sınırı 0.058 > 0.05). Durma kuralı (anomaly_recall ≥ 0.80)
-sağlanmadı. Test bölümüne bakılmadı.
+yükseldi (0.045, aralığın üst sınırı 0.058 > 0.05). Durma kuralı sağlanmadı (anomaly_recall
+0.500 < 0.80). Test bölümüne bakılmadı.
 
 ## Tur 3 — anomali olasılık eşiği (ANOMALY_PROB 0,6 → 0,68)
 
@@ -255,12 +286,14 @@ Karışıklık özeti: gezegensel 450 ANOMALİ ADAYI, 351 KISA OLAY ADAYI, 124 A
 49 TEK MERCEK, 2 OLAY YOK; tek mercek 28 yanlış ANOMALİ ADAYI, 460 ARTEFAKT ŞÜPHESİ, 284 KISA OLAY
 ADAYI, 251 TEK MERCEK, 31 OLAY YOK; değişen 903 DEĞİŞEN YILDIZ.
 
-**Dürüst okuma:** eşleşen yanlış alarm düzeyinde sürüm 2 öznitelikleri sürüm 1'e göre yalnızca
+**Okuma:** eşleşen yanlış alarm düzeyinde sürüm 2 öznitelikleri sürüm 1'e göre yalnızca
 ≈ 1–2 puan anomaly_recall kazandırıyor (Tur 1: 0.451 / 0.029; Tur 3: 0.461 / 0.027). Bu fark
 aralıkların (±0,03) içinde; belirgin bir iyileşme olarak okunmamalı.
 
-**Durma kuralı:** anomaly_recall ≥ 0,80 ve yanlış anomali < 0,05 koşulu sağlanmadı
-(anomaly_recall 0,461, 0,80'in çok altında).
+**Durma kuralı** (`anomaly_recall ≥ 0,80`, `single_false_anomaly ≤ 0,05`, `variable_catch ≥ 0,90`,
+birlikte) sağlanmadı: anomaly_recall 0,461 < 0,80; single_false_anomaly 0,027 ve variable_catch
+0,934 sınır içinde. Tur 3'ün çalışma noktası ölçütü (yanlış anomali %95 aralığının üst sınırı
+< 0,05) durma kuralından ayrı ve ondan sıkı bir dev kuralıdır.
 
 ## Tur 3 sonrası durma kararı (tur 4–5 yapılmadı)
 

@@ -236,10 +236,21 @@ Varsayılan `n_per_class=1500`. Olay başına ayrı row group okumak çok pahal�
 `astrai.fetched_row_groups` altındadır. Ayrıca `seed`, `n_per_class`,
 `revision` ve `sampling = "cluster_row_groups"` kaydedilir (`cache_info(path)`).
 
-Komşu kimlikler farklı alanlardan (`Field`) ve alt koşulardan gelir. Bu yüzden
-küme örneklemesinin olay başına rastgele seçimden belirgin bir sapma getirmesi
-beklenmez. Yine de bir row group'taki ~21 olay birlikte gelir. Eğitim/dev/test
-bölmesi yapılırken bunun bilinmesi gerekir.
+Komşu kimlikler farklı alanlardan (`Field`) ve alt koşulardan gelir. Küme
+örneklemesinin olay başına rastgele seçime göre bir sapma getirip getirmediği
+ölçülmedi. Bir row group'taki ~21 olay birlikte gelir.
+
+**Bölme grubu row group değildir.** `bench/select.py` ML olaylarını
+`ml-<rgespit_event_id // 50>` anahtarıyla gruplar (50 kimlikli blok). Bir row group
+aynı kalandan, aralarında 16 fark olan ~21 kimlik taşıdığı için (yukarıdaki
+"Fiziksel düzen") bir 50'lik blok 16 geçişe dağılır; aynı row group'tan olaylar
+farklı bölümlere (train/dev/test) düşebilir. Ölçüm: 1500/sınıf önbelleğinde grup
+başına ortalama 2,66 olay; 5000/sınıf hedef tablosunda 3,50 (10.000 ML olayı, 2860
+grup); train + dev'deki 2269 ML grubunun hiçbiri karışık sınıflı değil. Grup
+bootstrap aralığı bu yüzden olay düzeyindeki aralığa yakındır. Row group vekiline
+göre ek duyarlılık aralığı: `python -m astrai.microlens.bench.rowgroups` ile
+eşleme, `evaluate --rowgroup-map` ile aralık. Bölme dev ayarından sonra
+değiştirilmedi.
 
 FalsePositives'te nesneler tek tek, seed'li rastgele seçilir (`n=1500`).
 Orada row group başına çoğunlukla tek nesne vardır, kümelemenin kazancı yoktur.
@@ -377,7 +388,8 @@ FP 5 nesne, 6.2 MB.
 4. Tam kadans çok büyüktür: olay başına ~49.5k (ML) / ~54k (FP) nokta. 20k
    olaylık alt küme disk, bellek ve süre sınırlarını aşardı (Task C3 raporu).
    Varsayılan bu yüzden 1500/sınıf'tır. Sonraki task'lar `iter_*` kullanmalıdır.
-5. Küme örneklemesinde bir row group'taki olaylar birlikte gelir. Eğitim/test
-   bölmesi olay düzeyinde yapılırsa aynı row group'tan olaylar iki tarafa düşer.
-   Olay kimlikleri komşu olsa da alanları farklı olduğundan bunun bir sızıntı
-   yaratması beklenmez.
+5. Küme örneklemesinde bir row group'taki olaylar birlikte gelir. Bölme grubu
+   (50 kimlikli blok) row group'u izlemediği için aynı row group'tan olaylar
+   train, dev ve test'e dağılabilir. Bunun bir sızıntı yaratıp yaratmadığı
+   ölçülmedi; test bakışında row group vekiline göre ek bir aralık raporlanır
+   (`evaluate --rowgroup-map`).
