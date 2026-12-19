@@ -317,3 +317,4 @@ yapılmadı, çünkü eşik ve kapı ayarlarıyla ulaşılabilecek tavan hedefin
 **Test bölümüne bakılmadı; tek bakış kullanıcıyla birlikte yapılacak.** Son dev durumu:
 `ANOMALY_PROB = 0.68`, `ANOMALY_MIN_RUN = 2`, `ANOMALY_MIN_BINNED_RUN = 3`; anomaly_recall 0,461,
 single_false_anomaly 0,027, variable_catch 0,934, ECE 0,013.
+- 2026-12-19 08:37:59Z split=test git=369e7a5 tree=clean feat_version=2 n_train=8918 n_test=3085 rows=benchmark/microlens_results/microlens_v2.jsonl:sha256=15d253523cca94a0ae2d8e43b1e5455fb89c75e93532b79003fe8a646f030265 targets=benchmark/microlens_targets_v2.csv:sha256=0983c6cf203262c14f6b8f9f93cf8433b3bf324fc2e5c93d702c44ca455159d7
