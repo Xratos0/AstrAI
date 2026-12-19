@@ -1,6 +1,6 @@
 # Mikromercek kör benchmark'ı (taslak)
 
-Durum: taslak. Dev turları (Tur 0–3) tamamlandı; **test bölümü henüz ölçülmedi** (bkz. bölüm 6).
+Durum: taslak. Dev turları (Tur 0–3) tamamlandı; test bölümüne 1 kez bakıldı (bkz. bölüm 6).
 2018 dış testi ölçülmedi. Ayrıntılı tur kayıtları ve yeniden üretim komutları:
 `benchmark/microlens_dev_log.md`.
 
@@ -40,9 +40,9 @@ olaylarında `ml-<rgespit_event_id // 50>`, yanlış pozitiflerde `fp-<ad>`. Hed
 
 | sınıf | train | dev | test |
 |---|---|---|---|
-| planetary_anomaly | 3007 | 976 | sınıf dağılımı tek bakışta raporlanır |
-| single_lens | 2901 | 1054 | |
-| variable_or_artifact | 3010 | 967 | |
+| planetary_anomaly | 3007 | 976 | 1017 |
+| single_lens | 2901 | 1054 | 1045 |
+| variable_or_artifact | 3010 | 967 | 1023 |
 | toplam | 8918 | 2997 | 3085 |
 
 ### Kesitler
@@ -178,35 +178,48 @@ geçiyor. Eşik değişikliği bu iki tavanın üstüne çıkamaz.
   değişirse yeni bir önbellek dizini gerekir.
 - **2018 dış testi** (microlensing-source.org veri yarışması): ölçülmedi.
 
-## 6. Test (tek bakış) — henüz ölçülmedi
+## 6. Test (tek bakış)
 
-Bu bölüm test bölümünün tek ölçümünden sonra doldurulur. Test bölümü şimdiye kadar skorlanmadı;
-test satırlarının etiketleri ve öznitelikleri hiçbir eğitim, eşik seçimi ya da analizde
-kullanılmadı.
+Test bölümüne 1 kez bakıldı. Bakıştan önce test satırlarının etiketleri ve öznitelikleri hiçbir
+eğitim, eşik seçimi ya da analizde kullanılmadı; eşikler dev'de sabitlendi (`ANOMALY_PROB = 0.68`,
+`ANOMALY_MIN_RUN = 2`, `ANOMALY_MIN_BINNED_RUN = 3`).
 
-Ön koşullar:
+Bakış kaydı (`benchmark/microlens_dev_log.md` son satır): 2026-12-19 08:37:59Z, git `369e7a5`,
+çalışma ağacı temiz, öznitelik sürümü 2, n_train = 8918, n_test = 3085.
+Satır dosyası `benchmark/microlens_results/microlens_v2.jsonl` sha256
+`15d253523cca94a0ae2d8e43b1e5455fb89c75e93532b79003fe8a646f030265`; hedef tablosu
+`benchmark/microlens_targets_v2.csv` sha256
+`0983c6cf203262c14f6b8f9f93cf8433b3bf324fc2e5c93d702c44ca455159d7`. Ölçülen çıktılar:
+`benchmark/microlens_results/microlens_v2_test_score.json` ve `microlens_v2_dev_score.json`.
 
-1. Çalışma ağacı temiz, HEAD kaydedilmiş (`evaluate` günlük satırına `tree=clean|dirty` yazar).
-2. `evaluate --split dev` tam `microlens_v2.jsonl` üzerinde Tur 3 sayılarını (0.461 / 0.0266 /
-   0.934) aynen verir.
-3. `--final` yapısal ön kontrolü (test 3085 satır, hatalı satır 0, tüm satırlar öznitelik sürümü 2,
-   train tam) geçer; geçmezse skorlama ve günlük satırı yoktur.
+Test: n = 3085, hatalı satır 0, boş satır 0; sınıf dağılımı planetary_anomaly 1017, single_lens
+1045, variable_or_artifact 1023. Grup bootstrap: 1614 grup. Row group vekili (`rowgroup_ci`):
+1696 küme, 2062 olay eşlendi, 1023 olay yedek anahtarla (grup anahtarı) kümelendi. Medyan
+çalışma süresi 8,19 s/olay (dev: 6,20 s).
 
-Komut (tek kez):
-
-```
-python -m astrai.microlens.bench.rowgroups --cache <önbellek>/subset_a338d5ba_5000_0.parquet --out <rowgroups.csv>
-python -m astrai.microlens.bench.evaluate --rows benchmark/microlens_results/microlens_v2.jsonl --split test --final --targets benchmark/microlens_targets_v2.csv --rowgroup-map <rowgroups.csv>
-```
-
-Doldurulacaklar: test sınıf dağılımı; ölçüt tablosu ve %95 grup bootstrap aralıkları; row group
-vekiline göre aralıklar (`rowgroup_ci`); karışıklık matrisi; durma kuralı durumu; test bölümüne
-bakış sayısı (1) ve günlük satırı (git, sha256).
-
-| ölçüt | test değeri | %95 grup aralığı | %95 row group aralığı |
+| ölçüt | dev (n = 2997) | test (n = 3085), %95 grup aralığı | test, %95 row group vekil aralığı |
 |---|---|---|---|
-| anomaly_recall | ölçülmedi | — | — |
-| single_false_anomaly | ölçülmedi | — | — |
-| variable_catch | ölçülmedi | — | — |
-| early_anomaly_rate | ölçülmedi | — | — |
-| ECE | ölçülmedi | — | — |
+| anomaly_recall (= planetary_recall) | 0.461 [0.432, 0.489] | 0.425 [0.398, 0.453] | [0.395, 0.454] |
+| single_false_anomaly | 0.027 [0.017, 0.037] | 0.024 [0.015, 0.033] | [0.016, 0.033] |
+| variable_catch | 0.934 [0.917, 0.949] | 0.939 [0.925, 0.953] | [0.924, 0.953] |
+| early_anomaly_rate | 0.057 [0.046, 0.070] | 0.073 [0.057, 0.089] | [0.057, 0.090] |
+| ECE | 0.013 | 0.011 | — |
+
+Karışıklık matrisi (test, `full` kesit; satır = gerçek sınıf, sütun = statü):
+
+| gerçek sınıf | ANOMALİ ADAYI | KISA OLAY ADAYI | ARTEFAKT ŞÜPHESİ | TEK MERCEK | OLAY YOK | DEĞİŞEN YILDIZ |
+|---|---|---|---|---|---|---|
+| planetary_anomaly (1017) | 432 | 355 | 158 | 69 | 2 | 1 |
+| single_lens (1045) | 25 | 291 | 412 | 276 | 41 | 0 |
+| variable_or_artifact (1023) | 0 | 0 | 0 | 1 | 61 | 961 |
+
+Durma kuralı (`anomaly_recall ≥ 0,80`, `single_false_anomaly ≤ 0,05`, `variable_catch ≥ 0,90`
+birlikte): sağlanmadı. `single_false_anomaly` (0,024) ve `variable_catch` (0,939) eşiği geçti;
+`anomaly_recall` 0,425, eşik 0,80'in altında.
+
+Test–dev farkı: `anomaly_recall` dev'de 0,461, test'te 0,425 (≈ 3,6 puan düşük). Tur 3 eşiği
+dev'de seçildiği için dev sayıları iyimser yönde yanlıdır (bölüm 3); fark bu seçimle tutarlıdır.
+İki aralık (dev [0,432, 0,489], test [0,398, 0,453]) kısmen örtüşür.
+
+Test bölümüne bakış sayısı: 1. 2018 dış testi: ölçülmedi. Bölüm 5'teki sınırların hepsi test
+sayıları için de geçerlidir.

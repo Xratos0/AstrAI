@@ -1,0 +1,86 @@
+{
+  "n": 3085,
+  "n_errors": 0,
+  "n_empty": 0,
+  "anomaly_recall": 0.4247787610619469,
+  "planetary_recall": 0.4247787610619469,
+  "single_false_anomaly": 0.023923444976076555,
+  "variable_catch": 0.9393939393939394,
+  "early_anomaly_rate": 0.0727630285152409,
+  "ci_method": "group",
+  "n_groups": 1614,
+  "ci": {
+    "anomaly_recall": [
+      0.39757697287570226,
+      0.4532075279481149
+    ],
+    "planetary_recall": [
+      0.39757697287570226,
+      0.4532075279481149
+    ],
+    "single_false_anomaly": [
+      0.015313256805192292,
+      0.03323915645683707
+    ],
+    "variable_catch": [
+      0.9251961808345386,
+      0.953217972864567
+    ],
+    "early_anomaly_rate": [
+      0.057139840096545484,
+      0.08891473376239212
+    ]
+  },
+  "confusion": {
+    "planetary_anomaly": {
+      "ANOMALİ ADAYI": 432,
+      "KISA OLAY ADAYI": 355,
+      "ARTEFAKT ŞÜPHESİ": 158,
+      "TEK MERCEK": 69,
+      "OLAY YOK": 2,
+      "DEĞİŞEN YILDIZ": 1
+    },
+    "single_lens": {
+      "ARTEFAKT ŞÜPHESİ": 412,
+      "KISA OLAY ADAYI": 291,
+      "TEK MERCEK": 276,
+      "OLAY YOK": 41,
+      "ANOMALİ ADAYI": 25
+    },
+    "variable_or_artifact": {
+      "DEĞİŞEN YILDIZ": 961,
+      "OLAY YOK": 61,
+      "TEK MERCEK": 1
+    }
+  },
+  "ece": 0.011463866908121385,
+  "median_runtime_s": 8.191236199985724,
+  "rowgroup_ci": {
+    "n_mapped": 2062,
+    "n_fallback": 1023,
+    "n_clusters": 1696,
+    "ci_method": "rowgroup",
+    "ci": {
+      "anomaly_recall": [
+        0.39464161741251524,
+        0.4538480392156863
+      ],
+      "planetary_recall": [
+        0.39464161741251524,
+        0.4538480392156863
+      ],
+      "single_false_anomaly": [
+        0.015638656363754635,
+        0.033268273122650203
+      ],
+      "variable_catch": [
+        0.9237514271003558,
+        0.9534209555857746
+      ],
+      "early_anomaly_rate": [
+        0.05687575329853253,
+        0.09014949043067547
+      ]
+    }
+  }
+}
