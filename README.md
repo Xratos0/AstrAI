@@ -258,6 +258,35 @@ Bu tablo test2 yeniden eğitiminden önce koşuldu (yalnızca özgün 200 ölç�
   yarıçapı) ya da ışık eğrisinin kendisine bakan modellerden (AstroNet / ExoMiner türü) beklenir. ML zaten nihai
   kararı vermez; kararı kural tabanlı `vetting.py` verir.
 
+## 🔭 Atmosfer karakterizasyonu önceliği (deneysel)
+
+`astrai/habitability/` modülü, NASA Exoplanet Archive `pscomppars` tablosundaki bilinen gezegenleri JWST atmosfer gözlemi için önceliklendirir. Her gezegene T0–T4 seviyesi ve etiketler verir.
+
+**Yöntem.** Katalog belirsizlikleri bölünmüş normal dağılımlarla 4000 Monte Carlo örneğine yayılır (varsayılan `seed = 0`; aynı girdi ve tohum aynı çıktıyı verir). HZ (yıldız akısı bölgesi) sınırları Kopparapu vd. 2014'ten, kütle-yarıçap bileşim ayrımı Zeng vd. 2016'dan, geçiş ve yayılım tayfı ölçüleri (TSM, ESM) Kempton vd. 2018'den alınır. Eksik girdi için dolgu değeri kullanılmaz; ilgili olasılık `ölçülmedi` kalır.
+
+| Seviye | Anlam |
+| :--- | :--- |
+| `T0` | Elenmiş: yarıçap ya da akı bakımından yüksek güvenle aday dışı |
+| `T1` | Yetersiz veri ya da belirsiz |
+| `T2` | İyimser HZ adayı, bileşim belirsiz |
+| `T3` | Muhafazakâr HZ olasılığı ≥ 0,5 ve kayalık olasılığı ≥ 0,7 |
+| `T4` | Kaynağı doğrulanmış bir JWST atmosfer sonucu mevcut |
+
+**Ne yapmaz.** Seviyeler yalnızca gözlem önceliğini gösterir. Yüzey koşulu, atmosferin varlığı ya da biyolojik bir sonuç ifade etmez. Kütlesi yalnızca M·sin(i) olan gezegenlerde kayalık olasılığı bir üst tahmindir.
+
+**Yeniden üretim.**
+
+```bash
+python -m astrai.habitability.run            # önbellekteki katalogla
+python -m astrai.habitability.run --refresh  # kataloğu arşivden yeniden çeker
+```
+
+Çıktılar `data/habitability/` altına yazılır: `tiers.parquet` ve `tiers_summary.md`.
+
+**JWST dosyası.** `data/jwst_atmosphere_results.yaml` elle derlenir. İki başlangıç kaydının (TRAPPIST-1 b ve c) atıfı henüz doğrulanmadı (`verified: false`); bu kayıtlar ayrıca listelenir ve seviye belirlemez.
+
+---
+
 ## 🧪 Testler
 
 ```bash

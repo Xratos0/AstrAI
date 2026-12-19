@@ -218,6 +218,35 @@ This table was run before the test2 retrain (only the original 200 benchmark sta
 
 ---
 
+## 🔭 Atmospheric characterisation priority (experimental)
+
+The `astrai/habitability/` module ranks known planets from the NASA Exoplanet Archive `pscomppars` table for JWST atmosphere follow-up. Each planet receives a tier (T0–T4) and flags.
+
+**Method.** Catalogue uncertainties are propagated through 4000 Monte Carlo draws using split-normal distributions (default `seed = 0`; same input and seed give identical output). Stellar-flux zone (HZ) boundaries follow Kopparapu et al. 2014, the mass-radius composition split follows Zeng et al. 2016, and the transmission/emission spectroscopy metrics (TSM, ESM) follow Kempton et al. 2018. Missing inputs are never filled with placeholder values; the affected probability stays `ölçülmedi` (not measured).
+
+| Tier | Meaning |
+| :--- | :--- |
+| `T0` | Excluded: ruled out with high confidence by radius or flux |
+| `T1` | Insufficient data or uncertain |
+| `T2` | Optimistic-HZ candidate, composition uncertain |
+| `T3` | Conservative-HZ probability ≥ 0.5 and rocky probability ≥ 0.7 |
+| `T4` | A JWST atmosphere result with a verified source exists |
+
+**What it does not do.** Tiers indicate observation priority only. They say nothing about surface conditions, whether an atmosphere exists, or any biological outcome. For planets with only an M·sin(i) mass, the rocky probability is an upper estimate.
+
+**Reproduce.**
+
+```bash
+python -m astrai.habitability.run            # uses the cached catalogue
+python -m astrai.habitability.run --refresh  # re-fetches the catalogue from the archive
+```
+
+Outputs go to `data/habitability/`: `tiers.parquet` and `tiers_summary.md`.
+
+**JWST file.** `data/jwst_atmosphere_results.yaml` is curated by hand. Two seed citations (TRAPPIST-1 b and c) are currently unverified (`verified: false`); those records are listed separately and do not set a tier.
+
+---
+
 ## 🧪 Tests
 
 ```bash
