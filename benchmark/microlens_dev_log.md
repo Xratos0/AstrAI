@@ -178,3 +178,35 @@ Okuma: sürüm 2 kalibre TPR@5%'i yerel altkümede 0,477 → 0,569 (+0,09), binn
 0,481 → 0,508 yaptı, tek mercek yanlış anomali değişmedi. Örneklem küçük (260 / 279), aralık
 verilmedi; bu yön göstergesidir. Tavan hâlâ 0,80'in çok altında (kapı tavanı %60). Karar yeni
 Colab ağır geçişi ve tam dev ölçümüne bırakıldı; test bölümüne bakılmadı.
+
+## Tur 2 — öznitelik sürümü 2 (dayanıklı fit, pencereli artıklar, binned kapı), yeni ağır geçiş
+
+**Değişiklik:** dayanıklı PSPL yeniden fiti, pencereli artık öznitelikleri ve binned anomali kapısı
+(kural 4: olasılık ≥ 0,6 ve `max_resid_run ≥ 2` ya da `binned_run_1h ≥ 3`). Kod: `10f88a5`,
+`d989d48`, `d4f5bef`; ayrıntı ve go/no-go kararı yukarıdaki "Tur 2 — yerel ön deneme" bölümünde.
+Eşikler değişmedi: `ANOMALY_PROB = 0.6`, `ANOMALY_MIN_RUN = 2`, `ANOMALY_MIN_BINNED_RUN = 3`.
+
+**Ağır geçiş:** yerel makinede, Colab koşusuyla aynı 15.000 olay kimliği ve aynı bölmelerle
+(train + dev) çalıştırıldı; 0 hata, dayanıklı yeniden fit olay kesitlerinin %100'ünde kullanıldı.
+Test bölümünün öznitelikleri ayrıca hesaplanıyor; test satırları ne eğitimde, ne eşik seçiminde,
+ne de skorlamada kullanıldı. Ölçüm 11.915 satırlık train + dev kopyası üzerinde yapıldı.
+
+Komut: `python -X utf8 -m astrai.microlens.bench.evaluate --rows <train+dev satırları> --split dev`
+
+**Dev ölçümü (n = 2997, 1560 grup, %95 grup bootstrap aralığı):**
+
+| ölçüt | değer | %95 aralık |
+|---|---|---|
+| anomaly_recall | 0.500 | [0.471, 0.527] |
+| single_false_anomaly | 0.0446 | [0.032, 0.058] |
+| variable_catch | 0.934 | [0.917, 0.949] |
+| early_anomaly_rate | 0.069 | [0.055, 0.083] |
+| ECE | 0.013 | — |
+
+Karışıklık özeti (gezegensel): 488 ANOMALİ ADAYI, 315 KISA OLAY ADAYI, 124 ARTEFAKT ŞÜPHESİ,
+47 TEK MERCEK, 2 OLAY YOK. Tek mercek: 47 yanlış ANOMALİ ADAYI, 460 ARTEFAKT ŞÜPHESİ, 266 KISA OLAY
+ADAYI, 250 TEK MERCEK, 31 OLAY YOK.
+
+Okuma: Tur 1'e (0.451 / 0.029) göre anomaly_recall yükseldi ama tek mercek yanlış anomali oranı da
+yükseldi (0.045, aralığın üst sınırı 0.058 > 0.05). Durma kuralı (anomaly_recall ≥ 0.80)
+sağlanmadı. Test bölümüne bakılmadı.
