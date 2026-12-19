@@ -14,9 +14,9 @@ TAP_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 
 COLUMNS = [
     "pl_name", "hostname",
-    "pl_rade", "pl_radeerr1", "pl_radeerr2",
-    "pl_bmasse", "pl_bmasseerr1", "pl_bmasseerr2", "pl_bmassprov",
-    "pl_orbper",
+    "pl_rade", "pl_radeerr1", "pl_radeerr2", "pl_radelim", "pl_rade_reflink",
+    "pl_bmasse", "pl_bmasseerr1", "pl_bmasseerr2", "pl_bmasselim", "pl_bmassprov",
+    "pl_orbper", "tran_flag",
     "pl_orbsmax", "pl_orbsmaxerr1", "pl_orbsmaxerr2",
     "pl_insol", "pl_insolerr1", "pl_insolerr2",
     "st_teff", "st_tefferr1", "st_tefferr2",
@@ -33,7 +33,16 @@ def fetch_pscomppars(cache: Path = DEFAULT_CACHE, refresh: bool = False) -> pd.D
     """Tabloyu döndürür; ``refresh`` False ve önbellek varsa ağa çıkmaz."""
     cache = Path(cache)
     if cache.exists() and not refresh:
-        return pd.read_csv(cache)
+        df = pd.read_csv(cache)
+        eksik = set(COLUMNS) - set(df.columns)
+        if eksik:
+            raise ValueError(
+                f"Önbellek {cache} eski biçimde: beklenen sütunlar yok: {sorted(eksik)}. "
+                "Kataloğu yeniden çekmek için --refresh ile çalıştırın "
+                "(python -m astrai.habitability.run --refresh).")
+        if len(df) == 0:
+            raise ValueError(f"Önbellek {cache} boş (0 satır). --refresh ile yeniden çekin.")
+        return df
 
     query = f"select {','.join(COLUMNS)} from pscomppars"
     resp = requests.get(TAP_URL, params={"query": query, "format": "csv"}, timeout=120)

@@ -83,7 +83,7 @@ def test_sample_planet_keys_and_lum_log_space():
     out = sample_planet(_row(), n=20_000, seed=1)
     for k in ("rade", "mass", "a", "insol", "teff", "rstar", "mstar", "lum"):
         assert out[k].shape == (20_000,)
-    assert isinstance(out["flags"], set) and not out["flags"]
+    assert isinstance(out["no_uncertainty"], set) and not out["no_uncertainty"]
     assert abs(np.median(out["lum"]) - 10 ** -0.5) < 0.01
     assert np.all(out["lum"] > 0)
 
@@ -93,7 +93,7 @@ def test_sample_planet_missing_stays_none_and_flags():
                              st_tefferr1=np.nan, st_tefferr2=np.nan,
                              st_lum=np.nan, st_lumerr1=np.nan, st_lumerr2=np.nan), seed=0)
     assert out["rade"] is None and out["lum"] is None
-    assert out["teff"] is not None and "no_uncertainty" in out["flags"]
+    assert out["teff"] is not None and out["no_uncertainty"] == {"st_teff"}
 
 
 def test_sample_planet_deterministic():

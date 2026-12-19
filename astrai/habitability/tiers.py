@@ -25,6 +25,29 @@ M_DWARF_TEFF = 3900.0    # K
 FORBIDDEN = ("yaşanabilir", "habitable", "yaşam", "life", "onaylı", "confirmed")
 
 _INSOL_FLAGS = {"lum_a2": "insol_from_lum", "rstar_teff_a2": "insol_from_teff"}
+# Akı yolunun kullandığı arşiv sütunları (no_uncertainty:<sütun> etiketleri için)
+_INSOL_COLS = {"insol": ("pl_insol",), "lum_a2": ("pl_orbsmax", "st_lum"),
+               "rstar_teff_a2": ("pl_orbsmax", "st_rad", "st_teff")}
+
+# pscomppars'ın kendi doldurduğu değerler ölçüm sayılmaz (arşiv biçimi, 2026-12-19 TAP):
+# hesaplanmış yarıçapın reflink'i "<a refstr=CALCULATED_VALUE ...>Calculated Value</a>",
+# kütle-yarıçap ilişkisinden gelen kütlenin pl_bmassprov değeri "M-R relationship".
+CALCULATED_REFSTR = "refstr=calculated_value"
+MASS_FROM_MR_PROV = "M-R relationship"
+_RADE_COLS = ("pl_rade", "pl_radeerr1", "pl_radeerr2")
+_MASS_COLS = ("pl_bmasse", "pl_bmasseerr1", "pl_bmasseerr2")
+
+RADE_CALCULATED_REASON = ("yarıçap arşivde hesaplanmış değer (Calculated Value), ölçüm değil: "
+                          "kullanılmadı")
+RADE_LIMIT_REASON = "yarıçap arşivde sınır değeri, ölçüm değil: kullanılmadı"
+MASS_UPPER_LIMIT_REASON = "kütle arşivde üst sınır, ölçüm değil: P(kayalık) ve TSM'de kullanılmadı"
+MASS_LOWER_LIMIT_REASON = "kütle arşivde alt sınır, ölçüm değil: P(kayalık) ve TSM'de kullanılmadı"
+MASS_FROM_MR_REASON = ("kütle arşivde kütle-yarıçap ilişkisinden hesaplanmış (M-R relationship), "
+                       "ölçüm değil: P(kayalık) ve TSM'de kullanılmadı")
+NON_TRANSITING_REASON = ("geçiş yapmıyor (tran_flag ≠ 1): TSM ve ESM geçiş/örtülme geometrisi "
+                         "gerektirir, hesaplanmadı")
+TSM_MSINI_REASON = ("TSM M·sin(i) kütlesiyle hesaplandı: kütle alt sınır olduğundan TSM bir "
+                    "üst tahmindir")
 
 
 class Tier(Enum):
@@ -72,6 +95,45 @@ def _is_msini(prov) -> bool:
     return isinstance(prov, str) and prov.strip().lower().startswith("msini")
 
 
+def _limit(x) -> float | None:
+    """Arşiv *lim sütunu: 0 ya da eksik -> None (ölçüm); ±1 -> sınır işareti."""
+    v = _clean(x)
+    return None if v is None or v == 0 else v
+
+
+def _is_calculated(reflink) -> bool:
+    return isinstance(reflink, str) and CALCULATED_REFSTR in reflink.lower()
+
+
+def _mask_non_measurements(row: pd.Series) -> tuple[pd.Series, list[tuple[str, str]]]:
+    """Hesaplanmış ya da sınır değerleri eksik sayar (dolgu yok). (temiz satır, [(etiket, gerekçe)])."""
+    row = row.copy()
+    notes: list[tuple[str, str]] = []
+    if _clean(row.get("pl_rade")) is not None:
+        if _is_calculated(row.get("pl_rade_reflink")):
+            notes.append(("rade_calculated", RADE_CALCULATED_REASON))
+        elif _limit(row.get("pl_radelim")) is not None:
+            notes.append(("rade_limit", RADE_LIMIT_REASON))
+        if notes:
+            for c in _RADE_COLS:
+                row[c] = np.nan
+    if _clean(row.get("pl_bmasse")) is not None:
+        lim = _limit(row.get("pl_bmasselim"))
+        prov = row.get("pl_bmassprov")
+        note = None
+        if lim is not None and lim > 0:
+            note = ("mass_upper_limit", MASS_UPPER_LIMIT_REASON)
+        elif lim is not None:
+            note = ("mass_lower_limit", MASS_LOWER_LIMIT_REASON)
+        elif isinstance(prov, str) and prov.strip() == MASS_FROM_MR_PROV:
+            note = ("mass_from_mr", MASS_FROM_MR_REASON)
+        if note:
+            notes.append(note)
+            for c in _MASS_COLS:
+                row[c] = np.nan
+    return row, notes
+
+
 def _threshold_check(code, value, threshold, ok, fail_effect, reason_ok, reason_fail) -> Check:
     if value is None:
         return Check(code, CheckResult.UNTESTED, Effect.CAP, None, threshold, None,
@@ -93,10 +155,13 @@ def _missing_inputs(s: dict, S) -> list[str]:
 
 
 def assess(row: pd.Series, jwst: dict | None, n: int = N_SAMPLES, seed: int = 0) -> PlanetAssessment:
+    name = str(row.get("pl_name", ""))
+    row, provenance = _mask_non_measurements(row)
     s = sample_planet(row, n=n, seed=seed)
-    flags: set[str] = set(s["flags"])
+    flags: set[str] = {f for f, _ in provenance}
     reasons: list[str] = []
     checks: list[Check] = []
+    transiting = _clean(row.get("tran_flag")) == 1
 
     # --- fizik büyüklükleri (eksik girdi -> None, dolgu yok) ---
     S, method = P.insolation(s["insol"], s["a"], s["lum"], s["rstar"], s["teff"])
@@ -108,7 +173,7 @@ def assess(row: pd.Series, jwst: dict | None, n: int = N_SAMPLES, seed: int = 0)
         p_opt = P.p_in_hz(S, s["teff"], "optimistic")
         if P.hz_extrapolated(s["teff"]):
             flags.add("hz_extrapolated")
-    mass_is_msini = _is_msini(row.get("pl_bmassprov"))
+    mass_is_msini = s["mass"] is not None and _is_msini(row.get("pl_bmassprov"))
     p_rocky, rocky_flags = P.p_rocky(s["rade"], s["mass"], mass_is_msini)
     flags |= rocky_flags
     p_sub = P.p_subneptune_zone(s["rade"])
@@ -119,19 +184,35 @@ def assess(row: pd.Series, jwst: dict | None, n: int = N_SAMPLES, seed: int = 0)
     if teff_med is not None and teff_med < M_DWARF_TEFF:
         flags.add("m_dwarf")
 
-    # --- gözlenebilirlik ---
+    # --- hata payı olmayan girdiler: yalnızca seviyeyi besleyenler etiketlenir ---
+    used: set[str] = set()
+    if p_cons is not None:
+        used.update(_INSOL_COLS[method])
+        used.add("st_teff")
+    if s["rade"] is not None:
+        used.add("pl_rade")
+    if s["mass"] is not None:
+        used.add("pl_bmasse")  # p_rocky kütleyi her iki dalda da kullanır
+    flags |= {f"no_uncertainty:{c}" for c in used & s["no_uncertainty"]}
+
+    # --- gözlenebilirlik (TSM/ESM yalnızca geçiş yapan gezegenler için tanımlı) ---
     rade_m, mass_m = _med(s["rade"]), _med(s["mass"])
-    teq_m = None
-    if s["teff"] is not None and s["rstar"] is not None and s["a"] is not None:
-        teq_m = float(np.median(P.teq(s["teff"], s["rstar"], s["a"])))
-    jmag, kmag = _clean(row.get("sy_jmag")), _clean(row.get("sy_kmag"))
-    tsm_v = O.tsm(rade_m, mass_m, teq_m, _med(s["rstar"]), jmag)
-    esm_v = O.esm(rade_m, _med(s["rstar"]), teq_m, teff_med, kmag)
-    observable = O.jwst_observable(rade_m, tsm_v, esm_v)
+    tsm_v = esm_v = None
+    observable = False
+    if transiting:
+        teq_m = None
+        if s["teff"] is not None and s["rstar"] is not None and s["a"] is not None:
+            teq_m = float(np.median(P.teq(s["teff"], s["rstar"], s["a"])))
+        jmag, kmag = _clean(row.get("sy_jmag")), _clean(row.get("sy_kmag"))
+        tsm_v = O.tsm(rade_m, mass_m, teq_m, _med(s["rstar"]), jmag)
+        esm_v = O.esm(rade_m, _med(s["rstar"]), teq_m, teff_med, kmag)
+        observable = O.jwst_observable(rade_m, tsm_v, esm_v)
+        if rade_m is not None and mass_m is None:
+            flags.add(O.TSM_NO_MASS_FLAG)
+    else:
+        flags.add("non_transiting")
     if observable:
         flags.add("jwst_observable")
-    if rade_m is not None and mass_m is None:
-        flags.add(O.TSM_NO_MASS_FLAG)
 
     # --- kararlar (Check) ---
     if jwst is None:
@@ -185,7 +266,9 @@ def assess(row: pd.Series, jwst: dict | None, n: int = N_SAMPLES, seed: int = 0)
     # --- kural sırası: ilk eşleşen kazanır ---
     if has_jwst:
         tier = Tier.T4
-        reasons.append(f"{jwst.get('constraint', '')}".strip())
+        constraint = str(jwst.get("constraint") or "").strip()
+        if constraint:
+            reasons.append(constraint)
         reasons.append("atmosfer karakterizasyonu önceliği: sonuç mevcut")
     elif p_opt is None or (p_rocky is None and p_sub is None):
         tier = Tier.T1
@@ -216,8 +299,15 @@ def assess(row: pd.Series, jwst: dict | None, n: int = N_SAMPLES, seed: int = 0)
 
     if "jwst_ref_unverified" in flags:
         reasons.append("JWST kaydının kaynağı doğrulanmadı; seviye diğer kurallarla belirlendi")
+    reasons.extend(r for _, r in provenance)
+    if "non_transiting" in flags:
+        reasons.append(NON_TRANSITING_REASON)
     if "msini_only" in flags:
         reasons.append(P.MSINI_REASON)
+    if "mass_msini" in flags:
+        reasons.append(P.MSINI_RADIUS_REASON)
+    if mass_is_msini and tsm_v is not None:
+        reasons.append(TSM_MSINI_REASON)
     if "hz_extrapolated" in flags:
         reasons.append("yıldız sıcaklığı Kopparapu aralığı (2600–7200 K) dışında: HZ aralık dışına ekstrapolasyonla hesaplandı")
 
@@ -227,6 +317,6 @@ def assess(row: pd.Series, jwst: dict | None, n: int = N_SAMPLES, seed: int = 0)
             assert w not in low, f"yasaklı ifade: {w!r} ({text!r})"
 
     return PlanetAssessment(
-        pl_name=str(row.get("pl_name", "")), tier=tier, p_hz_cons=p_cons, p_hz_opt=p_opt,
+        pl_name=name, tier=tier, p_hz_cons=p_cons, p_hz_opt=p_opt,
         p_rocky=p_rocky, p_subneptune=p_sub, tsm=tsm_v, esm=esm_v, jwst_observable=observable,
         jwst=jwst, flags=flags, reasons=reasons, checks=checks)

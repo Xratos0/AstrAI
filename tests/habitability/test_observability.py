@@ -45,6 +45,20 @@ def test_jwst_observable_threshold():
     assert O.jwst_observable(3.0, 50.0, 20.0) is False  # ESM yolu yalnızca rade < 1.5
 
 
+def test_jwst_observable_boundaries_kempton():
+    # Kempton vd. 2018: TSM eşiğin "üstünde" (kesin >); ESM ≥ 7,5
+    assert O.jwst_observable(1.0, 10.0, None) is False
+    assert O.jwst_observable(3.0, 90.0, None) is False
+    assert O.jwst_observable(1.0, None, 7.5) is True
+
+
+def test_tsm_nonpositive_inputs_none():
+    assert O.tsm(0.0, 1.0, 500.0, 0.5, 10.0) is None
+    assert O.tsm(-1.0, 1.0, 500.0, 0.5, 10.0) is None
+    assert O.tsm(1.0, 1.0, 0.0, 0.5, 10.0) is None
+    assert O.tsm(1.0, 1.0, -5.0, 0.5, 10.0) is None
+
+
 def test_tsm_reference_value():
     # TRAPPIST-1 b, yayımlanmış parametreler (sabit girdiler)
     teq = float(P.teq(2566.0, 0.1192, 0.01154, albedo=0.0))

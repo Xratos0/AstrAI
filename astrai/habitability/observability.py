@@ -38,7 +38,7 @@ def tsm(rade, mass, teq, rstar, jmag) -> float | None:
     """TSM = ölçek·R³·Teq/(M·R*²)·10^(−J/5). Kütle yoksa None (tahmin yapılmaz)."""
     if any(_bad(v) for v in (rade, mass, teq, rstar, jmag)):
         return None
-    if mass <= 0 or rstar <= 0:
+    if rade <= 0 or mass <= 0 or teq <= 0 or rstar <= 0:
         return None
     scale = _lookup(TSM_SCALE, rade)
     if scale is None:
@@ -61,7 +61,8 @@ def esm(rade, rstar, teq, teff, kmag) -> float | None:
 
 
 def jwst_observable(rade, tsm_value, esm_value) -> bool:
+    """Kempton vd. 2018: TSM eşiğin üstünde (kesin ">") ya da rade < 1,5 için ESM ≥ 7,5."""
     threshold = _lookup(TSM_THRESHOLD, rade) if not _bad(rade) else None
-    if threshold is not None and not _bad(tsm_value) and tsm_value >= threshold:
+    if threshold is not None and not _bad(tsm_value) and tsm_value > threshold:
         return True
     return bool(not _bad(rade) and rade < 1.5 and not _bad(esm_value) and esm_value >= ESM_THRESHOLD)

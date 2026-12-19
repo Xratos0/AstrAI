@@ -31,7 +31,7 @@ def test_earth_in_conservative_hz():
     assert P.p_in_hz(arr(1.0), arr(5772.0), "conservative") == 1.0
 
 
-def test_venus_outside_conservative_inside_optimistic():
+def test_venus_flux_outside_both_and_s1p5_only_optimistic():
     assert P.p_in_hz(arr(1.91), arr(5772.0), "conservative") == 0.0
     assert P.p_in_hz(arr(1.91), arr(5772.0), "optimistic") == 0.0
     assert P.p_in_hz(arr(1.5), arr(5772.0), "conservative") == 0.0

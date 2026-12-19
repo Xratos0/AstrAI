@@ -71,10 +71,15 @@ def sample_split_normal(value, err_plus, err_minus, n: int, rng: np.random.Gener
 
 
 def sample_planet(row: pd.Series, n: int = N_SAMPLES, seed: int = 0) -> dict:
-    """Bir gezegen satırından tüm girdileri örnekler; eksik olan None kalır."""
+    """Bir gezegen satırından tüm girdileri örnekler; eksik olan None kalır.
+
+    ``out["no_uncertainty"]``: hata payı (bir ya da iki tarafı) olmayan değer sütunlarının
+    adları (ör. ``"pl_rade"``). Hangisinin etikete dönüşeceğine, girdiyi gerçekten kullanan
+    ``tiers.assess`` karar verir (``no_uncertainty:<sütun>``).
+    """
     rng = np.random.default_rng(seed)
     out: dict = {}
-    flags: set[str] = set()
+    point: set[str] = set()
     for key, (val, ep, em, positive) in _FIELDS.items():
         s, no_unc = sample_split_normal(row.get(val), row.get(ep), row.get(em), n, rng,
                                         positive=positive)
@@ -82,6 +87,6 @@ def sample_planet(row: pd.Series, n: int = N_SAMPLES, seed: int = 0) -> dict:
             s = 10.0 ** s
         out[key] = s
         if no_unc:
-            flags.add("no_uncertainty")
-    out["flags"] = flags
+            point.add(val)
+    out["no_uncertainty"] = point
     return out

@@ -7,6 +7,9 @@ from astrai.habitability import constants as C
 
 MSINI_REASON = ("yalnızca M·sin(i) biliniyor: kütle alt sınırdır, bu nedenle "
                 "P(kayalık) bir üst tahmindir")
+# Yarıçap ölçülmüş ve kütle M·sin(i) ise yön tersine döner: Zeng sınırı kütleyle büyür.
+MSINI_RADIUS_REASON = ("kütle yalnızca M·sin(i) (alt sınır): Zeng yarıçap sınırı da alt sınırdır, "
+                       "bu nedenle P(kayalık) bir alt tahmindir")
 
 _BOUNDS = {
     "conservative": ("maximum_greenhouse", "runaway_greenhouse"),  # (dış, iç)
@@ -56,7 +59,8 @@ def rocky_radius_limit(mass: np.ndarray) -> np.ndarray:
 
 def p_rocky(rade, mass, mass_is_msini: bool) -> tuple[float | None, set[str]]:
     if rade is not None and mass is not None:
-        return float(np.mean(np.asarray(rade) <= rocky_radius_limit(mass))), set()
+        flags = {"mass_msini"} if mass_is_msini else set()
+        return float(np.mean(np.asarray(rade) <= rocky_radius_limit(mass))), flags
     if rade is not None:
         return float(np.mean(np.asarray(rade) <= C.RADIUS_ROCKY_ONLY)), set()
     if mass is not None:
