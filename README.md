@@ -273,12 +273,13 @@ Roman benzeri mikromercek ışık eğrilerini altı statüden birine ayıran bir
 | variable_catch | 0.939 [0.925, 0.953] | 0.934 [0.917, 0.949] |
 | early_anomaly_rate | 0.073 [0.057, 0.089] | 0.057 [0.046, 0.070] |
 
-Durma kuralı (`anomaly_recall ≥ 0,80`, `single_false_anomaly ≤ 0,05`, `variable_catch ≥ 0,90` birlikte) sağlanmadı: `anomaly_recall` 0,425.
+Durma kuralı (üç ölçüt birlikte): `anomaly_recall` 0.425 < 0.80 (sağlanmadı); `single_false_anomaly` 0.024 ≤ 0.05 (sağlandı); `variable_catch` 0.939 ≥ 0.90 (sağlandı).
 
 Başlıca sınırlar:
 
-- `anomaly_recall` hedef 0,80'in çok altındadır ve yalnız `ObsGroup_0_chi2 > 160` olan tek kaynaklı gezegensel olaylar üzerinde ölçüldü; ikili yıldız ayrımı ölçülmedi.
+- `anomaly_recall` hedef 0.80'in çok altındadır ve yalnız `ObsGroup_0_chi2 > 160` olan tek kaynaklı gezegensel olaylar üzerinde ölçüldü; ikili yıldız ayrımı ölçülmedi.
 - `variable_catch` kısmen veri kaynağını ayırır: yanlış pozitif eğrileri RGES-PIT eğrilerinden parlaklık ve hata çubuğu bakımından sistematik olarak farklıdır.
+- `MIN_EVENT_POINTS = 5` hiç ayarlanmadı; test'te 1045 tek mercek olayının 412'si ARTEFAKT ŞÜPHESİ statüsü aldı (dev: 1054'ün 460'ı).
 - `early_anomaly_rate` kesitleri gerçek t0'a göre alır ve tam eğri üzerinde eğitilmiş modeli kullanır.
 
 Ayrıntılar: [`docs/microlens-benchmark.md`](docs/microlens-benchmark.md), tur kayıtları: [`benchmark/microlens_dev_log.md`](benchmark/microlens_dev_log.md).

@@ -233,12 +233,13 @@ Benchmark (single-look test split n = 3085, dev n = 2997; 95% group bootstrap in
 | variable_catch | 0.939 [0.925, 0.953] | 0.934 [0.917, 0.949] |
 | early_anomaly_rate | 0.073 [0.057, 0.089] | 0.057 [0.046, 0.070] |
 
-Stop rule (`anomaly_recall ≥ 0.80`, `single_false_anomaly ≤ 0.05`, `variable_catch ≥ 0.90`, all together) not met: `anomaly_recall` is 0.425.
+Stop rule (all three criteria together): `anomaly_recall` 0.425 < 0.80 (not met); `single_false_anomaly` 0.024 ≤ 0.05 (met); `variable_catch` 0.939 ≥ 0.90 (met).
 
 Main limitations:
 
 - `anomaly_recall` is far below the 0.80 target and was measured only on single-source planetary events with `ObsGroup_0_chi2 > 160`; binary-star separation was not measured.
 - `variable_catch` partly separates the data source: the false-positive curves differ systematically from the RGES-PIT curves in brightness and error bars.
+- `MIN_EVENT_POINTS = 5` was never tuned; on test 412 of 1045 single-lens events end as ARTEFAKT ŞÜPHESİ (dev: 460 of 1054).
 - `early_anomaly_rate` cuts at the true t0 and uses a model trained on full curves.
 
 Details: [`docs/microlens-benchmark.md`](docs/microlens-benchmark.md); round log: [`benchmark/microlens_dev_log.md`](benchmark/microlens_dev_log.md).
