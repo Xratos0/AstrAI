@@ -192,6 +192,8 @@ Test bölümünün öznitelikleri ayrıca hesaplanıyor; test satırları ne eğ
 ne de skorlamada kullanıldı. Ölçüm 11.915 satırlık train + dev kopyası üzerinde yapıldı.
 
 Komut: `python -X utf8 -m astrai.microlens.bench.evaluate --rows <train+dev satırları> --split dev`
+(`<train+dev satırları>`: `microlens_v2.jsonl` içinde test bölümü koşusundan önce yazılmış ilk
+11.915 satır = tüm train + dev satırları; ya da dosyadan `split` ∈ {train, dev} süzülerek elde edilir.)
 
 **Dev ölçümü (n = 2997, 1560 grup, %95 grup bootstrap aralığı):**
 
@@ -217,7 +219,7 @@ sağlanmadı. Test bölümüne bakılmadı.
 `ANOMALY_MIN_BINNED_RUN = 3` aynı kaldı. Yalnız dev kullanıldı (test bölümüne bakılmadı); eğitim
 Tur 2 ile aynı (train, tohum 0).
 
-**Gerekçe:** Tur 2'de tek mercek yanlış anomali oranının %95 aralığının üst sınırı 0,058 idi
+**Gerekçe:** (Eşik 0,68, Tur 3 sayılarını da veren aynı dev kümesindeki bir ızgaradan seçildi; bu yüzden Tur 3 sayıları hafif iyimserdir. Yansız değer tek test bakışından gelecek.) Tur 2'de tek mercek yanlış anomali oranının %95 aralığının üst sınırı 0,058 idi
 (hedef < 0,05). Eşik tablosu (`python -X utf8 -m benchmark.microlens_dev_explore --rows <train+dev v2
 satırları> --tur3-table`; MIN_RUN 2, dev, grup bootstrap %95 aralığı):
 
@@ -265,12 +267,16 @@ aralıkların (±0,03) içinde; belirgin bir iyileşme olarak okunmamalı.
 **Durma kuralı sağlanmadı:** dev anomaly_recall 0,461 [0,432, 0,489]; hedef 0,80. Tur 4–5
 yapılmadı, çünkü eşik ve kapı ayarlarıyla ulaşılabilecek tavan hedefin çok altında:
 
-- Sınıflandırıcı tavanı: gezegensel–tek mercek ayrımında yanlış pozitif %5'te doğru pozitif oranı
-  (TPR@5%) sürüm 2 için ≈ 0,57 (go/no-go ve dev ölçümü); sürüm 1'de ≈ 0,48–0,52. Eşik oynatmak bu
-  eğri üzerinde yer değiştirmektir, eğriyi yükseltmez.
-- Kural kapıları: dev gezegenlerin yaklaşık %60'ı olay kapısı ve artık dizisi koşullarını
-  (run ≥ 2 ya da binned ≥ 3) geçiyor; kalan kısımda ayırt edici sinyal tek bir aykırı nokta ya da
-  çok zayıf sapma düzeyinde.
+- Sınıflandırıcı tavanı (tam dev, sürüm 2, 976 gezegensel / 1054 tek mercek; komut:
+  `python -X utf8 -m benchmark.microlens_dev_explore --rows <train+dev satırları> --tur3-table`):
+  AUC 0,915 (ham) / 0,914 (kalibre); yanlış pozitif %5'te doğru pozitif oranı (TPR@5%) ham 0,613,
+  kalibre 0,578; %3'te 0,562 / 0,560. Karşılaştırma, Tur 1 bölümündeki tam dev v1 ölçümü: AUC 0,904,
+  TPR@5% ham 0,575, kalibre 0,514. Yani sürüm 2 tavanı yükseltti (kalibre +0,06) ama 0,80'in çok
+  altında. Eşik oynatmak bu eğri üzerinde yer değiştirmektir, eğriyi yükseltmez.
+- Kural kapıları (tam dev, sürüm 2, olasılık kapısından önce; aynı komut): gezegensellerin %59,3'ü
+  (run ≥ 2: %57,0; binned ≥ 3: %37,5) ve tek merceklerin %18,0'ı run ≥ 2 ya da binned ≥ 3
+  koşulunu geçiyor; kapı tavanı bu nedenle ≈ 0,59. (Yerel go/no-go altkümesi, 260/279, tam dev
+  değil: %60,0 / %18,6; tam dev ile tutarlı.)
 - Sonraki adım için gereken (kapsam dışı): ikili mercek / kostik modelleri ile fit tabanlı
   özellikler ve ışık eğrisi üzerinde dizi modelleri (ör. 1B evrişimli ya da dönüştürücü). Bunlar
   bu görevin kapsamında değil.

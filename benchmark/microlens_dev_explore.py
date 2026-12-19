@@ -99,6 +99,7 @@ def main(argv=None) -> None:
     rows = [r for r in load_rows(a.rows) if r.get("split") in ("train", "dev")]
     if a.tur3_table:
         tur3_table(rows)
+        v2_ceiling(rows)
         return
     Xtr, Ftr, ytr = _frame(rows, "train")
     Xdv, Fdv, ydv = _frame(rows, "dev")
@@ -193,6 +194,33 @@ def tur3_table(rows: list[dict]) -> None:
                       f"{s['single_false_anomaly']:.3f} [{sf[0]:.3f}, {sf[1]:.3f}] |")
     finally:
         vetting.ANOMALY_PROB, vetting.ANOMALY_MIN_RUN, vetting.ANOMALY_MIN_BINNED_RUN = saved
+
+
+def v2_ceiling(rows: list[dict]) -> None:
+    """Tam dev, v2 satırları: gezegensel–tek mercek AUC / TPR@FPR, ve kapı payları (yalnız train → dev)."""
+    from astrai.microlens.bench.evaluate import feature_version
+    from astrai.microlens.features import FEATURE_NAMES_BY_VERSION
+    names = FEATURE_NAMES_BY_VERSION[feature_version(rows)]
+    model = train_model(rows, seed=0)
+    dev = [r for r in rows if r.get("split") == "dev" and r.get("error") is None
+           and (r.get("cuts") or {}).get("full")]
+    X = pd.DataFrame([r["cuts"]["full"]["feats"] for r in dev])[names]
+    y = np.array([CLASSES.index(r["truth_cls"]) for r in dev])
+    order = [[c.value for c in model.classes].index(k) for k in CLASSES]
+    raw = classify._raw(model, X)[:, order]
+    cal = classify.predict_proba(model, X)[CLASSES].to_numpy()
+    r_, c_ = roc_row(raw[:, 0], y), roc_row(cal[:, 0], y)
+    print(f"v2 tam dev: gezegensel {int((y == 0).sum())}, tek mercek {int((y == 1).sum())}")
+    print("| AUC ham | TPR@3% ham | TPR@5% ham | AUC kalibre | TPR@3% kalibre | TPR@5% kalibre |")
+    print("|---|---|---|---|---|---|")
+    print(f"| {r_['auc']:.3f} | {r_['tpr3']:.3f} | {r_['tpr5']:.3f} | {c_['auc']:.3f} | "
+          f"{c_['tpr3']:.3f} | {c_['tpr5']:.3f} |")
+    run, bn = X["max_resid_run"].to_numpy(), X["binned_run_1h"].to_numpy()
+    gate = (run >= 2) | (bn >= 3)
+    for j, name in enumerate(CLASSES):
+        k = y == j
+        print(f"kapı payı ({name}): run ≥ 2 {(run[k] >= 2).mean():.3f}, binned ≥ 3 "
+              f"{(bn[k] >= 3).mean():.3f}, ikisinden biri {gate[k].mean():.3f}")
 
 
 if __name__ == "__main__":

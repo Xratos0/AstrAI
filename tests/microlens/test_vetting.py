@@ -302,3 +302,9 @@ def test_binned_reasons_never_say_confirmed(binned):
                            mkprobs(single=0.1, planet=0.9))
     for t in [out["status_tr"], *out["reasons"]]:
         assert not any(w in t.lower() for w in FORBIDDEN), t
+
+
+def test_planet_prob_between_old_and_new_threshold_not_anomaly():
+    # 0,6 ≤ p < 0,68 bandı: Tur 3 öncesi ANOMALY olurdu, artık olmamalı.
+    s = status(feats=mkfeats(max_resid_run=2), probs=mkprobs(single=0.35, planet=0.65))
+    assert s is not MLStatus.ANOMALY
