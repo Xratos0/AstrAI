@@ -218,6 +218,44 @@ This table was run before the test2 retrain (only the original 200 benchmark sta
 
 ---
 
+## 🔭 Microlensing (Roman, experimental)
+
+A triage tool that assigns Roman-like microlensing light curves to one of six statuses (OLAY YOK, DEĞİŞEN YILDIZ, ARTEFAKT ŞÜPHESİ, TEK MERCEK, KISA OLAY ADAYI, ANOMALİ ADAYI). ANOMALİ ADAYI marks an event flagged for detailed modelling.
+
+**What it does not do:** it does not confirm planets. Real Roman light curves are not yet public; results are on RGES-PIT simulations (`RGES-PIT/MachineLearning`, `RGES-PIT/FalsePositives`). The 2018 external test was not measured.
+
+Benchmark (single-look test split n = 3085, dev n = 2997; 95% group bootstrap interval):
+
+| Metric | Test | Dev (reference) |
+|---|---|---|
+| anomaly_recall (ObsGroup_0_chi2 > 160, single-source planetary events) | 0.425 [0.398, 0.453] | 0.461 [0.432, 0.489] |
+| single_false_anomaly | 0.024 [0.015, 0.033] | 0.027 [0.017, 0.037] |
+| variable_catch | 0.939 [0.925, 0.953] | 0.934 [0.917, 0.949] |
+| early_anomaly_rate | 0.073 [0.057, 0.089] | 0.057 [0.046, 0.070] |
+
+Stop rule (`anomaly_recall ≥ 0.80`, `single_false_anomaly ≤ 0.05`, `variable_catch ≥ 0.90`, all together) not met: `anomaly_recall` is 0.425.
+
+Main limitations:
+
+- `anomaly_recall` is far below the 0.80 target and was measured only on single-source planetary events with `ObsGroup_0_chi2 > 160`; binary-star separation was not measured.
+- `variable_catch` partly separates the data source: the false-positive curves differ systematically from the RGES-PIT curves in brightness and error bars.
+- `early_anomaly_rate` cuts at the true t0 and uses a model trained on full curves.
+
+Details: [`docs/microlens-benchmark.md`](docs/microlens-benchmark.md); round log: [`benchmark/microlens_dev_log.md`](benchmark/microlens_dev_log.md).
+
+Reproduction (`<cache>` is a temporary directory; BLAS threads set to 1):
+
+```bash
+pip install -r requirements-microlens.txt
+python -m astrai.microlens.bench.select --n-per-class 5000 --n-fp 5000 --cache-dir <cache> --out benchmark/microlens_targets_v2.csv
+# heavy pass: one run per split (dev, train, test)
+python -m astrai.microlens.bench.runner --targets benchmark/microlens_targets_v2.csv --split dev --out benchmark/microlens_results/microlens_v2.jsonl --workers 6 --n-per-class 5000 --n-fp 5000 --cache-dir <cache>
+# cheap pass + model
+python -m astrai.microlens.bench.evaluate --rows benchmark/microlens_results/microlens_v2.jsonl --split dev --model-out models/microlens_xgb.joblib
+# single event
+python -m astrai.microlens.cli --parquet <file.parquet> --event <event_id> [--json]
+```
+
 ## 🧪 Tests
 
 ```bash

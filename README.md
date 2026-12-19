@@ -258,6 +258,44 @@ Bu tablo test2 yeniden eğitiminden önce koşuldu (yalnızca özgün 200 ölç�
   yarıçapı) ya da ışık eğrisinin kendisine bakan modellerden (AstroNet / ExoMiner türü) beklenir. ML zaten nihai
   kararı vermez; kararı kural tabanlı `vetting.py` verir.
 
+## 🔭 Mikromercek (Roman, deneysel)
+
+Roman benzeri mikromercek ışık eğrilerini altı statüden birine ayıran bir ön eleme aracıdır (OLAY YOK, DEĞİŞEN YILDIZ, ARTEFAKT ŞÜPHESİ, TEK MERCEK, KISA OLAY ADAYI, ANOMALİ ADAYI). ANOMALİ ADAYI, ayrıntılı modelleme için işaretlenen olaydır.
+
+**Yapmadığı:** gezegen onaylamaz. Roman'ın gerçek ışık eğrileri henüz yayımlanmadı; sonuçlar RGES-PIT simülasyonları üzerindedir (`RGES-PIT/MachineLearning`, `RGES-PIT/FalsePositives`). 2018 dış testi ölçülmedi.
+
+Ölçüt (tek bakışlı test bölümü n = 3085, dev n = 2997; %95 grup bootstrap aralığı):
+
+| Ölçüt | Test | Dev (referans) |
+|---|---|---|
+| anomaly_recall (ObsGroup_0_chi2 > 160, tek kaynaklı gezegensel olaylar) | 0.425 [0.398, 0.453] | 0.461 [0.432, 0.489] |
+| single_false_anomaly | 0.024 [0.015, 0.033] | 0.027 [0.017, 0.037] |
+| variable_catch | 0.939 [0.925, 0.953] | 0.934 [0.917, 0.949] |
+| early_anomaly_rate | 0.073 [0.057, 0.089] | 0.057 [0.046, 0.070] |
+
+Durma kuralı (`anomaly_recall ≥ 0,80`, `single_false_anomaly ≤ 0,05`, `variable_catch ≥ 0,90` birlikte) sağlanmadı: `anomaly_recall` 0,425.
+
+Başlıca sınırlar:
+
+- `anomaly_recall` hedef 0,80'in çok altındadır ve yalnız `ObsGroup_0_chi2 > 160` olan tek kaynaklı gezegensel olaylar üzerinde ölçüldü; ikili yıldız ayrımı ölçülmedi.
+- `variable_catch` kısmen veri kaynağını ayırır: yanlış pozitif eğrileri RGES-PIT eğrilerinden parlaklık ve hata çubuğu bakımından sistematik olarak farklıdır.
+- `early_anomaly_rate` kesitleri gerçek t0'a göre alır ve tam eğri üzerinde eğitilmiş modeli kullanır.
+
+Ayrıntılar: [`docs/microlens-benchmark.md`](docs/microlens-benchmark.md), tur kayıtları: [`benchmark/microlens_dev_log.md`](benchmark/microlens_dev_log.md).
+
+Yeniden üretim (`<önbellek>` geçici bir dizin; BLAS iş parçacığı 1):
+
+```bash
+pip install -r requirements-microlens.txt
+python -m astrai.microlens.bench.select --n-per-class 5000 --n-fp 5000 --cache-dir <önbellek> --out benchmark/microlens_targets_v2.csv
+# ağır geçiş: her bölme için bir koşu (dev, train, test)
+python -m astrai.microlens.bench.runner --targets benchmark/microlens_targets_v2.csv --split dev --out benchmark/microlens_results/microlens_v2.jsonl --workers 6 --n-per-class 5000 --n-fp 5000 --cache-dir <önbellek>
+# ucuz geçiş + model
+python -m astrai.microlens.bench.evaluate --rows benchmark/microlens_results/microlens_v2.jsonl --split dev --model-out models/microlens_xgb.joblib
+# tek olay
+python -m astrai.microlens.cli --parquet <dosya.parquet> --event <olay_id> [--json]
+```
+
 ## 🧪 Testler
 
 ```bash
