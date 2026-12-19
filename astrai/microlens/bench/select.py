@@ -3,6 +3,16 @@
 Bölüm, grup anahtarının sha1'inden gelir; bu yüzden hangi alt küme yüklenirse yüklensin aynı
 grup aynı bölüme düşer. Grup bir öznitelik değildir, yalnızca bölme için kullanılır.
 Grup anahtarları: ML olayları "ml-<rgespit_event_id // 50>", yanlış pozitifler "fp-<ad>".
+
+ML grup anahtarı 50 kimlikli bir bloktur; bir row group ya da gökyüzü bölgesi değildir. Üst kaynak
+gözlem dosyası `(id − 3000) mod 16` kalanına göre 16 iç içe geçişten oluşur; bir row group aynı
+kalandan, aralarında 16 fark olan ~21 kimlik taşır (docs/microlens-data-schema.md). Bu yüzden bir
+50'lik blok 16 geçişe dağılır ve aynı row group'tan olaylar farklı bölümlere düşebilir. Grup başına
+ortalama olay: 1500/sınıf önbelleğinde 2,66; 5000/sınıf hedef tablosunda 3,50 (10.000 ML olayı,
+2860 grup). Train + dev'deki 2269 ML grubunun hiçbiri karışık sınıflı değil. Grup bootstrap
+aralığı bu nedenle olay düzeyindeki aralığa yakındır. Row group vekiline göre ek duyarlılık
+aralığı: bench/rowgroups.py + evaluate --rowgroup-map. Bölme dev ayarından sonra değiştirilmedi
+(yeniden bölmek dev ayarını geçersiz kılardı).
 """
 from __future__ import annotations
 
@@ -12,13 +22,14 @@ from pathlib import Path
 
 import pandas as pd
 
+from astrai.microlens.console import utf8_console
 from astrai.microlens.data import rgespit
 from astrai.microlens.schema import MLClass, MLLabel
 
 SEED = 20261212
 FRACS = (0.6, 0.2, 0.2)
 SPLITS = ("train", "dev", "test")
-ML_GROUP_SPAN = 50  # ardışık rgespit_event_id'ler (aynı gökyüzü bölgesi) bir grupta
+ML_GROUP_SPAN = 50  # 50 ardışık rgespit_event_id bir grupta (row group / gökyüzü bölgesi değil; modül notu)
 
 
 def group_position(group: str, seed: int = SEED) -> float:
@@ -76,6 +87,7 @@ def targets_from_cache(n_per_class: int, n_fp: int, seed: int = 0,
 
 
 def main(argv=None) -> None:
+    utf8_console()
     ap = argparse.ArgumentParser(description="Hedef tablosunu (train/dev/test) yazar.")
     ap.add_argument("--n-per-class", type=int, default=1500)
     ap.add_argument("--n-fp", type=int, default=1500)

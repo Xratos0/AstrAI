@@ -3,6 +3,10 @@
 Kullanım:
     python -m astrai.microlens.cli --parquet DOSYA.parquet --event OLAY_ID [--model YOL] [--json]
 
+`--model` verilmezse depo kökündeki models/microlens_xgb.joblib okunur (çalışma dizininden
+bağımsız). Bu model `python -m astrai.microlens.bench.evaluate --rows ... --split dev
+--model-out models/microlens_xgb.joblib` ile üretilir.
+
 İç şema dosyası (Parquet): gözlem başına bir satır, kolonlar
     event_id (str)   olay kimliği
     t        (float) zaman, gün (HJD - 2450000)
@@ -30,12 +34,14 @@ import numpy as np
 import pandas as pd
 
 from astrai.microlens import classify
+from astrai.microlens.console import utf8_console
 from astrai.microlens.features import extract, is_event
 from astrai.microlens.fit import fit_pspl_pair
 from astrai.microlens.schema import MLClass, MLLightCurve
 from astrai.microlens.vetting import decide_microlens
 
-DEFAULT_MODEL = "models/microlens_xgb.joblib"
+# Depo köküne göre çözülür (çalışma dizininden bağımsız): <depo>/models/microlens_xgb.joblib.
+DEFAULT_MODEL = classify.DEFAULT_MODEL_PATH
 COLUMNS = ["event_id", "t", "mag", "mag_err", "band"]
 MIN_POINTS = 20  # bench/runner.MIN_CUT_POINTS ile aynı
 
@@ -146,18 +152,22 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--parquet", type=Path, required=True, help="iç şema Parquet dosyası")
     ap.add_argument("--event", required=True, help="olay kimliği (event_id kolonu)")
     ap.add_argument("--model", type=Path, default=Path(DEFAULT_MODEL),
-                    help=f"eğitilmiş model (varsayılan: {DEFAULT_MODEL})")
+                    help="eğitilmiş model (varsayılan: depo kökünde models/microlens_xgb.joblib; "
+                         "evaluate --model-out ile üretilir)")
     ap.add_argument("--json", action="store_true", help="yalnızca JSON yaz (enum'lar metin)")
     return ap
 
 
 def main(argv=None) -> int:
+    utf8_console()
     a = build_parser().parse_args(argv)
     try:
         lc = load_curve(a.parquet, a.event)
         if not a.model.is_file():
-            raise CLIError(f"Model dosyası bulunamadı: {a.model}. Önce modeli eğitin ya da "
-                           "--model ile yol verin.", EXIT_MODEL)
+            raise CLIError(f"Model dosyası bulunamadı: {a.model}. Önce modeli eğitin "
+                           "(python -m astrai.microlens.bench.evaluate --rows ... --split dev "
+                           "--model-out models/microlens_xgb.joblib) ya da --model ile yol verin.",
+                           EXIT_MODEL)
         try:
             model = classify.load(a.model)
         except Exception as e:  # noqa: BLE001

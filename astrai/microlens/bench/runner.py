@@ -23,6 +23,7 @@ import pandas as pd
 
 from astrai.core.bench import append_jsonl, prune_jsonl
 from astrai.microlens.cadence import truncate
+from astrai.microlens.console import utf8_console
 from astrai.microlens.features import FEATURE_VERSION, _usable, extract, is_event, robust_used
 from astrai.microlens.fit import PSPLFit, fit_pspl_pair
 from astrai.microlens.schema import MLLabel, MLLightCurve
@@ -149,6 +150,7 @@ def iter_events(n_per_class: int, n_fp: int, seed: int, cache_dir: Path):
 
 
 def main(argv=None) -> None:
+    utf8_console()
     ap = argparse.ArgumentParser(description="Kör benchmark ağır geçişi (kaldığı yerden devam eder).")
     ap.add_argument("--targets", type=Path, default=Path("benchmark/microlens_targets.csv"))
     ap.add_argument("--split", choices=["all", "train", "dev", "test", "ext2018"], required=True)

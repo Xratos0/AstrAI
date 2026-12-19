@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -85,3 +86,33 @@ def test_cli_errors(parquet, model_path, tmp_path):
     assert r.returncode == 1 and "Dosya bulunamadı" in r.stderr
     r = _run("--parquet", parquet, "--event", "ev_single", "--model", tmp_path / "yok.joblib")
     assert r.returncode == 4 and "Model dosyası bulunamadı" in r.stderr
+
+
+# --- UTF-8 olmayan konsol: Windows'ta yönlendirilmiş stdout cp1252 olur -----------------------
+
+def _plain_env():
+    """-X utf8 yok, PYTHONIOENCODING yok, UTF-8 kipi kapalı: Windows'ta borunun kodlaması cp1252."""
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+    env["PYTHONUTF8"] = "0"
+    return env
+
+
+HELP_MODULES = ["astrai.microlens.cli", "astrai.microlens.bench.evaluate", "astrai.microlens.bench.select",
+                "astrai.microlens.bench.runner", "astrai.microlens.bench.rowgroups"]
+
+
+@pytest.mark.parametrize("module", HELP_MODULES)
+def test_help_without_utf8_mode(module):
+    r = subprocess.run([sys.executable, "-m", module, "--help"], capture_output=True, env=_plain_env(),
+                       cwd=ROOT)
+    assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+    assert r.stdout.decode("utf-8")          # UTF-8 yazıldı (Türkçe karakterler bozulmadan)
+
+
+def test_cli_json_to_pipe_without_utf8_mode(parquet, model_path):
+    r = subprocess.run([sys.executable, "-m", "astrai.microlens.cli", "--parquet", str(parquet),
+                        "--event", "ev_single", "--model", str(model_path), "--json"],
+                       capture_output=True, env=_plain_env(), cwd=ROOT)
+    assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+    d = json.loads(r.stdout.decode("utf-8"))
+    assert d["status_tr"] and d["notice"].startswith("Ön eleme")

@@ -216,19 +216,32 @@ def test_build_frame_uses_each_cuts_own_features(monkeypatch):
     assert seen == {0: [10.0, 11.0], 1: [20.0], 2: [30.0, 31.0], 3: [40.0, 41.0]}
 
 
-def _heavy_rows():
+def _heavy_rows(splits=(("train", 30), ("dev", 8)), feat_version=None):
     rng = np.random.default_rng(0)
     rows = []
     for cls, base in (("single_lens", 1.0), ("planetary_anomaly", 5.0), ("variable_or_artifact", 25.0)):
-        for split, n in (("train", 30), ("dev", 8)):
+        for split, n in splits:
             for i in range(n):
                 feats = dict(chi2_dof=base + rng.normal(0, 0.3))
                 cut = _cut_rec(feats["chi2_dof"])
-                rows.append({"event_id": f"{cls}-{split}-{i}", "split": split, "truth_cls": cls,
-                             "group": f"g-{cls}-{split}-{i}", "cuts": {"full": cut, "m5": cut, "0": cut, "p5": cut}
-                             if split == "dev" else {"full": cut},
-                             "runtime_s": 1.0 + i, "error": None})
+                row = {"event_id": f"{cls}-{split}-{i}", "split": split, "truth_cls": cls,
+                       "group": f"g-{cls}-{split}-{i}", "cuts": {"full": cut, "m5": cut, "0": cut, "p5": cut}
+                       if split != "train" else {"full": cut},
+                       "runtime_s": 1.0 + i, "error": None}
+                if feat_version is not None:
+                    row["feat_version"] = feat_version
+                rows.append(row)
     return rows
+
+
+def _write_final_inputs(tmp_path, rows, target_rows=None):
+    """Satır dosyası + hedef tablosu (hedef tablosunda sınıf kolonu da var; ön kontrol okumamalı)."""
+    path = tmp_path / "heavy.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    targets = tmp_path / "targets.csv"
+    pd.DataFrame([{"event_id": r["event_id"], "cls": r.get("truth_cls"), "group": r.get("group"),
+                   "split": r["split"]} for r in (target_rows or rows)]).to_csv(targets, index=False)
+    return path, targets
 
 
 def test_evaluate_main_end_to_end(tmp_path, monkeypatch, capsys):
@@ -241,8 +254,10 @@ def test_evaluate_main_end_to_end(tmp_path, monkeypatch, capsys):
         evaluate.main(["--rows", str(path), "--split", "test"])
     assert e.value.code not in (0, None) and not log.exists()
 
+    path, targets = _write_final_inputs(tmp_path, _heavy_rows(feat_version=2))
     model_out = tmp_path / "m.joblib"
-    evaluate.main(["--rows", str(path), "--split", "dev", "--final", "--model-out", str(model_out)])
+    evaluate.main(["--rows", str(path), "--split", "dev", "--final", "--targets", str(targets),
+                   "--model-out", str(model_out)])
     printed = json.loads(capsys.readouterr().out)
     saved = json.loads((tmp_path / "heavy_dev_score.json").read_text(encoding="utf-8"))
     assert printed == saved and model_out.exists()
@@ -304,8 +319,7 @@ def test_build_frame_carries_group(monkeypatch):
 
 
 def test_final_logs_before_scoring_even_if_scoring_raises(tmp_path, monkeypatch):
-    path = tmp_path / "heavy.jsonl"
-    path.write_text("\n".join(json.dumps(r) for r in _heavy_rows()) + "\n", encoding="utf-8")
+    path, targets = _write_final_inputs(tmp_path, _heavy_rows(feat_version=2))
     log = tmp_path / "dev_log.md"
     monkeypatch.setattr(evaluate, "DEV_LOG", log)
 
@@ -314,7 +328,7 @@ def test_final_logs_before_scoring_even_if_scoring_raises(tmp_path, monkeypatch)
 
     monkeypatch.setattr(evaluate, "score", boom)
     with pytest.raises(RuntimeError):
-        evaluate.main(["--rows", str(path), "--split", "dev", "--final"])
+        evaluate.main(["--rows", str(path), "--split", "dev", "--final", "--targets", str(targets)])
     assert sum("split=dev" in x for x in log.read_text(encoding="utf-8").splitlines()) == 1
 
 
@@ -476,3 +490,192 @@ def test_non_event_cut_skips_robust_and_features_are_identical():
     assert cut["robust"]["computed"] is False and cut["robust"]["robust_used"] is False
     # atlamasız (dayanıklı fit hesaplanmış) özniteliklerle birebir aynı
     assert cut["feats"] == extract(lc, fit, robust=fit_pspl_robust(lc, fit))
+
+
+# --- Son dalga: --final yapısal ön kontrolü ---------------------------------------------------
+
+FINAL_SPLITS = (("train", 30), ("dev", 8), ("test", 6))
+
+
+def _final_main(tmp_path, monkeypatch, rows, target_rows=None, split="test"):
+    log = tmp_path / "dev_log.md"
+    monkeypatch.setattr(evaluate, "DEV_LOG", log)
+    path, targets = _write_final_inputs(tmp_path, rows, target_rows)
+    evaluate.main(["--rows", str(path), "--split", split, "--final", "--targets", str(targets)])
+    return log, path, targets
+
+
+def _refused(tmp_path, monkeypatch, rows, target_rows=None, split="test"):
+    with pytest.raises(SystemExit) as e:
+        _final_main(tmp_path, monkeypatch, rows, target_rows, split)
+    assert e.value.code not in (0, None)
+    assert "Ön kontrol başarısız" in str(e.value.code)
+    assert not (tmp_path / "dev_log.md").exists()          # bakış harcanmadı: günlük satırı yok
+    assert not (tmp_path / f"heavy_{split}_score.json").exists()
+    return str(e.value.code)
+
+
+def test_final_preflight_complete_passes_and_logs_provenance(tmp_path, monkeypatch, capsys):
+    import hashlib
+    log, path, targets = _final_main(tmp_path, monkeypatch, _heavy_rows(FINAL_SPLITS, feat_version=2))
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["n"] == 18 and printed["n_errors"] == 0           # yalnız test satırları skorlandı
+    line = [x for x in log.read_text(encoding="utf-8").splitlines() if "split=test" in x]
+    assert len(line) == 1
+    line = line[0]
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    tsha = hashlib.sha256(targets.read_bytes()).hexdigest()
+    assert f"rows={path.as_posix()}:sha256={sha}" in line
+    assert f"targets={targets.as_posix()}:sha256={tsha}" in line
+    assert "feat_version=2" in line and "n_test=18" in line and "n_train=90" in line
+    assert any(f"tree={t}" in line for t in ("clean", "dirty", "unknown")) and "git=" in line
+
+
+def test_final_preflight_partial_split_refused(tmp_path, monkeypatch):
+    rows = _heavy_rows(FINAL_SPLITS, feat_version=2)
+    partial = [r for r in rows if not (r["split"] == "test" and r["event_id"].endswith("-5"))]
+    msg = _refused(tmp_path, monkeypatch, partial, target_rows=rows)
+    assert "test: 3 olay eksik" in msg
+
+
+def test_final_preflight_incomplete_train_refused(tmp_path, monkeypatch):
+    rows = _heavy_rows(FINAL_SPLITS, feat_version=2)
+    partial = [r for r in rows if not (r["split"] == "train" and r["event_id"].endswith("-0"))]
+    assert "train: 3 olay eksik" in _refused(tmp_path, monkeypatch, partial, target_rows=rows)
+
+
+def test_final_preflight_mixed_version_refused(tmp_path, monkeypatch):
+    rows = _heavy_rows(FINAL_SPLITS, feat_version=2)
+    next(r for r in rows if r["split"] == "test")["feat_version"] = 1
+    assert "öznitelik sürümleri [1, 2]" in _refused(tmp_path, monkeypatch, rows)
+
+
+def test_final_preflight_old_version_file_refused(tmp_path, monkeypatch):
+    rows = _heavy_rows(FINAL_SPLITS)            # feat_version alanı yok → sürüm 1 (eski v1 dosyası)
+    assert "beklenen yalnız 2" in _refused(tmp_path, monkeypatch, rows)
+
+
+def test_final_preflight_error_rows_refused(tmp_path, monkeypatch):
+    rows = _heavy_rows(FINAL_SPLITS, feat_version=2)
+    bad = next(r for r in rows if r["split"] == "test")
+    bad.update(cuts={}, error="RuntimeError: boom")
+    assert "test: 1 hatalı satır" in _refused(tmp_path, monkeypatch, rows)
+
+
+def test_final_preflight_torn_line_refused(tmp_path, monkeypatch):
+    log = tmp_path / "dev_log.md"
+    monkeypatch.setattr(evaluate, "DEV_LOG", log)
+    rows = _heavy_rows(FINAL_SPLITS, feat_version=2)
+    path, targets = _write_final_inputs(tmp_path, rows)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write('{"event_id": "yarim", "split": "te')             # yazımı süren son satır
+    with pytest.raises(SystemExit) as e:
+        evaluate.main(["--rows", str(path), "--split", "test", "--final", "--targets", str(targets)])
+    assert "yırtık" in str(e.value.code) and not log.exists()
+
+
+def test_final_preflight_missing_targets_refused(tmp_path, monkeypatch):
+    log = tmp_path / "dev_log.md"
+    monkeypatch.setattr(evaluate, "DEV_LOG", log)
+    path, _ = _write_final_inputs(tmp_path, _heavy_rows(FINAL_SPLITS, feat_version=2))
+    with pytest.raises(SystemExit) as e:
+        evaluate.main(["--rows", str(path), "--split", "test", "--final",
+                       "--targets", str(tmp_path / "yok.csv")])
+    assert "Hedef tablosu okunamadı" in str(e.value.code) and not log.exists()
+
+
+def test_preflight_reads_only_structural_fields(tmp_path):
+    """Satırlarda etiket, grup ve kesit yokken de çalışır: yalnız event_id/split/error/feat_version."""
+    rows = [{"event_id": f"e{i}", "split": s, "error": None, "feat_version": 2}
+            for i, s in enumerate(["train"] * 4 + ["test"] * 3)]
+    path = tmp_path / "r.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    targets = tmp_path / "t.csv"
+    pd.DataFrame([{"event_id": r["event_id"], "split": r["split"]} for r in rows]).to_csv(targets, index=False)
+    info = evaluate.preflight([path], "test", targets)
+    assert info["counts"] == {"train": 4, "test": 3} and info["feat_version"] == 2
+
+
+def test_preflight_duplicates_last_wins(tmp_path):
+    """Yeniden denenen olay: önce hatalı, sonra başarılı satır → geçer (load_rows ile aynı kural)."""
+    rows = [{"event_id": "a", "split": "train", "error": None, "feat_version": 2},
+            {"event_id": "b", "split": "test", "error": "boom", "feat_version": 2},
+            {"event_id": "b", "split": "test", "error": None, "feat_version": 2}]
+    path = tmp_path / "r.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    targets = tmp_path / "t.csv"
+    pd.DataFrame([{"event_id": "a", "split": "train"}, {"event_id": "b", "split": "test"}]).to_csv(
+        targets, index=False)
+    assert evaluate.preflight([path], "test", targets)["counts"] == {"train": 1, "test": 1}
+
+
+def test_dev_split_without_final_needs_no_targets(tmp_path, capsys):
+    path = tmp_path / "heavy.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in _heavy_rows()) + "\n", encoding="utf-8")
+    evaluate.main(["--rows", str(path), "--split", "dev", "--targets", str(tmp_path / "yok.csv")])
+    assert json.loads(capsys.readouterr().out)["n"] == 24
+
+
+# --- Son dalga: model meta verisi ve row group duyarlılık aralığı -----------------------------
+
+def test_model_out_meta_is_filled(tmp_path, capsys):
+    path = tmp_path / "heavy.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in _heavy_rows(feat_version=2)) + "\n", encoding="utf-8")
+    evaluate.main(["--rows", str(path), "--split", "dev", "--model-out", str(tmp_path / "m.joblib")])
+    printed = json.loads(capsys.readouterr().out)
+    meta = json.loads((tmp_path / "microlens_meta.json").read_text(encoding="utf-8"))
+    from astrai.microlens.data import rgespit
+    assert rgespit.REVISION in meta["data_revision"] and rgespit.REVISION_FP in meta["data_revision"]
+    assert "feat_version=2" in meta["data_revision"] and "heavy.jsonl:" in meta["data_revision"]
+    m = meta["metrics"]
+    assert m["split"] == "dev" and m["feat_version"] == 2
+    assert m["anomaly_recall"] == printed["anomaly_recall"] and m["n"] == printed["n"]
+
+
+def test_rowgroup_ci_clusters_by_map():
+    """Her olay kendi grubunda (event bootstrap'e eşdeğer) ama row group'lar homojen: row group
+    aralığı daha geniş olmalı."""
+    df = _clustered_rows(n_groups=20, per_group=10)
+    df["group"] = [f"own-{i}" for i in range(len(df))]
+    rg = {eid: eid.split("-")[0] for eid in df["event_id"]}          # g0..g19: homojen bloklar
+    base = metrics.score(df)
+    alt = metrics.rowgroup_ci(df, rg)
+    assert alt["ci_method"] == "rowgroup" and alt["n_clusters"] == 20
+    assert alt["n_mapped"] == 200 and alt["n_fallback"] == 0
+    bl, bh = base["ci"]["anomaly_recall"]
+    al, ah = alt["ci"]["anomaly_recall"]
+    assert (ah - al) > 1.5 * (bh - bl)
+    assert metrics.score(df) == base                    # ana aralık ve rastgele akış değişmedi
+
+
+def test_rowgroup_ci_unmapped_rows_fall_back_to_group():
+    df = _clustered_rows(n_groups=20, per_group=10)
+    rg = {eid: "rg-" + eid.split("-")[0] for eid in df["event_id"] if not eid.startswith("g1")}
+    alt = metrics.rowgroup_ci(df, rg)
+    n_fb = sum(e.startswith("g1") for e in df["event_id"])
+    assert alt["n_fallback"] == n_fb and alt["n_mapped"] == 200 - n_fb
+    assert alt["n_clusters"] == 20                      # düşenler kendi grup anahtarıyla
+
+
+def test_evaluate_rowgroup_map_option(tmp_path, capsys):
+    rows = _heavy_rows(feat_version=2)
+    path = tmp_path / "heavy.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    m = tmp_path / "rg.csv"
+    pd.DataFrame([{"event_id": r["event_id"], "rowgroup": f"rg-{i // 2}"} for i, r in enumerate(rows)
+                  if r["truth_cls"] != "variable_or_artifact"]).to_csv(m, index=False)
+    evaluate.main(["--rows", str(path), "--split", "dev", "--rowgroup-map", str(m)])
+    out = json.loads(capsys.readouterr().out)
+    rc = out["rowgroup_ci"]
+    assert rc["n_mapped"] == 16 and rc["n_fallback"] == 8
+    assert set(rc["ci"]) == set(out["ci"])
+
+
+def test_evaluate_rowgroup_map_unreadable_exits(tmp_path):
+    path = tmp_path / "heavy.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in _heavy_rows()) + "\n", encoding="utf-8")
+    bad = tmp_path / "rg.csv"
+    bad.write_text("a,b\n1,2\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as e:
+        evaluate.main(["--rows", str(path), "--split", "dev", "--rowgroup-map", str(bad)])
+    assert "Row group eşlemesi okunamadı" in str(e.value.code)

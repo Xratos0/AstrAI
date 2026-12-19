@@ -41,14 +41,8 @@ def _group_bootstrap(flags: dict, groups: np.ndarray, n_boot: int, seed: int, le
             for k, v in samples.items()}
 
 
-def score(rows: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
-    """Oranlar (geçerli satırlar üzerinde) + %95 bootstrap aralıkları (`ci`), karışıklık matrisi,
-    ECE, medyan çalışma süresi, n / n_errors / n_empty.
-
-    Geçerli: `error` boş ve `status_full` dolu. Payda 0 ise oran ve aralık None.
-    `group` kolonu varsa (ve geçerli satırlarda dolu) aralıklar grupları yeniden örnekleyerek
-    hesaplanır (`ci_method` = "group", `n_groups`); yoksa ya da grup sayısı MIN_GROUPS_FOR_CLUSTER'ın altındaysa olay bootstrap'i ("event";
-    `n_groups` yine raporlanır)."""
+def _valid_flags(rows: pd.DataFrame):
+    """(hata maskesi, boş maskesi, geçerli satırlar, oran başına (pay, payda) bayrakları)."""
     err = rows["error"].notna().to_numpy(dtype=bool)
     empty = (~err) & rows["status_full"].isna().to_numpy(dtype=bool)
     v = rows[~err & ~empty].reset_index(drop=True)
@@ -65,6 +59,19 @@ def score(rows: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
         "variable_catch": (_is(v["status_full"], MLStatus.VARIABLE) & var, var),
         "early_anomaly_rate": (zero_anom & anom_truth, anom_truth),
     }
+    return err, empty, v, flags
+
+
+def score(rows: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
+    """Oranlar (geçerli satırlar üzerinde) + %95 bootstrap aralıkları (`ci`), karışıklık matrisi,
+    ECE, medyan çalışma süresi, n / n_errors / n_empty.
+
+    Geçerli: `error` boş ve `status_full` dolu. Payda 0 ise oran ve aralık None.
+    `group` kolonu varsa (ve geçerli satırlarda dolu) aralıklar grupları yeniden örnekleyerek
+    hesaplanır (`ci_method` = "group", `n_groups`); yoksa ya da grup sayısı MIN_GROUPS_FOR_CLUSTER'ın altındaysa olay bootstrap'i ("event";
+    `n_groups` yine raporlanır)."""
+    err, empty, v, flags = _valid_flags(rows)
+    truth = v["truth_cls"]
     out: dict = {"n": int(len(rows)), "n_errors": int(err.sum()), "n_empty": int(empty.sum())}
     for k, (num, den) in flags.items():
         out[k] = float(num.sum() / den.sum()) if den.sum() else None
@@ -91,4 +98,32 @@ def score(rows: pd.DataFrame, n_boot: int = 2000, seed: int = 0) -> dict:
         out["ece"] = None
     rt = rows["runtime_s"].dropna()
     out["median_runtime_s"] = float(rt.median()) if len(rt) else None
+    return out
+
+
+def rowgroup_ci(rows: pd.DataFrame, rowgroup: dict[str, str], n_boot: int = 2000, seed: int = 0) -> dict:
+    """Duyarlılık aralığı: `score` ile aynı oranlar, kümeler üst kaynak row group vekiline göre.
+
+    `rowgroup`: event_id → row group anahtarı (bench/rowgroups.py; yalnız ML olayları). Eşlemede
+    olmayan geçerli satırlar kendi `group` anahtarıyla (yoksa tek başına) kümelenir; sayıları
+    `n_mapped` / `n_fallback` olarak raporlanır. Küme sayısı MIN_GROUPS_FOR_CLUSTER'ın altındaysa
+    olay bootstrap'i. `score`un `ci` alanını ve rastgele akışını değiştirmez (ayrı üreteç)."""
+    _, _, v, flags = _valid_flags(rows)
+    eid = v["event_id"].astype(str)
+    mapped = eid.map(rowgroup)
+    fallback = mapped.isna().to_numpy(dtype=bool)
+    if "group" in v.columns:
+        own = v["group"].where(v["group"].notna(), "ev:" + eid).astype(str)
+    else:
+        own = "ev:" + eid
+    keys = np.where(fallback, "grp:" + own.to_numpy(dtype=str), "rg:" + mapped.fillna("").to_numpy(dtype=str))
+    n_clusters = int(len(np.unique(keys))) if len(v) else 0
+    out = {"n_mapped": int((~fallback).sum()), "n_fallback": int(fallback.sum()), "n_clusters": n_clusters}
+    if not len(v):
+        out.update(ci_method="event", ci={k: None for k in flags})
+    elif n_clusters >= MIN_GROUPS_FOR_CLUSTER:
+        out.update(ci_method="rowgroup", ci=_group_bootstrap(
+            {k: (n.astype(float), d.astype(float)) for k, (n, d) in flags.items()}, keys, n_boot, seed))
+    else:
+        out.update(ci_method="event", ci=bootstrap_rates(flags, n_boot=n_boot, seed=seed))
     return out
