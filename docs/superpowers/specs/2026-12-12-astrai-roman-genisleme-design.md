@@ -93,6 +93,6 @@ Mikromercek ve yaşanabilirlik kendi statü enum'larını ve öncelik kuralları
 
 ## 8. Elle yapılacaklar (Claude Code'un işi değil)
 
-- Masaüstündeki eski `C:\Users\bugra\Desktop\AstrAI` kopyasını (yalnızca eski `astro_agent.py` içeriyor) sil ya da `AstrAI_eski` olarak yeniden adlandır.
+- Masaüstündeki eski `AstrAI` kopyasını (yalnızca eski `astro_agent.py` içeriyor) sil ya da `AstrAI_eski` olarak yeniden adlandır.
 - A planı bittikten sonra `docs/benchmark-writeup.md` + temiz test sonucuyla bir RNAAS notu taslağı hazırla ve bir danışmana göster (Ege Üniversitesi Astronomi ve Uzay Bilimleri).
 - 2018 veri yarışması dosyalarını indir (C planı Task C9 öncesi).
