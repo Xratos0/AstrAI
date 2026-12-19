@@ -1,12 +1,14 @@
 # Kaynakları kullanmadan önce makalelerden doğrula
-# verified: arXiv özet sayfası 2026-12-19'da açılıp gezegen ve sonuç karşılaştırıldı.
+# verified: arXiv özet sayfası 2026-12-19'da açılıp gezegen ve sonuç karşılaştırıldı
+# (kimlik/gezegen eşleşmesi; sayısal iddialar tam metinle karşılaştırılmadı).
+# checked: atıfın kontrol edildiği tarih.
 # verified: false kayıtlarda `note` alanı uyuşmazlığı açıklar; kimlik uydurulmaz.
 - planet: GJ 3929 b
   program: Rocky Worlds DDT
   result: no_thick_atmosphere
-  constraint: "Büyük ihtimalle çıplak kaya; ince atmosfer tamamen dışlanmadı"
+  constraint: "Tam veri seti çıplak kayayla uyumlu; yalnızca kalın CO₂ atmosferi (termal evirme yok) >3σ dışlanıyor"
   refs: ["arXiv:2606.07511"]
-  checked: "2026-12-12"
+  checked: "2026-12-19"
   verified: true
   note: "Özet: tam veri seti çıplak kayayla uyumlu; yalnızca kalın CO₂ atmosferi (termal evirme yok) >3σ dışlanıyor."
 
@@ -15,7 +17,7 @@
   result: no_thick_atmosphere
   constraint: "pCO₂ < 0,6 mbar, yüzey basıncı ≲ 0,1 bar"
   refs: ["arXiv:2611.17300"]
-  checked: "2026-12-12"
+  checked: "2026-12-19"
   verified: true
   note: "Özet: LTT 1445 A b için pCO₂ < 0,6 mbar ve yüzey basıncı ≲ 0,1 bar."
 
@@ -24,7 +26,7 @@
   result: no_thick_atmosphere
   constraint: "Termal faz eğrisi neredeyse havasız bir yüzeyle uyumlu"
   refs: ["arXiv:2508.12865"]
-  checked: "2026-12-12"
+  checked: "2026-12-19"
   verified: false
   note: "Referans uyuşmuyor: arXiv:2508.12865 'An empirical determination of the Cosmic Shoreline' (Meni-Gallardo ve Pallé) makalesi; TRAPPIST-1 b faz eğrisi değil. Doğru kaynak bulunmadı."
 
@@ -33,7 +35,7 @@
   result: no_thick_atmosphere
   constraint: "Çıplak kaya ya da yalnızca ince CO₂/O₂ atmosferi"
   refs: ["arXiv:2606.07511"]
-  checked: "2026-12-12"
+  checked: "2026-12-19"
   verified: false
   note: "Referans uyuşmuyor: arXiv:2606.07511 özeti GJ 3929 b makalesidir; TRAPPIST-1 c anılmıyor. Doğru kaynak bulunmadı."
 
@@ -42,6 +44,6 @@
   result: atmosphere_detected
   constraint: "CH₄ ~4σ; CO₂ ve DMS için sağlam kanıt yok (bağımsız yeniden analizler)"
   refs: ["arXiv:2501.18477"]
-  checked: "2026-12-12"
+  checked: "2026-12-19"
   verified: true
   note: "Özet: yeniden analizde CH₄ ~4σ; CO₂ ve DMS için güvenilir kanıt yok."

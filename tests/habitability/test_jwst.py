@@ -38,3 +38,31 @@ def test_seed_file_loads():
     assert out["K2-18 b"]["result"] == "atmosphere_detected"
     assert out["TRAPPIST-1 c"]["verified"] is False
     assert out["GJ 3929 b"]["verified"] is True
+
+
+def test_duplicate_normalized_name_raises(tmp_path):
+    p = _write(tmp_path,
+               "- {planet: TRAPPIST-1 c, program: x, result: inconclusive, constraint: y, refs: [], checked: '2026-12-19'}\n"
+               "- {planet: TRAPPIST-1c, program: x, result: inconclusive, constraint: y, refs: [], checked: '2026-12-19'}\n")
+    with pytest.raises(ValueError, match="birden fazla"):
+        load_jwst(p, NAMES)
+
+
+def test_ambiguous_catalog_name_raises(tmp_path):
+    p = _write(tmp_path, "- {planet: K2-18 b, program: x, result: inconclusive, constraint: y, refs: [], checked: '2026-12-19'}\n")
+    with pytest.raises(ValueError, match="belirsiz"):
+        load_jwst(p, ["K2-18 b", "K2 18b"])
+
+
+def test_record_without_planet_raises_valueerror(tmp_path):
+    p = _write(tmp_path, "- {program: x, result: inconclusive, constraint: y, refs: [], checked: '2026-12-19'}\n")
+    with pytest.raises(ValueError, match="planet"):
+        load_jwst(p, NAMES)
+
+
+def test_seed_file_constraints_have_no_hedging_and_real_check_dates():
+    import yaml
+    recs = yaml.safe_load(SEED.read_text(encoding="utf-8"))
+    for r in recs:
+        assert "ihtimal" not in r["constraint"].lower() and "olasılıkla" not in r["constraint"].lower()
+        assert r["checked"] == "2026-12-19"
