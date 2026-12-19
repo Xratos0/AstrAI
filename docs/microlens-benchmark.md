@@ -86,8 +86,9 @@ evaluate sırasında train satırlarından yeniden eğitilir.
 
 ### Sürümler
 
-Python 3.14.7; xgboost 3.4.1, scikit-learn 1.9.1, numpy 2.5.3, scipy 1.18.1, pandas 2.3.3,
-MulensModel 3.12.0, pyarrow 26.0.1 (`requirements-microlens.txt`). Öznitelik sürümü 2. Ağır geçiş
+Python 3.14.7. `requirements-microlens.txt`'de sabit: xgboost 3.4.1, scikit-learn 1.9.1,
+MulensModel 3.12.0, pyarrow 26.0.1, huggingface_hub 2.1.1. Kurulu ama sabitlenmemiş: numpy 2.5.3,
+scipy 1.18.1, pandas 2.3.3. Öznitelik sürümü 2. Ağır geçiş
 kodu `d4f5bef`; satır dosyası `da31272`'de izlenir.
 
 ## 2. Ölçütler
