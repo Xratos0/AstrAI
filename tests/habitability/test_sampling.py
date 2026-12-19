@@ -100,3 +100,16 @@ def test_sample_planet_deterministic():
     a = sample_planet(_row(), n=500, seed=3)
     b = sample_planet(_row(), n=500, seed=3)
     assert all(np.array_equal(a[k], b[k]) for k in ("rade", "mass", "a", "lum"))
+
+
+def test_positive_floor_is_normal_tiny():
+    # Çok dar pozitif örnekleme: taban denormal olmamalı (np.finfo.tiny)
+    s, _ = sample_split_normal(-5.0, 1e-3, -1e-3, 100, rng())
+    assert np.all(s >= np.finfo(float).tiny)
+
+
+def test_inf_and_na_treated_as_missing():
+    assert sample_split_normal(float("inf"), 0.1, 0.1, 5, rng()) == (None, False)
+    assert sample_split_normal(pd.NA, 0.1, 0.1, 5, rng()) == (None, False)
+    s, flag = sample_split_normal(1.0, float("inf"), pd.NA, 5, rng())
+    assert flag and np.all(s == 1.0)

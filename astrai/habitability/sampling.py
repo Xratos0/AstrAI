@@ -22,11 +22,14 @@ _FIELDS = {
 
 
 def _clean(x) -> float | None:
-    """None/NaN -> None; aksi halde mutlak değer hatalar için çağıran alır."""
+    """None/NaN/±inf/pd.NA -> None; aksi halde float."""
     if x is None:
         return None
-    x = float(x)
-    return None if np.isnan(x) else x
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None  # pd.NA ve sayıya çevrilemeyenler
+    return x if np.isfinite(x) else None
 
 
 def sample_split_normal(value, err_plus, err_minus, n: int, rng: np.random.Generator,
@@ -61,7 +64,9 @@ def sample_split_normal(value, err_plus, err_minus, n: int, rng: np.random.Gener
             if not bad.any():
                 break
             out[bad] = draw(int(bad.sum()))
-        out[out <= 0] = np.nextafter(0, 1)
+        # Brief np.nextafter(0, 1) (denormal) der; denormal kareleme/bölmede 0'a düşer,
+        # bu yüzden en küçük normal sayı kullanıldı (bilinçli sapma).
+        out[out <= 0] = np.finfo(float).tiny
     return out, flag
 
 

@@ -14,6 +14,6 @@ benchmark/cache/
 
 /live/
 
-# habitability önbelleği (katalog CSV yeniden çekilebilir; meta json izlenir)
+# habitability önbelleği (katalog CSV yeniden çekilebilir; meta json da yerel kalır)
 data/habitability/*.csv
 data/habitability/*.meta.json

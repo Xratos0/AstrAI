@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,15 +38,35 @@ def fetch_pscomppars(cache: Path = DEFAULT_CACHE, refresh: bool = False) -> pd.D
     query = f"select {','.join(COLUMNS)} from pscomppars"
     resp = requests.get(TAP_URL, params={"query": query, "format": "csv"}, timeout=120)
     resp.raise_for_status()
-    df = pd.read_csv(io.StringIO(resp.text))
+    try:
+        df = pd.read_csv(io.StringIO(resp.text))
+    except Exception as exc:
+        raise ValueError(f"Arşiv yanıtı CSV olarak okunamadı: {exc}") from exc
+    eksik = set(COLUMNS) - set(df.columns)
+    if eksik:
+        raise ValueError(f"Arşiv yanıtında beklenen sütunlar yok: {sorted(eksik)}")
+    if len(df) == 0:
+        raise ValueError("Arşiv yanıtı boş (0 satır); önbellek yazılmadı.")
 
     cache.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(cache, index=False)
+    _atomic_write(cache, lambda f: df.to_csv(f, index=False))
     meta = {
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": TAP_URL,
         "table": "pscomppars",
         "rows": int(len(df)),
     }
-    cache.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    _atomic_write(cache.with_suffix(".meta.json"), lambda f: f.write(json.dumps(meta, indent=2)))
     return df
+
+
+def _atomic_write(path: Path, write) -> None:
+    """Geçici dosyaya yaz, sonra os.replace; hata olursa kısmi dosya kalmaz."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            write(f)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()

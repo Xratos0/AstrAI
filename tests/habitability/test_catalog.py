@@ -23,7 +23,8 @@ def test_fetch_writes_cache_and_meta(tmp_path, monkeypatch):
     cache = tmp_path / "sub" / "pscomppars.csv"
 
     class Resp:
-        text = "pl_name,pl_bmassprov\nX b,Msini\n"
+        text = ",".join(COLUMNS) + "\n" + ",".join(
+            "Msini" if c == "pl_bmassprov" else "1" for c in COLUMNS) + "\n"
 
         def raise_for_status(self):
             pass
@@ -45,3 +46,51 @@ def test_fetch_has_columns(tmp_path):
     df = fetch_pscomppars(cache=tmp_path / "p.csv", refresh=True)
     assert set(COLUMNS) <= set(df.columns)
     assert len(df) > 5000
+
+
+class _Resp:
+    def __init__(self, text):
+        self.text = text
+
+    def raise_for_status(self):
+        pass
+
+
+@pytest.mark.parametrize("body", [
+    "<html><body>Error</body></html>",
+    "",
+    "pl_name,pl_rade\n",
+    "pl_name,pl_rade\nA b,1.0\n",  # sütunlar eksik
+])
+def test_bad_body_raises_and_leaves_no_files(tmp_path, monkeypatch, body):
+    monkeypatch.setattr(catalog.requests, "get", lambda *a, **k: _Resp(body))
+    cache = tmp_path / "pscomppars.csv"
+    with pytest.raises(ValueError):
+        fetch_pscomppars(cache=cache)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_http_error_propagates_no_files(tmp_path, monkeypatch):
+    class Bad(_Resp):
+        def raise_for_status(self):
+            raise catalog.requests.HTTPError("500")
+
+    monkeypatch.setattr(catalog.requests, "get", lambda *a, **k: Bad(""))
+    with pytest.raises(catalog.requests.HTTPError):
+        fetch_pscomppars(cache=tmp_path / "pscomppars.csv")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_request_params(tmp_path, monkeypatch):
+    seen = {}
+    header = ",".join(COLUMNS)
+
+    def fake(url, params=None, **k):
+        seen.update(url=url, params=params)
+        return _Resp(header + "\n" + ",".join(["1"] * len(COLUMNS)) + "\n")
+
+    monkeypatch.setattr(catalog.requests, "get", fake)
+    fetch_pscomppars(cache=tmp_path / "p.csv")
+    assert "from pscomppars" in seen["params"]["query"]
+    assert seen["params"]["format"] == "csv"
+    assert seen["url"].endswith("/TAP/sync")
