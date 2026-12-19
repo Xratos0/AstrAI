@@ -1,0 +1,47 @@
+import json
+
+import pandas as pd
+import pytest
+
+from astrai.habitability import catalog
+from astrai.habitability.catalog import COLUMNS, fetch_pscomppars
+
+
+def test_reads_cache_without_network(tmp_path, monkeypatch):
+    cache = tmp_path / "pscomppars.csv"
+    pd.DataFrame({"pl_name": ["A b"], "pl_rade": [1.1]}).to_csv(cache, index=False)
+
+    def boom(*a, **k):
+        raise AssertionError("ağ çağrısı yapılmamalı")
+
+    monkeypatch.setattr(catalog.requests, "get", boom)
+    df = fetch_pscomppars(cache=cache)
+    assert list(df["pl_name"]) == ["A b"]
+
+
+def test_fetch_writes_cache_and_meta(tmp_path, monkeypatch):
+    cache = tmp_path / "sub" / "pscomppars.csv"
+
+    class Resp:
+        text = "pl_name,pl_bmassprov\nX b,Msini\n"
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(catalog.requests, "get", lambda *a, **k: Resp())
+    df = fetch_pscomppars(cache=cache)
+    assert df.loc[0, "pl_bmassprov"] == "Msini"
+    meta = json.loads(cache.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    assert "fetched_at" in meta and meta["rows"] == 1
+
+
+def test_columns_listed():
+    assert COLUMNS[0] == "pl_name" and COLUMNS[-1] == "disc_facility"
+    assert len(COLUMNS) == 32
+
+
+@pytest.mark.live
+def test_fetch_has_columns(tmp_path):
+    df = fetch_pscomppars(cache=tmp_path / "p.csv", refresh=True)
+    assert set(COLUMNS) <= set(df.columns)
+    assert len(df) > 5000
