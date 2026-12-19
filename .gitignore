@@ -17,3 +17,4 @@ benchmark/cache/
 # habitability önbelleği (katalog CSV yeniden çekilebilir; meta json da yerel kalır)
 data/habitability/*.csv
 data/habitability/*.meta.json
+data/habitability/*.parquet

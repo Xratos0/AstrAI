@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from astrai.habitability.run import WARNING, build_summary, run_all
+from astrai.habitability.run import NOTES, WARNING, build_summary, run_all
 from astrai.habitability.tiers import FORBIDDEN, Tier
 
 NAN = np.nan
@@ -15,7 +15,8 @@ def _row(name, **kw):
             "pl_bmasse": NAN, "pl_bmasseerr1": NAN, "pl_bmasseerr2": NAN, "pl_bmassprov": None,
             "pl_orbsmax": NAN, "pl_insol": NAN, "pl_insolerr1": NAN, "pl_insolerr2": NAN,
             "st_teff": NAN, "st_tefferr1": NAN, "st_tefferr2": NAN,
-            "st_rad": NAN, "st_lum": NAN, "sy_jmag": NAN, "sy_kmag": NAN}
+            "st_rad": NAN, "st_lum": NAN, "sy_jmag": NAN, "sy_kmag": NAN,
+            "tran_flag": 1.0, "pl_radelim": 0.0, "pl_bmasselim": 0.0, "pl_rade_reflink": None}
     base.update(kw)
     return base
 
@@ -68,3 +69,29 @@ def test_summary_table_shows_flags_and_reasons():
     md = build_summary(out, fetched_at=None, unverified=[])
     assert "m_dwarf;msini_only" in md
     assert "a / b" in md
+
+
+def test_summary_has_point_value_and_provenance_notes():
+    out = run_all(_frame(), JWST, seed=0)
+    md = build_summary(out, fetched_at=None, unverified=[])
+    for n in NOTES:
+        assert n in md
+    assert "basamak" in md and "kesinlik anlamına gelmez" in md
+
+
+def test_main_cache_independent_of_out(tmp_path, monkeypatch):
+    from astrai.habitability import run as R
+    seen = {}
+
+    def fake_fetch(cache, refresh):
+        seen["cache"] = cache
+        return _frame()
+
+    monkeypatch.setattr(R, "fetch_pscomppars", fake_fetch)
+    monkeypatch.setattr(R, "load_jwst", lambda path, names: {})
+    R.main(["--out", str(tmp_path / "o")])
+    assert seen["cache"] == R.DEFAULT_CACHE
+    assert (tmp_path / "o" / "tiers.parquet").exists()
+    assert (tmp_path / "o" / "tiers_summary.md").exists()
+    R.main(["--out", str(tmp_path / "o"), "--cache", str(tmp_path / "c.csv")])
+    assert seen["cache"] == tmp_path / "c.csv"

@@ -21,4 +21,4 @@ uvicorn
 httpx
 pytest
 PyYAML==6.0.3
-pyarrow
+pyarrow==26.0.1

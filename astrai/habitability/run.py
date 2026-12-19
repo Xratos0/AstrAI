@@ -1,6 +1,10 @@
 """Çalıştırıcı: katalog -> JWST birleştirme -> seviyeler -> Parquet + Markdown.
 
     python -m astrai.habitability.run [--refresh] [--seed 0] [--out data/habitability]
+                                      [--cache data/habitability/pscomppars.csv]
+
+``--out`` yalnızca çıktıların (tiers.parquet, tiers_summary.md) klasörüdür; katalog önbelleği
+``--cache`` ile ayrıca verilir (varsayılan data/habitability/pscomppars.csv).
 """
 from __future__ import annotations
 
@@ -18,6 +22,16 @@ JWST_YAML = Path("data/jwst_atmosphere_results.yaml")
 
 WARNING = ("Bu seviyeler atmosfer karakterizasyonu önceliğidir; hiçbir gezegen için yüzey koşulu "
            "ya da biyolojik bir sonuç ifade etmez.")
+
+NOTES = [
+    "Hata payı olmayan girdilerden (nokta değer; `no_uncertainty:<sütun>` etiketi) hesaplanan "
+    "0.00 ya da 1.00 olasılıklar bir basamak fonksiyonunun sonucudur; kesinlik anlamına gelmez.",
+    "Arşivin kendi hesapladığı değerler ölçüm sayılmaz: hesaplanmış yarıçap (`rade_calculated`), "
+    "sınır değerli yarıçap (`rade_limit`), üst/alt sınır kütle (`mass_upper_limit`, "
+    "`mass_lower_limit`) ve kütle-yarıçap ilişkisinden gelen kütle (`mass_from_mr`) kullanılmaz.",
+    "TSM ve ESM yalnızca geçiş yapan gezegenler için hesaplanır; geçiş yapmayanlar "
+    "`non_transiting` etiketi taşır ve `jwst_observable` olamaz.",
+]
 
 
 def run_all(df: pd.DataFrame, jwst: dict, seed: int = 0) -> pd.DataFrame:
@@ -67,7 +81,7 @@ def _table(sub: pd.DataFrame) -> list[str]:
 def build_summary(out: pd.DataFrame, fetched_at: str | None, unverified: list[dict]) -> str:
     lines = ["# Atmosfer karakterizasyonu önceliği: özet", "",
              f"Katalog çekme tarihi: {fetched_at or 'bilinmiyor'}", "",
-             WARNING, "", f"Toplam gezegen: {len(out)}", "", "## Seviye sayıları", "",
+             WARNING, "", *[f"- {n}" for n in NOTES], "", f"Toplam gezegen: {len(out)}", "", "## Seviye sayıları", "",
              "| Seviye | Anlam | Sayı |", "| --- | --- | --- |"]
     counts = out["tier"].value_counts()
     for t in Tier:
@@ -91,22 +105,28 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--refresh", action="store_true", help="kataloğu arşivden yeniden çek")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", type=Path, default=Path("data/habitability"))
+    ap.add_argument("--out", type=Path, default=Path("data/habitability"),
+                    help="çıktı klasörü (tiers.parquet, tiers_summary.md)")
+    ap.add_argument("--cache", type=Path, default=DEFAULT_CACHE,
+                    help="katalog önbelleği (CSV); --out bunu değiştirmez")
     ap.add_argument("--jwst", type=Path, default=JWST_YAML)
     args = ap.parse_args(argv)
 
-    cache = args.out / DEFAULT_CACHE.name
+    cache = args.cache
     df = fetch_pscomppars(cache=cache, refresh=args.refresh)
     jwst = load_jwst(args.jwst, df["pl_name"])
     out = run_all(df, jwst, seed=args.seed)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    out.to_parquet(args.out / "tiers.parquet", index=False)
+    parquet_path = args.out / "tiers.parquet"
+    summary_path = args.out / "tiers_summary.md"
+    out.to_parquet(parquet_path, index=False)
     meta_path = cache.with_suffix(".meta.json")
     fetched = json.loads(meta_path.read_text(encoding="utf-8")).get("fetched_at") if meta_path.exists() else None
     unverified = [r for r in jwst.values() if r.get("verified") is not True]
-    (args.out / "tiers_summary.md").write_text(build_summary(out, fetched, unverified), encoding="utf-8")
+    summary_path.write_text(build_summary(out, fetched, unverified), encoding="utf-8")
     print(out["tier"].value_counts().sort_index().to_string())
+    print(f"katalog: {cache}\nyazıldı: {parquet_path}\nyazıldı: {summary_path}")
 
 
 if __name__ == "__main__":
