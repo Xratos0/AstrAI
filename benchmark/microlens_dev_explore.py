@@ -10,6 +10,7 @@ anomaly_recall / single_false_anomaly değerleri ve %95 grup bootstrap aralıkla
 yalnız bu betik içinde, geçici olarak vetting modülünde değiştirilip geri alınır.
 
     python -X utf8 -m benchmark.microlens_dev_explore --rows benchmark/microlens_results/microlens_all.jsonl
+    python -X utf8 -m benchmark.microlens_dev_explore --rows <v2 satırları> --tur3-table   # Tur 3 eşik tablosu
 """
 from __future__ import annotations
 
@@ -92,8 +93,13 @@ def roc_row(score: np.ndarray, ydv: np.ndarray) -> dict:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description="Dev keşfi (yalnız train → dev).")
     ap.add_argument("--rows", type=Path, nargs="+", required=True)
+    ap.add_argument("--tur3-table", action="store_true",
+                    help="v2 satırları için yalnız eşik tablosunu yaz (Tur 3).")
     a = ap.parse_args(argv)
     rows = [r for r in load_rows(a.rows) if r.get("split") in ("train", "dev")]
+    if a.tur3_table:
+        tur3_table(rows)
+        return
     Xtr, Ftr, ytr = _frame(rows, "train")
     Xdv, Fdv, ydv = _frame(rows, "dev")
     Dtr, Ddv = _derive(Xtr, Ftr), _derive(Xdv, Fdv)
@@ -163,6 +169,30 @@ def tur1(rows: list[dict]) -> None:
                   f"{s['single_false_anomaly']:.3f} [{sf[0]:.3f}, {sf[1]:.3f}]")
     finally:
         vetting.ANOMALY_PROB, vetting.ANOMALY_MIN_RUN = saved
+
+
+TUR3_PROBS = [0.6, 0.64, 0.66, 0.68, 0.7]
+TUR3_BINNED = [2, 3]
+
+
+def tur3_table(rows: list[dict]) -> None:
+    """Tur 3: v2 satırlarında ANOMALY_PROB × ANOMALY_MIN_BINNED_RUN tablosu (MIN_RUN 2; yalnız dev)."""
+    model = train_model(rows, seed=0)
+    dev = [r for r in rows if r.get("split") == "dev"]
+    saved = (vetting.ANOMALY_PROB, vetting.ANOMALY_MIN_RUN, vetting.ANOMALY_MIN_BINNED_RUN)
+    print("| ANOMALY_PROB | MIN_BINNED_RUN | anomaly_recall [%95 GA] | single_false_anomaly [%95 GA] |")
+    print("|---|---|---|---|")
+    try:
+        vetting.ANOMALY_MIN_RUN = 2
+        for prob in TUR3_PROBS:
+            for binned in TUR3_BINNED:
+                vetting.ANOMALY_PROB, vetting.ANOMALY_MIN_BINNED_RUN = prob, binned
+                s = score(build_frame(dev, model))
+                ar, sf = s["ci"]["anomaly_recall"], s["ci"]["single_false_anomaly"]
+                print(f"| {prob:g} | {binned} | {s['anomaly_recall']:.3f} [{ar[0]:.3f}, {ar[1]:.3f}] | "
+                      f"{s['single_false_anomaly']:.3f} [{sf[0]:.3f}, {sf[1]:.3f}] |")
+    finally:
+        vetting.ANOMALY_PROB, vetting.ANOMALY_MIN_RUN, vetting.ANOMALY_MIN_BINNED_RUN = saved
 
 
 if __name__ == "__main__":

@@ -259,3 +259,22 @@ aralıkların (±0,03) içinde; belirgin bir iyileşme olarak okunmamalı.
 
 **Durma kuralı:** anomaly_recall ≥ 0,80 ve yanlış anomali < 0,05 koşulu sağlanmadı
 (anomaly_recall 0,461, 0,80'in çok altında).
+
+## Tur 3 sonrası durma kararı (tur 4–5 yapılmadı)
+
+**Durma kuralı sağlanmadı:** dev anomaly_recall 0,461 [0,432, 0,489]; hedef 0,80. Tur 4–5
+yapılmadı, çünkü eşik ve kapı ayarlarıyla ulaşılabilecek tavan hedefin çok altında:
+
+- Sınıflandırıcı tavanı: gezegensel–tek mercek ayrımında yanlış pozitif %5'te doğru pozitif oranı
+  (TPR@5%) sürüm 2 için ≈ 0,57 (go/no-go ve dev ölçümü); sürüm 1'de ≈ 0,48–0,52. Eşik oynatmak bu
+  eğri üzerinde yer değiştirmektir, eğriyi yükseltmez.
+- Kural kapıları: dev gezegenlerin yaklaşık %60'ı olay kapısı ve artık dizisi koşullarını
+  (run ≥ 2 ya da binned ≥ 3) geçiyor; kalan kısımda ayırt edici sinyal tek bir aykırı nokta ya da
+  çok zayıf sapma düzeyinde.
+- Sonraki adım için gereken (kapsam dışı): ikili mercek / kostik modelleri ile fit tabanlı
+  özellikler ve ışık eğrisi üzerinde dizi modelleri (ör. 1B evrişimli ya da dönüştürücü). Bunlar
+  bu görevin kapsamında değil.
+
+**Test bölümüne bakılmadı; tek bakış kullanıcıyla birlikte yapılacak.** Son dev durumu:
+`ANOMALY_PROB = 0.68`, `ANOMALY_MIN_RUN = 2`, `ANOMALY_MIN_BINNED_RUN = 3`; anomaly_recall 0,461,
+single_false_anomaly 0,027, variable_catch 0,934, ECE 0,013.
